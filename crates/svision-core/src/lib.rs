@@ -45,7 +45,7 @@ pub use geometry::{Insets, Point, Rect, Size};
 pub use painter::Painter;
 pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextRasterizer};
 pub use theme::{
-    BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabOrientation, TabSpec, Theme,
+    BaseTheme, CheckState, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabOrientation, TabSpec, Theme,
 };
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;
@@ -89,7 +89,7 @@ pub mod prelude {
         GraphicsBackend, HBoxLayout, Input, Insets, Key, Label, ListView, MeasureCtx, Modifiers,
         MouseButton, Orientation, PaintCtx, Painter, Palette, Point, RadioButton,
         RadioButtonGroup, Rect, Row, ScrollBar, Size, SizePolicy, SizePolicy2D, Spacer, Stack,
-        Style, TAB_HEIGHT, TabBar, TabOrientation, TabWidget, TextAlign, TextEngine, TextRasterizer, Theme,
+        Style, TAB_HEIGHT, TabBar, TabOrientation, TabWidget, TextAlign, TextEngine, TextRasterizer, Theme, CheckState,
         TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle, WidgetId, WidgetState,
         GnomeTheme, MacOSTheme, MaterialTheme, PlasmaTheme, Windows11Theme, Windows95Theme,
         checkbox, impl_widget_any, radiobutton,

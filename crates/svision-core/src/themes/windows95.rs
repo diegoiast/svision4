@@ -3,7 +3,7 @@ use crate::{
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
-    theme::{BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabOrientation, TabSpec, Theme},
+    theme::{BaseTheme, FrameKind, Palette, RadioButtonSpec, TabOrientation, TabSpec, Theme},
 };
 
 /// The Windows 95 light palette: silver surfaces, hard edges, navy accent.
@@ -165,108 +165,6 @@ impl Theme for Windows95Theme {
     fn draw_panel(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
         // Classic panels have square corners.
         rasterizer.fill_rect(rect, self.surface());
-    }
-
-    fn draw_checkbox(
-        &self,
-        rasterizer: &mut dyn TextRasterizer,
-        rect: Rect,
-        spec: &CheckboxSpec<'_>,
-    ) {
-        let CheckboxSpec {
-            label,
-            label_size,
-            checked,
-            enabled,
-            interaction,
-            focused,
-        } = *spec;
-
-        let gap = 4.0;
-        let side = rect.height.min(rect.width).min(28.0);
-        let x = rect.x;
-        let y = rect.y + (rect.height - side) / 2.0;
-        let box_rect = Rect::new(x, y, side, side);
-
-        // Classic check boxes are sunken: the top/left edges are dark and the
-        // bottom/right edges are light.
-        let bg = if checked {
-            self.surface()
-        } else {
-            match interaction {
-                ButtonState::ClickedInside => self.surface_pressed(),
-                ButtonState::Hovered => self.surface_hover(),
-                _ => self.surface(),
-            }
-        };
-        rasterizer.fill_rect(box_rect, bg);
-
-        let shadow = self.palette().frame_shadow;
-        let highlight = self.palette().frame_highlight;
-        rasterizer.draw_line(
-            Point::new(box_rect.x, box_rect.y),
-            Point::new(box_rect.right(), box_rect.y),
-            shadow,
-            1.0,
-        );
-        rasterizer.draw_line(
-            Point::new(box_rect.x, box_rect.y),
-            Point::new(box_rect.x, box_rect.bottom()),
-            shadow,
-            1.0,
-        );
-        rasterizer.draw_line(
-            Point::new(box_rect.x, box_rect.bottom()),
-            Point::new(box_rect.right(), box_rect.bottom()),
-            highlight,
-            1.0,
-        );
-        rasterizer.draw_line(
-            Point::new(box_rect.right(), box_rect.y),
-            Point::new(box_rect.right(), box_rect.bottom()),
-            highlight,
-            1.0,
-        );
-
-        // Windows 95 marks a checked box with a cross.
-        if checked {
-            let cx = rect.x + side / 2.0;
-            let cy = rect.y + side / 2.0;
-            let arm = side * 0.24;
-            let mark_color = if enabled {
-                self.text()
-            } else {
-                self.text_muted()
-            };
-            rasterizer.draw_line(
-                Point::new(cx - arm, cy - arm),
-                Point::new(cx + arm, cy + arm),
-                mark_color,
-                2.0,
-            );
-            rasterizer.draw_line(
-                Point::new(cx + arm, cy - arm),
-                Point::new(cx - arm, cy + arm),
-                mark_color,
-                2.0,
-            );
-        }
-
-        // The label text to the right of the square.
-        if !label.is_empty() {
-            let font = FontSpec::new(self.font_size());
-            let text_x = rect.x + side + gap;
-            let text_y = rect.y + (rect.height - label_size.height) / 2.0;
-            let color = if enabled {
-                self.text()
-            } else {
-                self.text_muted()
-            };
-            rasterizer.draw_text(label, Point::new(text_x, text_y), &font, color);
-        }
-
-        // Windows 95 does not use a dotted focus frame.
-        let _ = focused;
     }
 
     fn draw_radio_button(

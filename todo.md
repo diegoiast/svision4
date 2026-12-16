@@ -86,8 +86,8 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 ### Checkbox
 
 1. [ ] Mnemonic support.
-2. [ ] Tri-state (`CheckState` / indeterminate).
-3. [ ] `on_state_change` callback.
+2. [x] Tri-state (`CheckState` / indeterminate).
+3. [x] `on_state_change` callback.
 
 ### RadioButton / RadioButtonGroup
 

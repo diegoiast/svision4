@@ -4,7 +4,7 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, TabOrientation, Theme,
+        BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabOrientation, TabSpec, Theme,
         draw_dotted_rect,
     },
 };
@@ -91,12 +91,15 @@ impl Theme for MacOSTheme {
     }
 
     fn draw_checkbox(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &CheckboxSpec<'_>) {
-        let CheckboxSpec { label, label_size, checked, enabled, interaction, focused } = *spec;
-        let gap = 4.0;
-        let side = rect.height.min(rect.width).min(28.0);
+        let CheckboxSpec { label, label_size, state, enabled, interaction, focused } = *spec;
+        let checked = state.is_checked();
+        let partial = matches!(state, crate::CheckState::PartiallyChecked);
+        let gap = 6.0;
+        let side = rect.height.min(rect.width).min(18.0).max(14.0);
         let x = rect.x;
         let y = rect.y + (rect.height - side) / 2.0;
         let box_rect = Rect::new(x, y, side, side);
+        let radius = 3.0;
 
         let bg = if !enabled {
             if checked { self.surface_pressed() } else { self.surface() }
@@ -105,20 +108,23 @@ impl Theme for MacOSTheme {
         } else {
             match interaction { ButtonState::ClickedInside => self.surface_pressed(), ButtonState::Hovered => self.surface_hover(), _ => self.surface() }
         };
-        rasterizer.fill_round_rect(box_rect, 4.0, bg);
+        rasterizer.fill_round_rect(box_rect, radius, bg);
 
         let border_color = if !enabled { self.border() } else if checked || matches!(interaction, ButtonState::Hovered | ButtonState::ClickedInside) { self.accent() } else { self.border() };
-        rasterizer.stroke_round_rect(box_rect, 4.0, border_color, 1.0);
+        rasterizer.stroke_round_rect(box_rect, radius, border_color, 1.0);
 
-        if checked {
-            let cx = rect.x + side / 2.0;
-            let cy = rect.y + side / 2.0;
-            let p1 = Point::new(cx - side * 0.28, cy - side * 0.10);
-            let p2 = Point::new(cx - side * 0.08, cy + side * 0.22);
-            let p3 = Point::new(cx + side * 0.28, cy - side * 0.30);
-            let mark_color = if enabled { self.accent_text() } else { self.text_muted() };
-            rasterizer.draw_line(p1, p2, mark_color, 2.0);
-            rasterizer.draw_line(p2, p3, mark_color, 2.0);
+        let mark_color = if enabled { self.accent_text() } else { self.text_muted() };
+        if partial {
+            let cy = box_rect.y + side / 2.0;
+            rasterizer.draw_line(Point::new(box_rect.x + side * 0.22, cy), Point::new(box_rect.x + side * 0.78, cy), mark_color, 1.8);
+        } else if checked {
+            let cx = box_rect.x + side * 0.5;
+            let cy = box_rect.y + side * 0.52;
+            let p1 = Point::new(cx - side * 0.28, cy - side * 0.02);
+            let p2 = Point::new(cx - side * 0.08, cy + side * 0.20);
+            let p3 = Point::new(cx + side * 0.30, cy - side * 0.26);
+            rasterizer.draw_line(p1, p2, mark_color, 1.8);
+            rasterizer.draw_line(p2, p3, mark_color, 1.8);
         }
 
         if !label.is_empty() {
@@ -128,7 +134,10 @@ impl Theme for MacOSTheme {
             let color = if enabled { self.text() } else { self.text_muted() };
             rasterizer.draw_text(label, Point::new(text_x, text_y), &font, color);
         }
-        if enabled && focused { draw_dotted_rect(rasterizer, rect, self.focus(), 1.0); }
+        if enabled && focused {
+            let ring = Rect::new(box_rect.x - 2.0, box_rect.y - 2.0, box_rect.width + 4.0, box_rect.height + 4.0);
+            rasterizer.stroke_round_rect(ring, radius + 2.0, self.focus(), 2.0);
+        }
     }
 
     fn draw_radio_button(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &RadioButtonSpec<'_>) {

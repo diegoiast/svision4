@@ -1,17 +1,22 @@
 use crate::{
-    CheckboxSpec, Event, FontSpec, Key, MouseButton,
     geometry::Size,
     widget::{EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget},
+    CheckState, CheckboxSpec, Event, FontSpec, Key, MouseButton,
 };
 
-/// A checkbox widget that can be toggled on/off.
-/// It displays a square box that is filled when checked,
+/// A checkbox widget that can be toggled on/off (or tri-state).
+/// It displays a square box that is filled/marked when checked,
 /// and optional label text to the right of the box.
+type ChangeHandler = Box<dyn FnMut(CheckState, &mut EventCtx)>;
+type ClickHandler = Box<dyn FnMut(&mut EventCtx)>;
+
 pub struct Checkbox {
     label: String,
-    checked: bool,
+    state: CheckState,
+    tri_state: bool,
     measured: Size,
-    on_change: Option<Box<dyn FnMut(&mut EventCtx)>>,
+    on_change: Option<ChangeHandler>,
+    on_click: Option<ClickHandler>,
 }
 
 impl Checkbox {
@@ -19,30 +24,90 @@ impl Checkbox {
     pub fn new(label: impl Into<String>) -> Self {
         Self {
             label: label.into(),
-            checked: false,
+            state: CheckState::Unchecked,
+            tri_state: false,
             measured: Size::ZERO,
             on_change: None,
+            on_click: None,
         }
     }
 
     /// Set the initial checked state.
     pub fn selected(mut self, selected: bool) -> Self {
-        self.checked = selected;
+        self.state = if selected {
+            CheckState::Checked
+        } else {
+            CheckState::Unchecked
+        };
+        self
+    }
+
+    /// Enable tri-state mode.
+    pub fn tri_state(mut self, tri_state: bool) -> Self {
+        self.tri_state = tri_state;
+        self
+    }
+
+    /// Set an explicit check state.
+    pub fn check_state(mut self, state: CheckState) -> Self {
+        self.state = state;
         self
     }
 
     pub fn is_checked(&self) -> bool {
-        self.checked
+        matches!(self.state, CheckState::Checked)
+    }
+
+    pub fn state(&self) -> CheckState {
+        self.state
+    }
+
+    pub fn set_state(&mut self, state: CheckState) {
+        self.state = state;
+    }
+
+    pub fn set_tri_state(&mut self, tri_state: bool) {
+        self.tri_state = tri_state;
     }
 
     /// Set a callback that is called when the checkbox is clicked.
-    /// The callback receives the event context and can query the new state.
     pub fn on_click<F>(mut self, f: F) -> Self
     where
         F: FnMut(&mut EventCtx) + 'static,
     {
+        self.on_click = Some(Box::new(f));
+        self
+    }
+
+    /// Set a callback called when the state changes, receiving the new state.
+    pub fn on_change<F>(mut self, f: F) -> Self
+    where
+        F: FnMut(CheckState, &mut EventCtx) + 'static,
+    {
         self.on_change = Some(Box::new(f));
         self
+    }
+
+    pub fn set_on_change<F>(&mut self, f: F)
+    where
+        F: FnMut(CheckState, &mut EventCtx) + 'static,
+    {
+        self.on_change = Some(Box::new(f));
+    }
+
+    fn toggle(&mut self) {
+        self.state = if self.tri_state {
+            match self.state {
+                CheckState::Unchecked => CheckState::PartiallyChecked,
+                CheckState::PartiallyChecked => CheckState::Checked,
+                CheckState::Checked => CheckState::Unchecked,
+            }
+        } else {
+            match self.state {
+                CheckState::Checked => CheckState::Unchecked,
+                CheckState::Unchecked | CheckState::PartiallyChecked => CheckState::Checked,
+            }
+        };
     }
 }
 
@@ -76,7 +141,7 @@ impl Widget for Checkbox {
         let spec = CheckboxSpec {
             label: &self.label,
             label_size: self.measured,
-            checked: self.checked,
+            state: self.state,
             enabled: ctx.state.enabled,
             interaction: ctx.state.interaction,
             focused: ctx.state.focused && ctx.state.window_active,
@@ -94,9 +159,12 @@ impl Widget for Checkbox {
                 key: Key::Space | Key::Enter,
                 ..
             } => {
-                self.checked = !self.checked;
+                self.toggle();
                 ctx.invalidate();
                 if let Some(ref mut f) = self.on_change {
+                    f(self.state, ctx);
+                }
+                if let Some(ref mut f) = self.on_click {
                     f(ctx);
                 }
                 true
@@ -105,8 +173,6 @@ impl Widget for Checkbox {
                 position,
                 button: MouseButton::Left,
             } if ctx.bounds.contains(*position) => {
-                // Show pressed state on button down; ClickedInside middle state is
-                // reflected visually via ButtonState in paint. Toggle happens on release.
                 ctx.invalidate();
                 true
             }
@@ -114,9 +180,12 @@ impl Widget for Checkbox {
                 position,
                 button: MouseButton::Left,
             } if ctx.bounds.contains(*position) => {
-                self.checked = !self.checked;
+                self.toggle();
                 ctx.invalidate();
                 if let Some(ref mut f) = self.on_change {
+                    f(self.state, ctx);
+                }
+                if let Some(ref mut f) = self.on_click {
                     f(ctx);
                 }
                 true

@@ -58,9 +58,24 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle) {
     ui.add_child(&tab, Label::new("Hello שלום مرحبا  世界 — code 你好 नमस्ते ☆ ✓ ∑ ∞ ★"));
     placeholder(ui, &tab, "RichLabel (markdown/rich text)");
 
-    ui.add_child(&tab, Checkbox::new("Enable notifications").selected(true));
-    // Tri-state checkbox not supported.
-    placeholder(ui, &tab, "Checkbox (tri-state / partial)");
+    ui.add_child(
+        &tab,
+        Checkbox::new("Enable notifications")
+            .selected(true)
+            .on_change(|state, _ctx| {
+                eprintln!("[demo] notifications checkbox: {state:?}");
+            }),
+    );
+
+    ui.add_child(
+        &tab,
+        Checkbox::new("Tri-state option")
+            .tri_state(true)
+            .check_state(CheckState::PartiallyChecked)
+            .on_change(|state, _ctx| {
+                eprintln!("[demo] tri-state checkbox: {state:?}");
+            }),
+    );
 
     ui.add_child(&tab, Label::new("Theme style").muted());
     let style = Rc::new(Cell::new(Style::Windows11));
@@ -128,19 +143,13 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle) {
 
     let buttons = ui.add_child(&tab, Row::new().spacing(8.0));
     ui.add_child(&buttons, Button::new("Open (no icon/menu)").min_width(120.0));
-    let toggled = ui
-        .add_child(&tab, Label::new("Toggle: off").muted())
-        .cast::<Label>()
-        .expect("label");
-    let toggled_label = toggled.clone();
     ui.add_child(
         &buttons,
         Button::new("Toggle me")
             .toggle(true)
             .min_width(120.0)
-            .on_click(move |_ctx| {
-                // Actual toggle state is internal to button; placeholder status.
-                toggled_label.edit(|l: &mut Label| l.set_text("Toggle: (clicked)"));
+            .on_click(|_ctx| {
+                eprintln!("[demo] toggle button clicked");
             }),
     );
 

@@ -169,6 +169,21 @@ pub struct TabSpec<'a> {
     pub rect: Rect,
 }
 
+/// Visual state of a checkbox.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CheckState {
+    #[default]
+    Unchecked,
+    Checked,
+    PartiallyChecked,
+}
+
+impl CheckState {
+    pub fn is_checked(self) -> bool {
+        matches!(self, Self::Checked | Self::PartiallyChecked)
+    }
+}
+
 /// A check box, as drawn by [`Theme::draw_checkbox`].
 #[derive(Clone, Copy, Debug)]
 pub struct CheckboxSpec<'a> {
@@ -176,8 +191,8 @@ pub struct CheckboxSpec<'a> {
     pub label: &'a str,
     /// The measured size of the label.
     pub label_size: Size,
-    /// Whether the box is checked.
-    pub checked: bool,
+    /// The check state.
+    pub state: CheckState,
     /// Whether the control accepts input.
     pub enabled: bool,
     /// The current pointer interaction state.
@@ -271,7 +286,55 @@ pub trait Theme {
         rasterizer: &mut dyn TextRasterizer,
         rect: Rect,
         spec: &CheckboxSpec<'_>,
-    );
+    ) {
+        let CheckboxSpec { label, label_size, state, enabled, interaction, focused } = *spec;
+        let partial = matches!(state, CheckState::PartiallyChecked);
+        let hovered = matches!(interaction, ButtonState::Hovered | ButtonState::ClickedInside);
+        let pressed = matches!(interaction, ButtonState::ClickedInside);
+
+        // Match svision3 BaseTheme::draw_checkbox.
+        let side = rect.height.min(18.0).max(14.0);
+        let box_y = rect.y + (rect.height - side) / 2.0;
+        let box_rect = Rect::new(rect.x, box_y, side, side);
+
+        let border = if focused { self.focus() } else { self.border() };
+        let mut bg = self.surface();
+        if enabled {
+            if pressed {
+                bg = self.surface_pressed();
+            } else if hovered {
+                bg = self.surface_hover();
+            }
+        }
+        rasterizer.fill_round_rect(box_rect, 3.0, bg);
+        rasterizer.stroke_round_rect(box_rect, 3.0, border, 1.0);
+
+        if matches!(state, CheckState::Checked) {
+            let cx = box_rect.x + side * 0.22;
+            let cy = box_rect.y + side * 0.5;
+            let lw = (1.5_f32).max(side * 0.14);
+            let mark_color = if enabled { self.text() } else { self.text_muted() };
+            rasterizer.draw_line(Point::new(cx, cy), Point::new(cx + side * 0.18, cy + side * 0.2), mark_color, lw);
+            rasterizer.draw_line(
+                Point::new(cx + side * 0.18, cy + side * 0.2),
+                Point::new(cx + side * 0.55, cy - side * 0.25),
+                mark_color,
+                lw,
+            );
+        } else if partial {
+            let gap = side * 0.25;
+            let inner = Rect::new(box_rect.x + gap, box_rect.y + gap, (side - gap * 2.0).max(0.0), (side - gap * 2.0).max(0.0));
+            rasterizer.fill_rect(inner, self.text_muted());
+        }
+
+        if !label.is_empty() {
+            let font = FontSpec::new(self.font_size());
+            let text_x = rect.x + side + 8.0;
+            let text_y = rect.y + (rect.height - label_size.height) / 2.0;
+            let color = if enabled { self.text() } else { self.text_muted() };
+            rasterizer.draw_text(label, Point::new(text_x, text_y), &font, color);
+        }
+    }
 
     /// Draws a radio button with an optional label to its right.
     fn draw_radio_button(
