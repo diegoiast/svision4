@@ -2,332 +2,243 @@ use std::{cell::Cell, error::Error, rc::Rc};
 
 use svision_backend_softbuffer::SoftbufferBackend;
 use svision_core::prelude::*;
-use svision_raster_soft::SoftRasterizer;
 use svision_winit::{WindowConfig, run};
 
-mod beatles;
-
 fn main() -> Result<(), Box<dyn Error>> {
-    if let Some(path) = screenshot_path() {
-        return run_screenshot(&path);
-    }
-
     let config = WindowConfig::default()
-        .title("svision - retained counter")
-        .size(900.0, 560.0);
-
-    #[cfg(windows)]
-    if std::env::args().any(|arg| arg == "--gdiplus") {
-        return run::<svision_backend_gdiplus::GdiPlusBackend, _>(config, build);
-    }
-    //return run::<svision_backend_gdiplus::GdiPlusBackend, _>(config, build);
+        .title("svision4 - legacy demo port")
+        .size(1000.0, 700.0);
     run::<SoftbufferBackend, _>(config, build)
 }
 
-fn screenshot_path() -> Option<String> {
-    let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
-        if arg == "--screenshot" || arg == "-s" {
-            return args.next();
-        }
-        if !arg.starts_with("--") && arg != "--gdiplus" {
-            return Some(arg);
-        }
-    }
-    None
+fn placeholder(ui: &Ui, parent: &WidgetHandle, name: &str) {
+    let row = ui.add_child(parent, Row::new().spacing(6.0).background(Color::rgb(255, 165, 0)));
+    ui.add_child(&row, Label::new(format!("[missing widget: {name}]")).font_size(13.0));
 }
 
-fn run_screenshot(path: &str) -> Result<(), Box<dyn Error>> {
-    let ui = Ui::new();
-    ui.set_size(Size::new(900.0, 560.0));
-    build(&ui);
-    ui.layout();
-
-    let root = ui.root().expect("root");
-    // The buttons live in a card on the tab widget's first page. Find the row by
-    // looking for the "Increment" button instead of hard-coding an index.
-    let page = root.children()[0].clone();
-    let increment = find_button(&page, "Increment").expect("increment button");
-    let buttons = increment.parent().expect("button row");
-    let button_count = buttons.child_count();
-
-    let mut rasterizer = SoftRasterizer::new();
-    ui.paint(&mut rasterizer);
-    let pixmap = rasterizer.pixmap();
-    pixmap.save_png(path)?;
-
-    let background = ui.theme().background();
-    let mut visible_buttons = 0;
-    for button in buttons.children() {
-        let bounds = button.bounds();
-        let x = (bounds.x + bounds.width * 0.5).round() as usize;
-        let y = (bounds.y + bounds.height * 0.5).round() as usize;
-        if x < pixmap.width() as usize && y < pixmap.height() as usize {
-            let index = (y * pixmap.width() as usize + x) * 4;
-            let data = pixmap.data();
-            if data[index] != background.r
-                || data[index + 1] != background.g
-                || data[index + 2] != background.b
-            {
-                visible_buttons += 1;
-            }
-        }
-    }
-
-    println!(
-        "saved screenshot to {path} ({}x{}), buttons={button_count}, visible_buttons={visible_buttons}",
-        pixmap.width(),
-        pixmap.height()
-    );
-    Ok(())
-}
-
-/// Depth-first search for a button with the given label.
-fn find_button(parent: &WidgetHandle, label: &str) -> Option<WidgetHandle> {
-    for child in parent.children() {
-        let is_match = child
-            .with_concrete::<Button, _>(|button| button.text() == label)
-            .unwrap_or(false);
-        if is_match {
-            return Some(child);
-        }
-        if let Some(found) = find_button(&child, label) {
-            return Some(found);
-        }
-    }
-    None
+fn section_title(ui: &Ui, parent: &WidgetHandle, text: &str) {
+    ui.add_child(parent, Label::new(text).font_size(18.0).bold());
 }
 
 fn build(ui: &Ui) {
-    // The window is a tab widget with two tabs: the counter on the first page
-    // and the Beatles browser on the second.
+    let root = ui.set_root(Column::new().spacing(8.0).padding(10.0));
+
+    // MenuBar / Toolbar / StatusBar are missing in svision4.
+    placeholder(ui, &root, "MenuBar");
+    placeholder(ui, &root, "Toolbar");
+
     let tabs = ui
-        .set_root(TabWidget::new(["Main", "Beatles"]))
+        .add_child(
+            &root,
+            TabWidget::new([
+                "Main",
+                "Inputs",
+                "Lists",
+                "Views (missing)",
+                "Layout (missing)",
+            ])
+            .orientation(TabOrientation::West),
+        )
         .cast::<TabWidget>()
-        .expect("root tab widget");
-    let root = ui.add_child(&tabs.handle(), VBoxLayout::new());
+        .expect("tab widget");
 
-    ui.add_child(&root, Label::new("svision4").font_size(30.0).bold());
-    ui.add_child(&root, Label::new("SVision4 ui toolkit").muted());
-    ui.add_child(&root, Spacer::vertical(4.0));
+    build_main_tab(ui, &tabs.handle());
+    build_inputs_tab(ui, &tabs.handle());
+    build_lists_tab(ui, &tabs.handle());
+    build_views_tab(ui, &tabs.handle());
+    build_layout_tab(ui, &tabs.handle());
 
-    let card = ui.add_child(&root, VBoxLayout::new());
+    placeholder(ui, &root, "StatusBar");
+}
 
-    let counter = Rc::new(Cell::new(0));
-    let counter_label = ui
-        .add_child(
-            &card,
-            Label::new("0")
-                .font_size(72.0)
-                .bold()
-                .align(TextAlign::Center),
-        )
-        .cast::<Label>()
-        .expect("counter label is a Label");
+fn build_main_tab(ui: &Ui, tabs: &WidgetHandle) {
+    let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
+    section_title(ui, &tab, "Main controls");
 
-    let status = ui
-        .add_child(&card, Label::new("Waiting for input").muted())
-        .cast::<Label>()
-        .expect("status label is a Label");
+    ui.add_child(&tab, Label::new("Hello שלום مرحبا  世界 — code 你好 नमस्ते ☆ ✓ ∑ ∞ ★"));
+    placeholder(ui, &tab, "RichLabel (markdown/rich text)");
 
-    let buttons = ui.add_child(&card, HBoxLayout::new());
-    let increment_count = counter.clone();
-    let increment_label = counter_label.clone();
-    let increment_status = status.clone();
-    ui.add_child(
-        &buttons,
-        Button::new("Increment")
-            .primary()
-            .min_width(100.0)
-            .on_click(move |_ctx| {
-                let value = increment_count.get() + 1;
-                increment_count.set(value);
-                increment_label.edit(|label: &mut Label| {
-                    label.set_text(value.to_string());
-                });
-                increment_status.edit(|label: &mut Label| {
-                    label.set_text(format!("Incremented to {value}"));
-                });
-            }),
-    );
+    ui.add_child(&tab, Checkbox::new("Enable notifications").selected(true));
+    // Tri-state checkbox not supported.
+    placeholder(ui, &tab, "Checkbox (tri-state / partial)");
 
-    let decrement_count = counter.clone();
-    let decrement_label = counter_label.clone();
-    let decrement_status = status.clone();
-    ui.add_child(
-        &buttons,
-        Button::new("Decrement")
-            .min_width(90.0)
-            .on_click(move |_ctx| {
-                let value = decrement_count.get() - 1;
-                decrement_count.set(value);
-                decrement_label.edit(|label: &mut Label| {
-                    label.set_text(value.to_string());
-                });
-                decrement_status.edit(|label: &mut Label| {
-                    label.set_text(format!("Decremented to {value}"));
-                });
-            }),
-    );
-
-    let repeat_count = counter.clone();
-    let repeat_label = counter_label.clone();
-    let repeat_status = status.clone();
-    ui.add_child(
-        &buttons,
-        Button::new("Auto repeat")
-            .min_width(110.0)
-            .auto_repeat(true)
-            .auto_repeat_delay(0.4)
-            .auto_repeat_interval(0.15)
-            .on_click(move |_ctx| {
-                let value = repeat_count.get() + 1;
-                repeat_count.set(value);
-                repeat_label.edit(|label: &mut Label| {
-                    label.set_text(value.to_string());
-                });
-                repeat_status.edit(|label: &mut Label| {
-                    label.set_text(format!("Auto repeated to {value}"));
-                });
-            }),
-    );
-
-    let reset_count = counter.clone();
-    let reset_label = counter_label.clone();
-    let reset_status = status.clone();
-    ui.add_child(
-        &buttons,
-        Button::new("Reset").min_width(70.0).on_click(move |_ctx| {
-            reset_count.set(0);
-            reset_label.edit(|label: &mut Label| {
-                label.set_text("0");
-            });
-            reset_status.edit(|label: &mut Label| {
-                label.set_text("Reset to 0");
-            });
-        }),
-    );
-
-    let theme_ui = ui.clone();
-    let layout_ui = ui.clone();
-    ui.add_child(
-        &buttons,
-        Checkbox::new("Debug layout").on_click(move |_ctx| {
-            layout_ui.set_layout_debug(!layout_ui.layout_debug());
-        }),
-    );
-
-    // Beatles tab: the album picker and the song filter.
-    let beatles = ui.add_child(&tabs.handle(), VBoxLayout::new());
-    ui.add_child(&beatles, Label::new("Beatles album").muted().font_size(14.0));
-    let combo_handle = ui
-        .add_child(
-            &beatles,
-            ComboBox::new(beatles::ALBUMS)
-                .selected(0)
-                .placeholder("Choose a Beatles album"),
-        )
-        .cast::<ComboBox>()
-        .expect("combo box");
-
-    ui.add_child(&beatles, Label::new("Search songs").muted().font_size(14.0));
-    let search_handle = ui
-        .add_child(
-            &beatles,
-            Input::with_text("").placeholder("Type to filter songs"),
-        )
-        .cast::<Input>()
-        .expect("search input");
-
-    let list_handle = ui
-        .add_child(
-            &beatles,
-            ListView::new(beatles::SONGS[0])
-                .min_width(260.0)
-                .alternating(true),
-        )
-        .cast::<ListView>()
-        .expect("list view");
-
-    // The search box filters the songs of the selected album. Both controls
-    // share the album and the filter text, so picking another album keeps the
-    // filter applied.
-    let album = Rc::new(Cell::new(0usize));
-    let query = Rc::new(std::cell::RefCell::new(String::new()));
-
-    let album_for_combo = album.clone();
-    let query_for_combo = query.clone();
-    let list_for_combo = list_handle.clone();
-    combo_handle.edit(|combo: &mut ComboBox| {
-        combo.set_on_change(move |index, _ctx| {
-            album_for_combo.set(index);
-            let songs = beatles::SONGS.get(index).copied().unwrap_or(&[]);
-            list_for_combo.edit(|list: &mut ListView| {
-                // The filter is kept when the album changes.
-                list.set_items(songs);
-                list.set_filter(query_for_combo.borrow().as_str());
-            });
-        });
-    });
-
-    let query_for_input = query.clone();
-    let list_for_input = list_handle.clone();
-    search_handle.edit(|input: &mut Input| {
-        input.set_on_change(move |text, _ctx| {
-            *query_for_input.borrow_mut() = text.to_string();
-            list_for_input.edit(|list: &mut ListView| {
-                list.set_filter(text);
-            });
-        });
-    });
-
-    // Theme picker: a radio button per available style, plus a checkbox that
-    // picks the light or dark appearance.
+    ui.add_child(&tab, Label::new("Theme style").muted());
     let style = Rc::new(Cell::new(Style::Windows11));
     let dark = Rc::new(Cell::new(false));
-
-    let apply_theme = {
-        let theme_ui = theme_ui.clone();
+    let apply = {
+        let ui = ui.clone();
         let style = style.clone();
         let dark = dark.clone();
-        move || {
-            theme_ui.set_theme(style.get().theme(dark.get()));
-        }
+        move || ui.set_theme(style.get().theme(dark.get()))
     };
 
-    ui.add_child(
-        &root,
-        Checkbox::new("Dark mode").selected(false).on_click({
-            let apply_theme = apply_theme.clone();
-            let dark = dark.clone();
-            move |_ctx| {
-                dark.set(!dark.get());
-                apply_theme();
+    let theme_combo = ui
+        .add_child(
+            &tab,
+            ComboBox::new(Style::ALL.iter().map(|s| s.name()).collect::<Vec<_>>()).selected(0),
+        )
+        .cast::<ComboBox>()
+        .expect("combo");
+    let style_for_combo = style.clone();
+    let apply_for_combo = apply.clone();
+    theme_combo.edit(|combo: &mut ComboBox| {
+        combo.set_on_change(move |index, _ctx| {
+            if let Some(s) = Style::ALL.get(index).copied() {
+                style_for_combo.set(s);
+                apply_for_combo();
             }
-        }),
-    );
+        });
+    });
 
-    let group = ui.add_child(
-        &root,
-        RadioButtonGroup::new().on_change({
-            let apply_theme = apply_theme.clone();
-            let style = style.clone();
-            move |id| {
-                if let Some(next) = Style::ALL.into_iter().find(|s| s.name() == id) {
-                    style.set(next);
-                    apply_theme();
-                }
-            }
-        }),
-    );
-
-    for (i, s) in Style::ALL.into_iter().enumerate() {
-        let mut radio = RadioButton::new(s.name()).id(s.name());
-        if i == 0 {
-            radio = radio.selected(true);
+    ui.add_child(&tab, Label::new("Color scheme").muted());
+    let scheme = ui.add_child(&tab, RadioButtonGroup::new().on_change({
+        let dark = dark.clone();
+        let apply = apply.clone();
+        move |id| {
+            dark.set(id == "dark");
+            apply();
         }
-        ui.add_child(&group, radio);
-    }
+    }));
+    ui.add_child(&scheme, RadioButton::new("Light").id("light").selected(true));
+    ui.add_child(&scheme, RadioButton::new("Dark").id("dark"));
 
-    apply_theme();
+    placeholder(ui, &tab, "ProgressBar");
+
+    let repeat_row = ui.add_child(&tab, Row::new().spacing(8.0));
+    let count = Rc::new(Cell::new(0));
+    let count_label = ui
+        .add_child(&tab, Label::new("Count: 0"))
+        .cast::<Label>()
+        .expect("label");
+    let c = count.clone();
+    let l = count_label.clone();
+    ui.add_child(
+        &repeat_row,
+        Button::new("Auto repeat")
+            .auto_repeat(true)
+            .auto_repeat_delay(1.0)
+            .auto_repeat_interval(0.2)
+            .on_click(move |_ctx| {
+                let v = c.get() + 1;
+                c.set(v);
+                l.edit(|label: &mut Label| label.set_text(format!("Count: {v}")));
+            }),
+    );
+    placeholder(ui, &repeat_row, "Command/action-bound Button");
+
+    let buttons = ui.add_child(&tab, Row::new().spacing(8.0));
+    ui.add_child(&buttons, Button::new("Open (no icon/menu)").min_width(120.0));
+    let toggled = ui
+        .add_child(&tab, Label::new("Toggle: off").muted())
+        .cast::<Label>()
+        .expect("label");
+    let toggled_label = toggled.clone();
+    ui.add_child(
+        &buttons,
+        Button::new("Toggle me")
+            .toggle(true)
+            .min_width(120.0)
+            .on_click(move |_ctx| {
+                // Actual toggle state is internal to button; placeholder status.
+                toggled_label.edit(|l: &mut Label| l.set_text("Toggle: (clicked)"));
+            }),
+    );
+
+    placeholder(ui, &tab, "Slider + value label");
+    placeholder(ui, &tab, "ImageWidget / pixmap icon");
+}
+
+fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
+    let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
+    section_title(ui, &tab, "Inputs");
+
+    ui.add_child(&tab, Label::new("Username (label buddy missing)").muted());
+    ui.add_child(&tab, Input::new().placeholder("Enter username"));
+
+    ui.add_child(&tab, Input::new().placeholder("Regular input"));
+    placeholder(ui, &tab, "LineInput password mode");
+    ui.add_child(&tab, Input::with_text("Read-only input")); // not actually read-only
+    placeholder(ui, &tab, "LineInput read-only mode");
+    placeholder(ui, &tab, "LineInput validation (numbers only)");
+    placeholder(ui, &tab, "LineInput validation (email, visual)");
+
+    ui.add_child(&tab, Label::new("Live input value:").muted());
+    let status = ui
+        .add_child(&tab, Label::new("(type below)"))
+        .cast::<Label>()
+        .expect("label");
+    let input = ui
+        .add_child(&tab, Input::new().placeholder("Type here..."))
+        .cast::<Input>()
+        .expect("input");
+    let status_for_input = status.clone();
+    input.edit(|inp: &mut Input| {
+        inp.set_on_change(move |text, _ctx| {
+            status_for_input.edit(|l: &mut Label| l.set_text(text.to_string()));
+        });
+    });
+
+    placeholder(ui, &tab, "TextEdit (multiline)");
+    placeholder(ui, &tab, "SpinBox");
+}
+
+fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {
+    let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
+    section_title(ui, &tab, "Lists / selection");
+
+    ui.add_child(&tab, Label::new("ComboBox").muted());
+    ui.add_child(&tab, ComboBox::new(["One", "Two", "Three"]).selected(0));
+
+    ui.add_child(&tab, Label::new("Filterable ListView").muted());
+    let search = ui
+        .add_child(&tab, Input::new().placeholder("Filter..."))
+        .cast::<Input>()
+        .expect("input");
+    let list = ui
+        .add_child(
+            &tab,
+            ListView::new(["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta"])
+                .alternating(true)
+                .min_width(260.0),
+        )
+        .cast::<ListView>()
+        .expect("list");
+    let list_for_input = list.clone();
+    search.edit(|inp: &mut Input| {
+        inp.set_on_change(move |text, _ctx| {
+            list_for_input.edit(|lv: &mut ListView| lv.set_filter(text));
+        });
+    });
+
+    placeholder(ui, &tab, "TableView");
+    placeholder(ui, &tab, "TreeView");
+    placeholder(ui, &tab, "IconGrid");
+}
+
+fn build_views_tab(ui: &Ui, tabs: &WidgetHandle) {
+    let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
+    section_title(ui, &tab, "Missing view widgets");
+
+    placeholder(ui, &tab, "ScrollArea");
+    placeholder(ui, &tab, "Splitter");
+    placeholder(ui, &tab, "HtmlView");
+    placeholder(ui, &tab, "TextEdit / Markdown preview");
+    placeholder(ui, &tab, "DockArea");
+    placeholder(ui, &tab, "Charts");
+}
+
+fn build_layout_tab(ui: &Ui, tabs: &WidgetHandle) {
+    let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
+    section_title(ui, &tab, "Missing layout / app chrome");
+
+    placeholder(ui, &tab, "GridLayout");
+    placeholder(ui, &tab, "FormLayout");
+    placeholder(ui, &tab, "Menu / ContextMenu");
+    placeholder(ui, &tab, "ToolBar");
+    placeholder(ui, &tab, "StatusBar");
+    placeholder(ui, &tab, "WindowTitleBar / CSD");
+    placeholder(ui, &tab, "Dialogs (file/message/directory)");
+    placeholder(ui, &tab, "System tray / notifications");
+
+    ui.add_child(&tab, Label::new("Note: this tab recreates the legacy demo structure; missing widgets are shown as orange placeholders.").muted());
 }
