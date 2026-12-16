@@ -1,12 +1,9 @@
 use crate::{
-    Color, FontSpec, Point, Rect,
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
-    theme::{
-        BaseTheme, FrameKind, Palette, RadioButtonSpec, Theme,
-        draw_dotted_rect,
-    },
+    theme::{draw_dotted_rect, BaseTheme, FrameKind, Palette, RadioButtonSpec, Theme},
+    Color, FontSpec, Point, Rect,
 };
 
 /// The Windows 11 light palette.
@@ -28,6 +25,8 @@ pub const LIGHT_PALETTE: Palette = Palette {
     accent_text: Color::hex(0xffffff),
     focus: Color::hex(0x0078d4),
     focused: Color::hex(0xffffff),
+    tab_background: Color::hex(0xf5f5f5),
+    tab_selected_background: Color::hex(0xffffff),
 };
 
 /// The Windows 11 dark palette.
@@ -49,6 +48,8 @@ pub const DARK_PALETTE: Palette = Palette {
     accent_text: Color::hex(0xffffff),
     focus: Color::hex(0x0078d4),
     focused: Color::hex(0xffffff),
+    tab_background: Color::hex(0x121212),
+    tab_selected_background: Color::hex(0x1c1c1c),
 };
 
 /// Windows 11 uses slightly tighter corners than the modern default.
@@ -97,13 +98,11 @@ impl Theme for Windows11Theme {
         self.base.radius()
     }
 
-    fn draw_frame(
-        &self,
-        painter: &mut dyn Painter,
-        rect: Rect,
-        _kind: FrameKind,
-        focused: bool,
-    ) {
+    fn tab_content_background(&self) -> Color {
+        self.surface()
+    }
+
+    fn draw_frame(&self, painter: &mut dyn Painter, rect: Rect, _kind: FrameKind, focused: bool) {
         // Windows / modern: a single lined frame. When focused, the frame uses
         // the focus colour.
         let color = if focused {
@@ -200,5 +199,4 @@ impl Theme for Windows11Theme {
             draw_dotted_rect(rasterizer, rect, self.focus(), 1.0);
         }
     }
-
 }

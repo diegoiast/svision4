@@ -28,6 +28,8 @@ pub const LIGHT_PALETTE: Palette = Palette {
     accent_text: Color::hex(0xFFFFFF),
     focus: Color::hex(0x3DAEE9),
     focused: Color::hex(0xFFFFFF),
+    tab_background: Color::hex(0xC7C8C9),
+    tab_selected_background: Color::hex(0xDEE0E2),
 };
 
 /// KDE Plasma 6 dark palette (ported from svision3 Plasma6Theme).
@@ -49,6 +51,8 @@ pub const DARK_PALETTE: Palette = Palette {
     accent_text: Color::hex(0xFFFFFF),
     focus: Color::hex(0x3DAEE9),
     focused: Color::hex(0xFFFFFF),
+    tab_background: Color::hex(0x202326),
+    tab_selected_background: Color::hex(0x202326),
 };
 
 pub const RADIUS: f32 = 6.0;

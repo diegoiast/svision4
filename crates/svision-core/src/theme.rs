@@ -1,4 +1,4 @@
-use crate::{Color, FontSpec, Point, Rect, Size, TAB_HEIGHT, TextOrientation};
+use crate::{Color, FontSpec, Point, Rect, Size, TextOrientation, TAB_HEIGHT};
 
 use crate::button_state::ButtonState;
 use crate::painter::Painter;
@@ -24,6 +24,9 @@ pub struct Palette {
     pub accent_text: Color,
     pub focus: Color,
     pub focused: Color,
+
+    pub tab_background: Color,
+    pub tab_selected_background: Color,
 }
 
 /// Visual constants shared by the built-in widgets.
@@ -283,13 +286,7 @@ pub trait Theme {
     fn radius(&self) -> f32;
 
     /// Draws the frame (border) of a control.
-    fn draw_frame(
-        &self,
-        painter: &mut dyn Painter,
-        rect: Rect,
-        kind: FrameKind,
-        focused: bool,
-    );
+    fn draw_frame(&self, painter: &mut dyn Painter, rect: Rect, kind: FrameKind, focused: bool);
 
     /// Draws a panel: the background of a content area.
     fn draw_panel(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect);
@@ -301,9 +298,19 @@ pub trait Theme {
         rect: Rect,
         spec: &CheckboxSpec<'_>,
     ) {
-        let CheckboxSpec { label, label_size, state, enabled, interaction, focused } = *spec;
+        let CheckboxSpec {
+            label,
+            label_size,
+            state,
+            enabled,
+            interaction,
+            focused,
+        } = *spec;
         let partial = matches!(state, CheckState::PartiallyChecked);
-        let hovered = matches!(interaction, ButtonState::Hovered | ButtonState::ClickedInside);
+        let hovered = matches!(
+            interaction,
+            ButtonState::Hovered | ButtonState::ClickedInside
+        );
         let pressed = matches!(interaction, ButtonState::ClickedInside);
 
         // Match svision3 BaseTheme::draw_checkbox.
@@ -327,8 +334,17 @@ pub trait Theme {
             let cx = box_rect.x + side * 0.22;
             let cy = box_rect.y + side * 0.5;
             let lw = (1.5_f32).max(side * 0.14);
-            let mark_color = if enabled { self.text() } else { self.text_muted() };
-            rasterizer.draw_line(Point::new(cx, cy), Point::new(cx + side * 0.18, cy + side * 0.2), mark_color, lw);
+            let mark_color = if enabled {
+                self.text()
+            } else {
+                self.text_muted()
+            };
+            rasterizer.draw_line(
+                Point::new(cx, cy),
+                Point::new(cx + side * 0.18, cy + side * 0.2),
+                mark_color,
+                lw,
+            );
             rasterizer.draw_line(
                 Point::new(cx + side * 0.18, cy + side * 0.2),
                 Point::new(cx + side * 0.55, cy - side * 0.25),
@@ -337,7 +353,12 @@ pub trait Theme {
             );
         } else if partial {
             let gap = side * 0.25;
-            let inner = Rect::new(box_rect.x + gap, box_rect.y + gap, (side - gap * 2.0).max(0.0), (side - gap * 2.0).max(0.0));
+            let inner = Rect::new(
+                box_rect.x + gap,
+                box_rect.y + gap,
+                (side - gap * 2.0).max(0.0),
+                (side - gap * 2.0).max(0.0),
+            );
             rasterizer.fill_rect(inner, self.text_muted());
         }
 
@@ -345,7 +366,11 @@ pub trait Theme {
             let font = FontSpec::new(self.font_size());
             let text_x = rect.x + side + 8.0;
             let text_y = rect.y + (rect.height - label_size.height) / 2.0;
-            let color = if enabled { self.text() } else { self.text_muted() };
+            let color = if enabled {
+                self.text()
+            } else {
+                self.text_muted()
+            };
             rasterizer.draw_text(label, Point::new(text_x, text_y), &font, color);
         }
     }
@@ -357,6 +382,21 @@ pub trait Theme {
         rect: Rect,
         spec: &RadioButtonSpec<'_>,
     );
+
+    /// Background color for inactive tab headers / tab strip.
+    fn tab_background(&self) -> Color {
+        self.palette().tab_background
+    }
+
+    /// Background color for the selected tab header.
+    fn tab_selected_background(&self) -> Color {
+        self.palette().tab_selected_background
+    }
+
+    /// Background color for the tab widget content area.
+    fn tab_content_background(&self) -> Color {
+        self.background()
+    }
 
     /// Draws a strip of tabs.
     fn draw_tabs(
@@ -388,28 +428,32 @@ pub trait Theme {
                 tab.rect
             };
 
-            // svision3 BaseTheme fills the whole tab with the selected/background
-            // colour, not just a pill behind the label.
             let bg = if is_selected {
-                self.surface()
+                if is_hovered {
+                    Color::lerp(self.tab_selected_background(), self.surface_hover(), 0.5)
+                } else {
+                    self.tab_selected_background()
+                }
             } else if is_hovered {
                 self.surface_hover()
             } else {
-                self.background()
+                self.tab_background()
             };
             rasterizer.fill_rect(rect, bg);
 
             let label_font = if is_selected { &bold } else { font };
-            let color = if is_selected || is_hovered { self.text() } else { self.text_muted() };
+            let color = if is_selected || is_hovered {
+                self.text()
+            } else {
+                self.text_muted()
+            };
             match orientation {
                 TabOrientation::North
                 | TabOrientation::South
                 | TabOrientation::WestVertical
                 | TabOrientation::EastVertical => {
-                    let origin = Point::new(
-                        rect.x + 8.0,
-                        rect.y + (rect.height - tab.size.height) / 2.0,
-                    );
+                    let origin =
+                        Point::new(rect.x + 8.0, rect.y + (rect.height - tab.size.height) / 2.0);
                     rasterizer.draw_text(tab.title, origin, label_font, color);
                 }
                 TabOrientation::West | TabOrientation::East => {
@@ -453,18 +497,38 @@ pub trait Theme {
                 // and +weight means inner edge (content side), -weight outer.
                 match orientation {
                     TabOrientation::North => {
-                        bar = Rect::new(rect.x + 4.0, if on_inner { rect.bottom() - iw } else { rect.y }, (rect.width - 8.0).max(0.0), iw);
+                        bar = Rect::new(
+                            rect.x + 4.0,
+                            if on_inner { rect.bottom() - iw } else { rect.y },
+                            (rect.width - 8.0).max(0.0),
+                            iw,
+                        );
                     }
                     TabOrientation::South => {
-                        bar = Rect::new(rect.x + 4.0, if on_inner { rect.y } else { rect.bottom() - iw }, (rect.width - 8.0).max(0.0), iw);
+                        bar = Rect::new(
+                            rect.x + 4.0,
+                            if on_inner { rect.y } else { rect.bottom() - iw },
+                            (rect.width - 8.0).max(0.0),
+                            iw,
+                        );
                     }
                     TabOrientation::West | TabOrientation::WestVertical => {
                         // West strip sits on the left; outer edge is its right side.
-                        bar = Rect::new(if on_inner { rect.x } else { rect.right() - iw }, rect.y + 4.0, iw, (rect.height - 8.0).max(0.0));
+                        bar = Rect::new(
+                            if on_inner { rect.x } else { rect.right() - iw },
+                            rect.y + 4.0,
+                            iw,
+                            (rect.height - 8.0).max(0.0),
+                        );
                     }
                     TabOrientation::East | TabOrientation::EastVertical => {
                         // East strip sits on the right; outer edge is its left side.
-                        bar = Rect::new(if on_inner { rect.right() - iw } else { rect.x }, rect.y + 4.0, iw, (rect.height - 8.0).max(0.0));
+                        bar = Rect::new(
+                            if on_inner { rect.right() - iw } else { rect.x },
+                            rect.y + 4.0,
+                            iw,
+                            (rect.height - 8.0).max(0.0),
+                        );
                     }
                 }
                 rasterizer.fill_rect(bar, self.accent());
@@ -558,10 +622,15 @@ pub trait Theme {
         let background = if !spec.enabled {
             self.surface()
         } else if spec.checked {
-            if spec.pressed { self.accent_pressed() }
-            else if spec.primary && spec.hovered { self.accent() }
-            else if spec.hovered { self.accent_hover() }
-            else { self.accent() }
+            if spec.pressed {
+                self.accent_pressed()
+            } else if spec.primary && spec.hovered {
+                self.accent()
+            } else if spec.hovered {
+                self.accent_hover()
+            } else {
+                self.accent()
+            }
         } else if spec.primary && spec.pressed {
             self.accent_pressed()
         } else if spec.pressed {
@@ -577,8 +646,17 @@ pub trait Theme {
         };
 
         rasterizer.fill_round_rect(rect, self.radius(), background);
-        let frame_kind = if spec.primary { FrameKind::Default } else { FrameKind::Normal };
-        self.draw_frame(rasterizer as &mut dyn Painter, rect, frame_kind, spec.focused);
+        let frame_kind = if spec.primary {
+            FrameKind::Default
+        } else {
+            FrameKind::Normal
+        };
+        self.draw_frame(
+            rasterizer as &mut dyn Painter,
+            rect,
+            frame_kind,
+            spec.focused,
+        );
 
         let text_color = if !spec.enabled {
             self.text_muted()
@@ -598,12 +676,29 @@ pub trait Theme {
     fn draw_input(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &InputSpec<'_>) {
         let background = self.surface();
         rasterizer.fill_round_rect(rect, self.radius(), background);
-        self.draw_frame(rasterizer as &mut dyn Painter, rect, FrameKind::Normal, spec.focused);
+        self.draw_frame(
+            rasterizer as &mut dyn Painter,
+            rect,
+            FrameKind::Normal,
+            spec.focused,
+        );
 
         let inner = rect.inset_all(1.0);
-        let text_color = if spec.enabled { self.text() } else { self.text_muted() };
-        let shown = if spec.text.is_empty() { spec.placeholder.unwrap_or("") } else { spec.text };
-        let shown_color = if spec.text.is_empty() { self.text_muted() } else { text_color };
+        let text_color = if spec.enabled {
+            self.text()
+        } else {
+            self.text_muted()
+        };
+        let shown = if spec.text.is_empty() {
+            spec.placeholder.unwrap_or("")
+        } else {
+            spec.text
+        };
+        let shown_color = if spec.text.is_empty() {
+            self.text_muted()
+        } else {
+            text_color
+        };
 
         let text_x = inner.x + 4.0;
         let text_y = inner.y + (inner.height - spec.text_size.height) * 0.5;
@@ -630,18 +725,32 @@ pub trait Theme {
             TextAlign::Right => rect.right() - spec.text_size.width,
         };
         let y = rect.y + (rect.height - spec.text_size.height) * 0.5;
-        let color = spec.color.unwrap_or(if spec.muted { self.text_muted() } else { self.text() });
+        let color = spec.color.unwrap_or(if spec.muted {
+            self.text_muted()
+        } else {
+            self.text()
+        });
         rasterizer.draw_text(spec.text, Point::new(x, y), &spec.font, color);
     }
 
     /// Draws a list view background/frame.
     fn draw_list_background(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, focused: bool) {
         rasterizer.fill_round_rect(rect, self.radius(), self.surface());
-        self.draw_frame(rasterizer as &mut dyn Painter, rect, FrameKind::Normal, focused);
+        self.draw_frame(
+            rasterizer as &mut dyn Painter,
+            rect,
+            FrameKind::Normal,
+            focused,
+        );
     }
 
     /// Draws a single list view item.
-    fn draw_list_item(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &ListItemSpec<'_>) {
+    fn draw_list_item(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &ListItemSpec<'_>,
+    ) {
         let background = if spec.selected {
             self.accent()
         } else if spec.hovered {
@@ -660,30 +769,69 @@ pub trait Theme {
             rasterizer.fill_rect(rect, background);
         }
 
-        let text_color = if spec.selected { self.accent_text() } else { self.text() };
+        let text_color = if spec.selected {
+            self.accent_text()
+        } else {
+            self.text()
+        };
         let text_y = rect.y + (rect.height - spec.font.size * 1.25) * 0.5;
-        rasterizer.draw_text(spec.text, Point::new(rect.x + 12.0, text_y), &spec.font, text_color);
+        rasterizer.draw_text(
+            spec.text,
+            Point::new(rect.x + 12.0, text_y),
+            &spec.font,
+            text_color,
+        );
     }
 
     /// Draws the closed/header part of a combo box.
-    fn draw_combobox_header(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &ComboBoxHeaderSpec<'_>) {
+    fn draw_combobox_header(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &ComboBoxHeaderSpec<'_>,
+    ) {
         rasterizer.fill_round_rect(rect, self.radius(), self.surface());
-        self.draw_frame(rasterizer as &mut dyn Painter, rect, FrameKind::Normal, spec.focused);
+        self.draw_frame(
+            rasterizer as &mut dyn Painter,
+            rect,
+            FrameKind::Normal,
+            spec.focused,
+        );
 
         let text_prefix = if spec.has_selection { "• " } else { "" };
         let color = self.text();
         let x = rect.x + 12.0;
         let y = rect.y + (rect.height - spec.font.size * 1.25) * 0.5;
-        rasterizer.draw_text(&format!("{text_prefix}{}", spec.text), Point::new(x, y), &spec.font, color);
+        rasterizer.draw_text(
+            &format!("{text_prefix}{}", spec.text),
+            Point::new(x, y),
+            &spec.font,
+            color,
+        );
 
         let chevron_x = rect.right() - 16.0;
         let chevron_y = rect.y + rect.height * 0.5;
         let chevron_color = self.text_muted();
-        rasterizer.draw_line(Point::new(chevron_x - 5.0, chevron_y - 2.0), Point::new(chevron_x, chevron_y + 3.0), chevron_color, 1.5);
-        rasterizer.draw_line(Point::new(chevron_x, chevron_y + 3.0), Point::new(chevron_x + 5.0, chevron_y - 2.0), chevron_color, 1.5);
+        rasterizer.draw_line(
+            Point::new(chevron_x - 5.0, chevron_y - 2.0),
+            Point::new(chevron_x, chevron_y + 3.0),
+            chevron_color,
+            1.5,
+        );
+        rasterizer.draw_line(
+            Point::new(chevron_x, chevron_y + 3.0),
+            Point::new(chevron_x + 5.0, chevron_y - 2.0),
+            chevron_color,
+            1.5,
+        );
 
         if spec.focused {
-            rasterizer.stroke_round_rect(rect.inset_all(2.0), (self.radius() - 2.0).max(0.0), self.focus(), 1.5);
+            rasterizer.stroke_round_rect(
+                rect.inset_all(2.0),
+                (self.radius() - 2.0).max(0.0),
+                self.focus(),
+                1.5,
+            );
         }
     }
 
@@ -694,24 +842,67 @@ pub trait Theme {
     }
 
     /// Draws one item in a combo box popup.
-    fn draw_combobox_item(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &ComboBoxItemSpec<'_>) {
-        let background = if spec.selected { self.accent() } else if spec.hovered { self.surface_hover() } else { self.surface() };
+    fn draw_combobox_item(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &ComboBoxItemSpec<'_>,
+    ) {
+        let background = if spec.selected {
+            self.accent()
+        } else if spec.hovered {
+            self.surface_hover()
+        } else {
+            self.surface()
+        };
         rasterizer.fill_rect(rect, background);
-        let text_color = if spec.selected { self.accent_text() } else { self.text() };
+        let text_color = if spec.selected {
+            self.accent_text()
+        } else {
+            self.text()
+        };
         let prefix = if spec.selected { "✓ " } else { "  " };
         let text_y = rect.y + (rect.height - spec.font.size * 1.25) * 0.5;
-        rasterizer.draw_text(&format!("{prefix}{}", spec.text), Point::new(rect.x + 12.0, text_y), &spec.font, text_color);
+        rasterizer.draw_text(
+            &format!("{prefix}{}", spec.text),
+            Point::new(rect.x + 12.0, text_y),
+            &spec.font,
+            text_color,
+        );
     }
 
     /// Draws a scroll bar.
-    fn draw_scrollbar(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &ScrollBarSpec) {
+    fn draw_scrollbar(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &ScrollBarSpec,
+    ) {
         rasterizer.fill_round_rect(rect, self.radius(), self.surface());
         rasterizer.fill_round_rect(spec.track, self.radius(), self.surface_pressed());
-        let thumb_color = if spec.dragging_thumb { self.accent_pressed() } else if spec.hovered_thumb { self.accent_hover() } else { self.accent() };
+        let thumb_color = if spec.dragging_thumb {
+            self.accent_pressed()
+        } else if spec.hovered_thumb {
+            self.accent_hover()
+        } else {
+            self.accent()
+        };
         rasterizer.fill_round_rect(spec.thumb, self.radius(), thumb_color);
 
-        let start_bg = if spec.pressed_start { self.surface_pressed() } else if spec.hovered_start { self.surface_hover() } else { self.surface_hover() };
-        let end_bg = if spec.pressed_end { self.surface_pressed() } else if spec.hovered_end { self.surface_hover() } else { self.surface_hover() };
+        let start_bg = if spec.pressed_start {
+            self.surface_pressed()
+        } else if spec.hovered_start {
+            self.surface_hover()
+        } else {
+            self.surface_hover()
+        };
+        let end_bg = if spec.pressed_end {
+            self.surface_pressed()
+        } else if spec.hovered_end {
+            self.surface_hover()
+        } else {
+            self.surface_hover()
+        };
         rasterizer.fill_round_rect(spec.start_button, self.radius(), start_bg);
         rasterizer.fill_round_rect(spec.end_button, self.radius(), end_bg);
 
@@ -719,18 +910,76 @@ pub trait Theme {
         let horizontal = matches!(spec.orientation, Orientation::Horizontal);
         if horizontal {
             let cy = spec.start_button.y + spec.start_button.height * 0.5;
-            rasterizer.draw_line(Point::new(spec.start_button.x + spec.start_button.width * 0.65, cy), Point::new(spec.start_button.x + spec.start_button.width * 0.35, cy - 3.0), arrow_color, 1.5);
-            rasterizer.draw_line(Point::new(spec.start_button.x + spec.start_button.width * 0.35, cy - 3.0), Point::new(spec.start_button.x + spec.start_button.width * 0.35, cy + 3.0), arrow_color, 1.5);
+            rasterizer.draw_line(
+                Point::new(spec.start_button.x + spec.start_button.width * 0.65, cy),
+                Point::new(
+                    spec.start_button.x + spec.start_button.width * 0.35,
+                    cy - 3.0,
+                ),
+                arrow_color,
+                1.5,
+            );
+            rasterizer.draw_line(
+                Point::new(
+                    spec.start_button.x + spec.start_button.width * 0.35,
+                    cy - 3.0,
+                ),
+                Point::new(
+                    spec.start_button.x + spec.start_button.width * 0.35,
+                    cy + 3.0,
+                ),
+                arrow_color,
+                1.5,
+            );
             let cy = spec.end_button.y + spec.end_button.height * 0.5;
-            rasterizer.draw_line(Point::new(spec.end_button.x + spec.end_button.width * 0.35, cy), Point::new(spec.end_button.x + spec.end_button.width * 0.65, cy - 3.0), arrow_color, 1.5);
-            rasterizer.draw_line(Point::new(spec.end_button.x + spec.end_button.width * 0.65, cy - 3.0), Point::new(spec.end_button.x + spec.end_button.width * 0.65, cy + 3.0), arrow_color, 1.5);
+            rasterizer.draw_line(
+                Point::new(spec.end_button.x + spec.end_button.width * 0.35, cy),
+                Point::new(spec.end_button.x + spec.end_button.width * 0.65, cy - 3.0),
+                arrow_color,
+                1.5,
+            );
+            rasterizer.draw_line(
+                Point::new(spec.end_button.x + spec.end_button.width * 0.65, cy - 3.0),
+                Point::new(spec.end_button.x + spec.end_button.width * 0.65, cy + 3.0),
+                arrow_color,
+                1.5,
+            );
         } else {
             let cx = spec.start_button.x + spec.start_button.width * 0.5;
-            rasterizer.draw_line(Point::new(cx, spec.start_button.y + spec.start_button.height * 0.35), Point::new(cx - 3.0, spec.start_button.y + spec.start_button.height * 0.65), arrow_color, 1.5);
-            rasterizer.draw_line(Point::new(cx - 3.0, spec.start_button.y + spec.start_button.height * 0.65), Point::new(cx + 3.0, spec.start_button.y + spec.start_button.height * 0.65), arrow_color, 1.5);
+            rasterizer.draw_line(
+                Point::new(cx, spec.start_button.y + spec.start_button.height * 0.35),
+                Point::new(
+                    cx - 3.0,
+                    spec.start_button.y + spec.start_button.height * 0.65,
+                ),
+                arrow_color,
+                1.5,
+            );
+            rasterizer.draw_line(
+                Point::new(
+                    cx - 3.0,
+                    spec.start_button.y + spec.start_button.height * 0.65,
+                ),
+                Point::new(
+                    cx + 3.0,
+                    spec.start_button.y + spec.start_button.height * 0.65,
+                ),
+                arrow_color,
+                1.5,
+            );
             let cx = spec.end_button.x + spec.end_button.width * 0.5;
-            rasterizer.draw_line(Point::new(cx, spec.end_button.y + spec.end_button.height * 0.65), Point::new(cx - 3.0, spec.end_button.y + spec.end_button.height * 0.35), arrow_color, 1.5);
-            rasterizer.draw_line(Point::new(cx - 3.0, spec.end_button.y + spec.end_button.height * 0.35), Point::new(cx + 3.0, spec.end_button.y + spec.end_button.height * 0.35), arrow_color, 1.5);
+            rasterizer.draw_line(
+                Point::new(cx, spec.end_button.y + spec.end_button.height * 0.65),
+                Point::new(cx - 3.0, spec.end_button.y + spec.end_button.height * 0.35),
+                arrow_color,
+                1.5,
+            );
+            rasterizer.draw_line(
+                Point::new(cx - 3.0, spec.end_button.y + spec.end_button.height * 0.35),
+                Point::new(cx + 3.0, spec.end_button.y + spec.end_button.height * 0.35),
+                arrow_color,
+                1.5,
+            );
         }
 
         if spec.focused {
@@ -739,7 +988,12 @@ pub trait Theme {
     }
 
     /// Draws a plain container background.
-    fn draw_container_background(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, color: Color) {
+    fn draw_container_background(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        color: Color,
+    ) {
         rasterizer.fill_rect(rect, color);
     }
 
@@ -753,12 +1007,7 @@ pub trait Theme {
 ///
 /// This is used for focus indicators on Windows themes, where Windows 95
 /// (zero corner radius) intentionally does not get a dotted frame.
-pub(crate) fn draw_dotted_rect(
-    rasterizer: &mut dyn Painter,
-    rect: Rect,
-    color: Color,
-    width: f32,
-) {
+pub(crate) fn draw_dotted_rect(rasterizer: &mut dyn Painter, rect: Rect, color: Color, width: f32) {
     let dash = 4.0;
     let gap = 4.0;
 

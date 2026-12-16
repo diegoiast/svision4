@@ -27,6 +27,8 @@ pub const LIGHT_PALETTE: Palette = Palette {
     accent_text: Color::hex(0xFFFFFF),
     focus: Color::hex(0x3584E4),
     focused: Color::hex(0xFFFFFF),
+    tab_background: Color::hex(0xEBEBED),
+    tab_selected_background: Color::hex(0xD8D8DB),
 };
 
 /// GNOME/Adwaita dark palette (ported from svision3 GnomeTheme).
@@ -48,6 +50,8 @@ pub const DARK_PALETTE: Palette = Palette {
     accent_text: Color::hex(0xFFFFFF),
     focus: Color::hex(0x3584E4),
     focused: Color::hex(0xFFFFFF),
+    tab_background: Color::hex(0x2E3436),
+    tab_selected_background: Color::hex(0x3B3B3B),
 };
 
 pub const RADIUS: f32 = 10.0;

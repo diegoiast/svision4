@@ -25,6 +25,8 @@ pub const LIGHT_PALETTE: Palette = Palette {
     accent_text: Color::hex(0xffffff),
     focus: Color::hex(0x0000a8),
     focused: Color::hex(0xffffff),
+    tab_background: Color::hex(0xc0c0c0),
+    tab_selected_background: Color::hex(0xc0c0c0),
 };
 
 /// The Windows 95 dark palette: the high-contrast black scheme.
@@ -49,6 +51,8 @@ pub const DARK_PALETTE: Palette = Palette {
     accent_text: Color::hex(0xffffff),
     focus: Color::hex(0x0827f5),
     focused: Color::hex(0xffffff),
+    tab_background: Color::hex(0x1a1a1a),
+    tab_selected_background: Color::hex(0x1a1a1a),
 };
 
 /// Windows 95 has square corners.

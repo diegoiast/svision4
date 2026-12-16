@@ -28,6 +28,8 @@ pub const LIGHT_PALETTE: Palette = Palette {
     accent_text: Color::hex(0xFFFFFF),
     focus: Color::hex(0x6750A4),
     focused: Color::hex(0xFFFFFF),
+    tab_background: Color::hex(0xFFFBFE),
+    tab_selected_background: Color::hex(0xFFFFFF),
 };
 
 /// Material dark palette (ported from svision3 MaterialTheme).
@@ -49,6 +51,8 @@ pub const DARK_PALETTE: Palette = Palette {
     accent_text: Color::hex(0x381E72),
     focus: Color::hex(0xD0BCFF),
     focused: Color::hex(0x381E72),
+    tab_background: Color::hex(0x1C1B1F),
+    tab_selected_background: Color::hex(0x1C1B1F),
 };
 
 pub const RADIUS: f32 = 10.0;

@@ -28,6 +28,8 @@ pub const LIGHT_PALETTE: Palette = Palette {
     accent_text: Color::hex(0xFFFFFF),
     focus: Color::hex(0x0A84FF),
     focused: Color::hex(0xFFFFFF),
+    tab_background: Color::hex(0xF2F2F7),
+    tab_selected_background: Color::hex(0xFFFFFF),
 };
 
 /// macOS dark palette (ported from svision3 MacOSTheme).
@@ -49,6 +51,8 @@ pub const DARK_PALETTE: Palette = Palette {
     accent_text: Color::hex(0xFFFFFF),
     focus: Color::hex(0x0A84FF),
     focused: Color::hex(0xFFFFFF),
+    tab_background: Color::hex(0x1E1E1E),
+    tab_selected_background: Color::hex(0x2C2C2E),
 };
 
 pub const RADIUS: f32 = 6.0;
