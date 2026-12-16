@@ -202,7 +202,7 @@ impl Widget for Stack {
 
     fn paint(&self, ctx: &mut PaintCtx) {
         if let Some(color) = self.background {
-            ctx.rasterizer.fill_rect(ctx.bounds, color);
+            ctx.theme.draw_container_background(&mut *ctx.rasterizer, ctx.bounds, color);
         }
     }
 

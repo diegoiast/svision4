@@ -1,6 +1,6 @@
 use crate::{
-    Event, FontSpec, FrameKind, Key, MouseButton, Point, Size, SizePolicy, SizePolicy2D,
-    impl_widget_any,
+    Event, FontSpec, Key, MouseButton, Size, SizePolicy, SizePolicy2D, impl_widget_any,
+    theme::InputSpec,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
 };
 
@@ -205,65 +205,31 @@ impl Widget for Input {
 
     fn paint(&self, ctx: &mut PaintCtx) {
         let theme = ctx.theme.clone();
-        let enabled = ctx.state.enabled;
-
-        let background = if enabled {
-            theme.surface()
-        } else {
-            theme.surface()
-        };
-
         let is_focused = ctx.state.focused && ctx.state.window_active;
-
-        ctx.rasterizer
-            .fill_round_rect(ctx.bounds, theme.radius(), background);
-        theme.draw_frame(
-            &mut *ctx.rasterizer,
-            ctx.bounds,
-            FrameKind::Normal,
-            is_focused,
-        );
-
-        let inner = ctx.bounds.inset_all(1.0);
         let font = self.font(theme.font_size());
-        let text_color = if enabled {
-            theme.text()
-        } else {
-            theme.text_muted()
-        };
 
-        // While the field is empty the placeholder is shown in a muted colour.
-        let is_empty = self.text.is_empty();
-        let shown = if is_empty {
+        let shown = if self.text.is_empty() {
             self.placeholder.as_deref().unwrap_or("")
         } else {
             &self.text
         };
-        let shown_color = if is_empty {
-            theme.text_muted()
+        let text_size = ctx.ui.measure_text(shown, &font);
+        let cursor_x = if self.text.is_empty() {
+            0.0
         } else {
-            text_color
+            ctx.ui.measure_text(&self.text[..self.cursor.min(self.text.len())], &font).width
         };
 
-        let size = ctx.ui.measure_text(shown, &font);
-        let text_x = inner.x + 4.0;
-        let text_y = inner.y + (inner.height - size.height) * 0.5;
-
-        ctx.rasterizer.push_clip(inner);
-        ctx.rasterizer
-            .draw_text(shown, Point::new(text_x, text_y), &font, shown_color);
-        ctx.rasterizer.pop_clip();
-
-        if ctx.state.focused && ctx.state.window_active {
-            let before = ctx.ui.measure_text(&self.text[..self.cursor], &font);
-            let cx = text_x + before.width;
-            ctx.rasterizer.draw_line(
-                Point::new(cx, inner.y + 4.0),
-                Point::new(cx, inner.bottom() - 4.0),
-                text_color,
-                1.0,
-            );
-        }
+        let spec = InputSpec {
+            text: &self.text,
+            placeholder: self.placeholder.as_deref(),
+            font,
+            text_size,
+            cursor_x,
+            enabled: ctx.state.enabled,
+            focused: is_focused,
+        };
+        theme.draw_input(&mut *ctx.rasterizer, ctx.bounds, &spec);
     }
 
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {

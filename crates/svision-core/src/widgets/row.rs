@@ -1,5 +1,5 @@
 use crate::{
-    Align, Color, Insets, Point, Rect, Size, Theme, impl_widget_any,
+    Align, Color, Insets, Rect, Size, Theme, impl_widget_any,
     widget::{ArrangeCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget},
 };
 
@@ -283,55 +283,10 @@ impl Widget for Row {
 
     fn paint(&self, ctx: &mut PaintCtx) {
         if let Some(color) = self.background {
-            ctx.rasterizer.fill_rect(ctx.bounds, color);
+            ctx.theme.draw_container_background(&mut *ctx.rasterizer, ctx.bounds, color);
         }
         if self.debug && ctx.state.layout_debug {
-            let color = ctx.theme.border();
-            let bounds = ctx.bounds;
-            let mut x = bounds.x;
-            while x < bounds.right() {
-                let end = (x + 4.0).min(bounds.right());
-                ctx.rasterizer.draw_line(
-                    Point::new(x, bounds.y),
-                    Point::new(end, bounds.y),
-                    color,
-                    1.0,
-                );
-                x += 8.0;
-            }
-            let mut x = bounds.x;
-            while x < bounds.right() {
-                let end = (x + 4.0).min(bounds.right());
-                ctx.rasterizer.draw_line(
-                    Point::new(x, bounds.bottom()),
-                    Point::new(end, bounds.bottom()),
-                    color,
-                    1.0,
-                );
-                x += 8.0;
-            }
-            let mut y = bounds.y;
-            while y < bounds.bottom() {
-                let end = (y + 4.0).min(bounds.bottom());
-                ctx.rasterizer.draw_line(
-                    Point::new(bounds.x, y),
-                    Point::new(bounds.x, end),
-                    color,
-                    1.0,
-                );
-                y += 8.0;
-            }
-            let mut y = bounds.y;
-            while y < bounds.bottom() {
-                let end = (y + 4.0).min(bounds.bottom());
-                ctx.rasterizer.draw_line(
-                    Point::new(bounds.right(), y),
-                    Point::new(bounds.right(), end),
-                    color,
-                    1.0,
-                );
-                y += 8.0;
-            }
+            ctx.theme.draw_layout_debug(&mut *ctx.rasterizer, ctx.bounds);
         }
     }
 

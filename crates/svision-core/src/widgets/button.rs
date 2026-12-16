@@ -1,6 +1,6 @@
 use crate::{
-    ButtonState, Event, FontSpec, FrameKind, Insets, Key, MouseButton, Point, Size, SizePolicy,
-    SizePolicy2D, impl_widget_any,
+    ButtonState, Event, FontSpec, Insets, Key, MouseButton, Size, SizePolicy, SizePolicy2D,
+    impl_widget_any, theme::ButtonSpec,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
 };
 use std::time::{Duration, Instant};
@@ -239,60 +239,19 @@ impl Widget for Button {
 
     fn paint(&self, ctx: &mut PaintCtx) {
         let theme = ctx.theme.clone();
-        let enabled = ctx.state.enabled;
-        let checked = if self.toggle { self.checked } else { false };
-
-        let background = if !enabled {
-            theme.surface()
-        } else if checked {
-            if ctx.state.is_pressed() {
-                theme.accent_pressed()
-            } else if self.primary && ctx.state.is_hovered() {
-                theme.accent()
-            } else if ctx.state.is_hovered() {
-                theme.accent_hover()
-            } else {
-                theme.accent()
-            }
-        } else if self.primary && ctx.state.is_pressed() {
-            theme.accent_pressed()
-        } else if ctx.state.is_pressed() {
-            theme.surface_pressed()
-        } else if self.primary && ctx.state.is_hovered() {
-            theme.accent()
-        } else if ctx.state.is_hovered() {
-            theme.accent_hover()
-        } else if self.primary {
-            theme.accent()
-        } else {
-            theme.surface()
-        };
-
-        ctx.rasterizer
-            .fill_round_rect(ctx.bounds, theme.radius(), background);
-
-        let frame_kind = if self.primary {
-            FrameKind::Default
-        } else {
-            FrameKind::Normal
-        };
-        let is_focused = ctx.state.focused && ctx.state.window_active;
-        theme.draw_frame(&mut *ctx.rasterizer, ctx.bounds, frame_kind, is_focused);
-
-        let text_color = if !enabled {
-            theme.text_muted()
-        } else if ctx.state.is_pressed() {
-            theme.text_pressed()
-        } else if checked || self.primary {
-            theme.accent_text()
-        } else {
-            theme.text()
-        };
         let font = self.font(theme.font_size());
-        let x = ctx.bounds.x + (ctx.bounds.width - self.measured_text.width) * 0.5;
-        let y = ctx.bounds.y + (ctx.bounds.height - self.measured_text.height) * 0.5;
-        ctx.rasterizer
-            .draw_text(&self.text, Point::new(x, y), &font, text_color);
+        let spec = ButtonSpec {
+            text: &self.text,
+            text_size: self.measured_text,
+            font,
+            enabled: ctx.state.enabled,
+            focused: ctx.state.focused && ctx.state.window_active,
+            hovered: ctx.state.is_hovered(),
+            pressed: ctx.state.is_pressed(),
+            checked: if self.toggle { self.checked } else { false },
+            primary: self.primary,
+        };
+        theme.draw_button(&mut *ctx.rasterizer, ctx.bounds, &spec);
     }
 
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {

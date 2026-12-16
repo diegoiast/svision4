@@ -1,6 +1,7 @@
 use crate::{
-    Event, FontSpec, FrameKind, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
+    Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
     impl_widget_any,
+    theme::{ComboBoxHeaderSpec, ComboBoxItemSpec},
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
 };
 
@@ -247,53 +248,20 @@ impl Widget for ComboBox {
         let bounds = ctx.bounds;
         let header = Self::header_rect(bounds);
         let is_focused = ctx.state.focused && ctx.state.window_active;
-
-        ctx.rasterizer
-            .fill_round_rect(header, theme.radius(), theme.surface());
-        theme.draw_frame(&mut *ctx.rasterizer, header, FrameKind::Normal, is_focused);
+        let font = FontSpec::new(theme.font_size());
 
         let text = self
             .selected_text()
             .or(self.placeholder.as_deref())
             .unwrap_or("Select...");
-        // Selected-item indicator: show a dot marker when an item is selected.
-        let text_prefix = if self.selected.is_some() { "• " } else { "" };
-        let color = theme.text();
-        let font = FontSpec::new(theme.font_size());
-        let x = header.x + 12.0;
-        let y = header.y + (header.height - theme.font_size() * 1.25) * 0.5;
-        ctx.rasterizer.draw_text(
-            &format!("{text_prefix}{text}"),
-            Point::new(x, y),
-            &font,
-            color,
-        );
-
-        // Chevron: subtle color, not the accent color.
-        let chevron_x = header.right() - 16.0;
-        let chevron_y = header.y + header.height * 0.5;
-        let chevron_color = theme.text_muted();
-        ctx.rasterizer.draw_line(
-            Point::new(chevron_x - 5.0, chevron_y - 2.0),
-            Point::new(chevron_x, chevron_y + 3.0),
-            chevron_color,
-            1.5,
-        );
-        ctx.rasterizer.draw_line(
-            Point::new(chevron_x, chevron_y + 3.0),
-            Point::new(chevron_x + 5.0, chevron_y - 2.0),
-            chevron_color,
-            1.5,
-        );
-
-        if is_focused {
-            ctx.rasterizer.stroke_round_rect(
-                header.inset_all(2.0),
-                (theme.radius() - 2.0).max(0.0),
-                theme.focus(),
-                1.5,
-            );
-        }
+        let header_spec = ComboBoxHeaderSpec {
+            text,
+            has_selection: self.selected.is_some(),
+            font: font.clone(),
+            focused: is_focused,
+            open: self.open,
+        };
+        theme.draw_combobox_header(&mut *ctx.rasterizer, header, &header_spec);
 
         if self.open {
             let list = Rect::new(
@@ -302,38 +270,18 @@ impl Widget for ComboBox {
                 bounds.width,
                 (bounds.height - HEADER_HEIGHT).max(0.0),
             );
-            ctx.rasterizer
-                .fill_round_rect(list, theme.radius(), theme.surface());
-            ctx.rasterizer
-                .stroke_round_rect(list, theme.radius(), theme.border(), 1.0);
+            theme.draw_combobox_popup(&mut *ctx.rasterizer, list);
 
             for (index, item) in self.items.iter().enumerate() {
                 let item_rect = Self::item_rect(bounds, index);
-                let is_selected = self.selected == Some(index);
-                let is_hovered = self.hovered == Some(index);
-                let background = if is_selected {
-                    theme.accent()
-                } else if is_hovered {
-                    theme.surface_hover()
-                } else {
-                    theme.surface()
+                let spec = ComboBoxItemSpec {
+                    text: item,
+                    index,
+                    selected: self.selected == Some(index),
+                    hovered: self.hovered == Some(index),
+                    font: font.clone(),
                 };
-                ctx.rasterizer.fill_rect(item_rect, background);
-
-                let text_color = if is_selected {
-                    theme.accent_text()
-                } else {
-                    theme.text()
-                };
-                // Marker: checkmark on the selected item.
-                let prefix = if is_selected { "✓ " } else { "  " };
-                let text_y = item_rect.y + (item_rect.height - theme.font_size() * 1.25) * 0.5;
-                ctx.rasterizer.draw_text(
-                    &format!("{prefix}{item}"),
-                    Point::new(item_rect.x + 12.0, text_y),
-                    &font,
-                    text_color,
-                );
+                theme.draw_combobox_item(&mut *ctx.rasterizer, item_rect, &spec);
             }
         }
     }

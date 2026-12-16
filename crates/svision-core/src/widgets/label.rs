@@ -1,5 +1,5 @@
 use crate::{
-    Color, FontSpec, Point, Size, SizePolicy, SizePolicy2D, TextAlign, impl_widget_any,
+    Color, FontSpec, Size, SizePolicy, SizePolicy2D, TextAlign, impl_widget_any, theme::LabelSpec,
     widget::{MeasureCtx, PaintCtx, Widget},
 };
 
@@ -81,19 +81,15 @@ impl Widget for Label {
 
     fn paint(&self, ctx: &mut PaintCtx) {
         let font = self.font(ctx.theme.font_size());
-        let x = match self.align {
-            TextAlign::Left => ctx.bounds.x,
-            TextAlign::Center => ctx.bounds.x + (ctx.bounds.width - self.measured.width) * 0.5,
-            TextAlign::Right => ctx.bounds.right() - self.measured.width,
+        let spec = LabelSpec {
+            text: &self.text,
+            font,
+            text_size: self.measured,
+            color: self.color,
+            muted: self.muted,
+            align: self.align,
         };
-        let y = ctx.bounds.y + (ctx.bounds.height - self.measured.height) * 0.5;
-        let color = self.color.unwrap_or(if self.muted {
-            ctx.theme.text_muted()
-        } else {
-            ctx.theme.text()
-        });
-        ctx.rasterizer
-            .draw_text(&self.text, Point::new(x, y), &font, color);
+        ctx.theme.draw_label(&mut *ctx.rasterizer, ctx.bounds, &spec);
     }
 
     impl_widget_any!();

@@ -1,15 +1,10 @@
 use crate::{
-    Event, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D, impl_widget_any,
+    Event, Key, MouseButton, Rect, Size, SizePolicy, SizePolicy2D, impl_widget_any,
+    theme::ScrollBarSpec,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
 };
 
-/// Scroll bar orientation.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Orientation {
-    #[default]
-    Horizontal,
-    Vertical,
-}
+pub use crate::theme::Orientation;
 
 const DEFAULT_LENGTH: f32 = 100.0;
 const DEFAULT_THICKNESS: f32 = 16.0;
@@ -351,90 +346,21 @@ impl Widget for ScrollBar {
     fn paint(&self, ctx: &mut PaintCtx) {
         let theme = ctx.theme.clone();
         let bounds = ctx.bounds;
-
-        ctx.rasterizer
-            .fill_round_rect(bounds, theme.radius(), theme.surface());
-
-        let track = self.track_rect(bounds);
-        ctx.rasterizer
-            .fill_round_rect(track, theme.radius(), theme.surface_pressed());
-
-        let thumb = self.thumb_rect(bounds);
-        ctx.rasterizer
-            .fill_round_rect(thumb, theme.radius(), theme.accent());
-
-        let start = self.start_button_rect(bounds);
-        let end = self.end_button_rect(bounds);
-        ctx.rasterizer
-            .fill_round_rect(start, theme.radius(), theme.surface_hover());
-        ctx.rasterizer
-            .fill_round_rect(end, theme.radius(), theme.surface_hover());
-
-        let arrow_color = theme.text();
-        if self.is_horizontal() {
-            let center_y = start.y + start.height * 0.5;
-            ctx.rasterizer.draw_line(
-                Point::new(start.x + start.width * 0.65, center_y),
-                Point::new(start.x + start.width * 0.35, center_y - 3.0),
-                arrow_color,
-                1.5,
-            );
-            ctx.rasterizer.draw_line(
-                Point::new(start.x + start.width * 0.35, center_y - 3.0),
-                Point::new(start.x + start.width * 0.35, center_y + 3.0),
-                arrow_color,
-                1.5,
-            );
-            let center_y = end.y + end.height * 0.5;
-            ctx.rasterizer.draw_line(
-                Point::new(end.x + end.width * 0.35, center_y),
-                Point::new(end.x + end.width * 0.65, center_y - 3.0),
-                arrow_color,
-                1.5,
-            );
-            ctx.rasterizer.draw_line(
-                Point::new(end.x + end.width * 0.65, center_y - 3.0),
-                Point::new(end.x + end.width * 0.65, center_y + 3.0),
-                arrow_color,
-                1.5,
-            );
-        } else {
-            let center_x = start.x + start.width * 0.5;
-            ctx.rasterizer.draw_line(
-                Point::new(center_x, start.y + start.height * 0.35),
-                Point::new(center_x - 3.0, start.y + start.height * 0.65),
-                arrow_color,
-                1.5,
-            );
-            ctx.rasterizer.draw_line(
-                Point::new(center_x - 3.0, start.y + start.height * 0.65),
-                Point::new(center_x + 3.0, start.y + start.height * 0.65),
-                arrow_color,
-                1.5,
-            );
-            let center_x = end.x + end.width * 0.5;
-            ctx.rasterizer.draw_line(
-                Point::new(center_x, end.y + end.height * 0.65),
-                Point::new(center_x - 3.0, end.y + end.height * 0.35),
-                arrow_color,
-                1.5,
-            );
-            ctx.rasterizer.draw_line(
-                Point::new(center_x - 3.0, end.y + end.height * 0.35),
-                Point::new(center_x + 3.0, end.y + end.height * 0.35),
-                arrow_color,
-                1.5,
-            );
-        }
-
-        if ctx.state.focused && ctx.state.window_active {
-            ctx.rasterizer.stroke_round_rect(
-                bounds.inset_all(1.0),
-                (theme.radius() - 1.0).max(0.0),
-                theme.focus(),
-                1.0,
-            );
-        }
+        let spec = ScrollBarSpec {
+            orientation: self.orientation,
+            track: self.track_rect(bounds),
+            thumb: self.thumb_rect(bounds),
+            start_button: self.start_button_rect(bounds),
+            end_button: self.end_button_rect(bounds),
+            hovered_start: self.hovered_start,
+            hovered_end: self.hovered_end,
+            hovered_thumb: self.hovered_thumb,
+            pressed_start: self.pressed_start,
+            pressed_end: self.pressed_end,
+            dragging_thumb: self.dragging,
+            focused: ctx.state.focused && ctx.state.window_active,
+        };
+        theme.draw_scrollbar(&mut *ctx.rasterizer, bounds, &spec);
     }
 
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {

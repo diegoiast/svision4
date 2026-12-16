@@ -31,6 +31,28 @@ pub enum Style {
 }
 
 impl Style {
+    /// All built-in styles.
+    pub const ALL: [Style; 6] = [
+        Style::Windows11,
+        Style::Windows95,
+        Style::Plasma,
+        Style::Gnome,
+        Style::MacOS,
+        Style::Material,
+    ];
+
+    /// Display name for this style.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Style::Windows11 => "Windows 11",
+            Style::Windows95 => "Windows 95",
+            Style::Plasma => "Plasma",
+            Style::Gnome => "GNOME",
+            Style::MacOS => "macOS",
+            Style::Material => "Material",
+        }
+    }
+
     /// The default palette for this style in the requested appearance.
     pub fn palette(self, dark: bool) -> Palette {
         match self {

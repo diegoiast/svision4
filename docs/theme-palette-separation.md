@@ -21,8 +21,9 @@ What exists:
 - `Palette` is a separate **color-only** struct.
 - `Theme` is a trait (abstract interface used by widgets: `palette()` + draw methods + default metric/color accessors).
 - `BaseTheme` is a shared infra struct (palette + radius) embedded by concrete themes; this mirrors svision3's `BaseTheme` role as common theme infrastructure (Rust uses composition instead of inheritance).
-- Concrete themes (`Windows11Theme`, `Windows95Theme`) embed `BaseTheme` and expose `light()`, `dark()`, `with_palette(...)`, `base()`.
+- Concrete themes (`Windows11Theme`, `Windows95Theme`, `PlasmaTheme`, `GnomeTheme`, `MacOSTheme`, `MaterialTheme`) embed `BaseTheme` and expose `light()`, `dark()`, `with_palette(...)`, `base()`.
 - `themes::Style` enum maps style -> palette/radius/theme using a `dark: bool`.
+- Widget painting is delegated to `Theme` draw methods/specs (button/input/label/list/combobox/scrollbar/tabs/frames/panels/container debug). Most widget draw methods currently have default implementations in `Theme`; concrete themes override only a subset.
 
 Gaps vs svision3:
 - No separate `Style` metrics struct (padding/radius/scrollbar/menu/tab/layout/focus metrics are not centralized/configurable as data).

@@ -284,27 +284,24 @@ fn build(ui: &Ui) {
     // Theme picker: a radio button per available style, plus a checkbox that
     // picks the light or dark appearance.
     let style = Rc::new(Cell::new(Style::Windows11));
-    let light = Rc::new(Cell::new(true));
+    let dark = Rc::new(Cell::new(false));
 
     let apply_theme = {
         let theme_ui = theme_ui.clone();
         let style = style.clone();
-        let light = light.clone();
+        let dark = dark.clone();
         move || {
-            let next = style.get().theme(!light.get());
-            theme_ui.set_theme(next);
+            theme_ui.set_theme(style.get().theme(dark.get()));
         }
     };
 
-    // Checkbox: checked means the light appearance.
     ui.add_child(
         &root,
-        Checkbox::new("Light theme").selected(true).on_click({
+        Checkbox::new("Dark mode").selected(false).on_click({
             let apply_theme = apply_theme.clone();
-            let light = light.clone();
+            let dark = dark.clone();
             move |_ctx| {
-                let next = !light.get();
-                light.set(next);
+                dark.set(!dark.get());
                 apply_theme();
             }
         }),
@@ -316,23 +313,21 @@ fn build(ui: &Ui) {
             let apply_theme = apply_theme.clone();
             let style = style.clone();
             move |id| {
-                let next = match id.as_str() {
-                    "windows95" => Style::Windows95,
-                    _ => Style::Windows11,
-                };
-                style.set(next);
-                apply_theme();
+                if let Some(next) = Style::ALL.into_iter().find(|s| s.name() == id) {
+                    style.set(next);
+                    apply_theme();
+                }
             }
         }),
     );
 
-    ui.add_child(
-        &group,
-        RadioButton::new("Windows 11")
-            .id("windows11")
-            .selected(true),
-    );
-    ui.add_child(&group, RadioButton::new("Windows 95").id("windows95"));
+    for (i, s) in Style::ALL.into_iter().enumerate() {
+        let mut radio = RadioButton::new(s.name()).id(s.name());
+        if i == 0 {
+            radio = radio.selected(true);
+        }
+        ui.add_child(&group, radio);
+    }
 
     apply_theme();
 }

@@ -1,6 +1,7 @@
 use crate::{
-    Event, FrameKind, Key, MouseButton, Point, Rect, ScrollBar, Size, SizePolicy, SizePolicy2D,
+    Event, Key, MouseButton, Point, Rect, ScrollBar, Size, SizePolicy, SizePolicy2D,
     impl_widget_any,
+    theme::ListItemSpec,
     widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
 };
 use std::cell::RefCell;
@@ -359,10 +360,7 @@ impl Widget for ListView {
         self.sync_scrollbar();
 
         let is_focused = ctx.state.focused && ctx.state.window_active;
-
-        ctx.rasterizer
-            .fill_round_rect(bounds, theme.radius(), theme.surface());
-        theme.draw_frame(&mut *ctx.rasterizer, bounds, FrameKind::Normal, is_focused);
+        theme.draw_list_background(&mut *ctx.rasterizer, bounds, is_focused);
 
         let content = self.content_bounds(bounds);
         ctx.rasterizer.push_clip(content);
@@ -370,49 +368,21 @@ impl Widget for ListView {
         let first = (self.scroll_offset / ITEM_HEIGHT).floor() as usize;
         let last = (((self.scroll_offset + bounds.height) / ITEM_HEIGHT).ceil() as usize)
             .min(self.visible.len());
+        let font = crate::FontSpec::new(theme.font_size());
         for index in first..last {
             let item_rect = self.item_rect(bounds, index);
             if item_rect.bottom() < bounds.y || item_rect.y > bounds.bottom() {
                 continue;
             }
-            let is_selected = self.selected == Some(index);
-            let is_hovered = self.hovered == Some(index);
-            let background = if is_selected {
-                theme.accent()
-            } else if is_hovered {
-                theme.surface_hover()
-            } else if self.alternating && index % 2 == 1 {
-                theme.surface_pressed()
-            } else {
-                theme.surface()
+            let spec = ListItemSpec {
+                text: &self.items[self.visible[index]],
+                index,
+                selected: self.selected == Some(index),
+                hovered: self.hovered == Some(index),
+                alternating: self.alternating,
+                font: font.clone(),
             };
-
-            // Fill an inset rect so the selected item has smaller internals and
-            // a visible border around it.
-            if is_selected {
-                let fill = item_rect.inset_all(2.0);
-                ctx.rasterizer.fill_rect(fill, background);
-                // Use accent_text (white on all themes) for a visible border
-                // regardless of how close accent and focus colors are.
-                ctx.rasterizer
-                    .stroke_rect(item_rect, theme.accent_text(), 1.0);
-            } else {
-                ctx.rasterizer.fill_rect(item_rect, background);
-            }
-
-            let text_color = if is_selected {
-                theme.accent_text()
-            } else {
-                theme.text()
-            };
-            let font = crate::FontSpec::new(theme.font_size());
-            let text_y = item_rect.y + (item_rect.height - theme.font_size() * 1.25) * 0.5;
-            ctx.rasterizer.draw_text(
-                &self.items[self.visible[index]],
-                crate::Point::new(item_rect.x + 12.0, text_y),
-                &font,
-                text_color,
-            );
+            theme.draw_list_item(&mut *ctx.rasterizer, item_rect, &spec);
         }
 
         ctx.rasterizer.pop_clip();

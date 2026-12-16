@@ -40,6 +40,108 @@ pub enum FrameKind {
     Default,
 }
 
+/// Scroll/control orientation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Orientation {
+    #[default]
+    Horizontal,
+    Vertical,
+}
+
+/// Horizontal text alignment.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextAlign {
+    #[default]
+    Left,
+    Center,
+    Right,
+}
+
+/// A push button, as drawn by [`Theme::draw_button`].
+#[derive(Clone, Debug)]
+pub struct ButtonSpec<'a> {
+    pub text: &'a str,
+    pub text_size: Size,
+    pub font: FontSpec,
+    pub enabled: bool,
+    pub focused: bool,
+    pub hovered: bool,
+    pub pressed: bool,
+    pub checked: bool,
+    pub primary: bool,
+}
+
+/// A single-line text input, as drawn by [`Theme::draw_input`].
+#[derive(Clone, Debug)]
+pub struct InputSpec<'a> {
+    pub text: &'a str,
+    pub placeholder: Option<&'a str>,
+    pub font: FontSpec,
+    pub text_size: Size,
+    pub cursor_x: f32,
+    pub enabled: bool,
+    pub focused: bool,
+}
+
+/// A text label, as drawn by [`Theme::draw_label`].
+#[derive(Clone, Debug)]
+pub struct LabelSpec<'a> {
+    pub text: &'a str,
+    pub font: FontSpec,
+    pub text_size: Size,
+    pub color: Option<Color>,
+    pub muted: bool,
+    pub align: TextAlign,
+}
+
+/// A list view row, as drawn by [`Theme::draw_list_item`].
+#[derive(Clone, Debug)]
+pub struct ListItemSpec<'a> {
+    pub text: &'a str,
+    pub index: usize,
+    pub selected: bool,
+    pub hovered: bool,
+    pub alternating: bool,
+    pub font: FontSpec,
+}
+
+/// A combo box header (closed state / selected value area), as drawn by [`Theme::draw_combobox_header`].
+#[derive(Clone, Debug)]
+pub struct ComboBoxHeaderSpec<'a> {
+    pub text: &'a str,
+    pub has_selection: bool,
+    pub font: FontSpec,
+    pub focused: bool,
+    pub open: bool,
+}
+
+/// A combo box popup item, as drawn by [`Theme::draw_combobox_item`].
+#[derive(Clone, Debug)]
+pub struct ComboBoxItemSpec<'a> {
+    pub text: &'a str,
+    pub index: usize,
+    pub selected: bool,
+    pub hovered: bool,
+    pub font: FontSpec,
+}
+
+/// A scroll bar, as drawn by [`Theme::draw_scrollbar`].
+#[derive(Clone, Copy, Debug)]
+pub struct ScrollBarSpec {
+    pub orientation: Orientation,
+    pub track: Rect,
+    pub thumb: Rect,
+    pub start_button: Rect,
+    pub end_button: Rect,
+    pub hovered_start: bool,
+    pub hovered_end: bool,
+    pub hovered_thumb: bool,
+    pub pressed_start: bool,
+    pub pressed_end: bool,
+    pub dragging_thumb: bool,
+    pub focused: bool,
+}
+
 /// A tab of a tab strip, as drawn by [`Theme::draw_tabs`].
 #[derive(Clone, Copy, Debug)]
 pub struct TabSpec<'a> {
@@ -252,6 +354,201 @@ pub trait Theme {
 
     fn padding(&self) -> f32 {
         14.0
+    }
+
+    /// Draws a push button.
+    fn draw_button(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &ButtonSpec<'_>) {
+        let background = if !spec.enabled {
+            self.surface()
+        } else if spec.checked {
+            if spec.pressed { self.accent_pressed() }
+            else if spec.primary && spec.hovered { self.accent() }
+            else if spec.hovered { self.accent_hover() }
+            else { self.accent() }
+        } else if spec.primary && spec.pressed {
+            self.accent_pressed()
+        } else if spec.pressed {
+            self.surface_pressed()
+        } else if spec.primary && spec.hovered {
+            self.accent()
+        } else if spec.hovered {
+            self.accent_hover()
+        } else if spec.primary {
+            self.accent()
+        } else {
+            self.surface()
+        };
+
+        rasterizer.fill_round_rect(rect, self.radius(), background);
+        let frame_kind = if spec.primary { FrameKind::Default } else { FrameKind::Normal };
+        self.draw_frame(rasterizer as &mut dyn Painter, rect, frame_kind, spec.focused);
+
+        let text_color = if !spec.enabled {
+            self.text_muted()
+        } else if spec.pressed {
+            self.text_pressed()
+        } else if spec.checked || spec.primary {
+            self.accent_text()
+        } else {
+            self.text()
+        };
+        let x = rect.x + (rect.width - spec.text_size.width) * 0.5;
+        let y = rect.y + (rect.height - spec.text_size.height) * 0.5;
+        rasterizer.draw_text(spec.text, Point::new(x, y), &spec.font, text_color);
+    }
+
+    /// Draws a single-line input field.
+    fn draw_input(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &InputSpec<'_>) {
+        let background = self.surface();
+        rasterizer.fill_round_rect(rect, self.radius(), background);
+        self.draw_frame(rasterizer as &mut dyn Painter, rect, FrameKind::Normal, spec.focused);
+
+        let inner = rect.inset_all(1.0);
+        let text_color = if spec.enabled { self.text() } else { self.text_muted() };
+        let shown = if spec.text.is_empty() { spec.placeholder.unwrap_or("") } else { spec.text };
+        let shown_color = if spec.text.is_empty() { self.text_muted() } else { text_color };
+
+        let text_x = inner.x + 4.0;
+        let text_y = inner.y + (inner.height - spec.text_size.height) * 0.5;
+        rasterizer.push_clip(inner);
+        rasterizer.draw_text(shown, Point::new(text_x, text_y), &spec.font, shown_color);
+        rasterizer.pop_clip();
+
+        if spec.focused {
+            let cx = text_x + spec.cursor_x;
+            rasterizer.draw_line(
+                Point::new(cx, inner.y + 4.0),
+                Point::new(cx, inner.bottom() - 4.0),
+                text_color,
+                1.0,
+            );
+        }
+    }
+
+    /// Draws a text label.
+    fn draw_label(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &LabelSpec<'_>) {
+        let x = match spec.align {
+            TextAlign::Left => rect.x,
+            TextAlign::Center => rect.x + (rect.width - spec.text_size.width) * 0.5,
+            TextAlign::Right => rect.right() - spec.text_size.width,
+        };
+        let y = rect.y + (rect.height - spec.text_size.height) * 0.5;
+        let color = spec.color.unwrap_or(if spec.muted { self.text_muted() } else { self.text() });
+        rasterizer.draw_text(spec.text, Point::new(x, y), &spec.font, color);
+    }
+
+    /// Draws a list view background/frame.
+    fn draw_list_background(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, focused: bool) {
+        rasterizer.fill_round_rect(rect, self.radius(), self.surface());
+        self.draw_frame(rasterizer as &mut dyn Painter, rect, FrameKind::Normal, focused);
+    }
+
+    /// Draws a single list view item.
+    fn draw_list_item(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &ListItemSpec<'_>) {
+        let background = if spec.selected {
+            self.accent()
+        } else if spec.hovered {
+            self.surface_hover()
+        } else if spec.alternating && spec.index % 2 == 1 {
+            self.surface_pressed()
+        } else {
+            self.surface()
+        };
+
+        if spec.selected {
+            let fill = rect.inset_all(2.0);
+            rasterizer.fill_rect(fill, background);
+            rasterizer.stroke_rect(rect, self.accent_text(), 1.0);
+        } else {
+            rasterizer.fill_rect(rect, background);
+        }
+
+        let text_color = if spec.selected { self.accent_text() } else { self.text() };
+        let text_y = rect.y + (rect.height - spec.font.size * 1.25) * 0.5;
+        rasterizer.draw_text(spec.text, Point::new(rect.x + 12.0, text_y), &spec.font, text_color);
+    }
+
+    /// Draws the closed/header part of a combo box.
+    fn draw_combobox_header(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &ComboBoxHeaderSpec<'_>) {
+        rasterizer.fill_round_rect(rect, self.radius(), self.surface());
+        self.draw_frame(rasterizer as &mut dyn Painter, rect, FrameKind::Normal, spec.focused);
+
+        let text_prefix = if spec.has_selection { "• " } else { "" };
+        let color = self.text();
+        let x = rect.x + 12.0;
+        let y = rect.y + (rect.height - spec.font.size * 1.25) * 0.5;
+        rasterizer.draw_text(&format!("{text_prefix}{}", spec.text), Point::new(x, y), &spec.font, color);
+
+        let chevron_x = rect.right() - 16.0;
+        let chevron_y = rect.y + rect.height * 0.5;
+        let chevron_color = self.text_muted();
+        rasterizer.draw_line(Point::new(chevron_x - 5.0, chevron_y - 2.0), Point::new(chevron_x, chevron_y + 3.0), chevron_color, 1.5);
+        rasterizer.draw_line(Point::new(chevron_x, chevron_y + 3.0), Point::new(chevron_x + 5.0, chevron_y - 2.0), chevron_color, 1.5);
+
+        if spec.focused {
+            rasterizer.stroke_round_rect(rect.inset_all(2.0), (self.radius() - 2.0).max(0.0), self.focus(), 1.5);
+        }
+    }
+
+    /// Draws the popup/background of a combo box list.
+    fn draw_combobox_popup(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        rasterizer.fill_round_rect(rect, self.radius(), self.surface());
+        rasterizer.stroke_round_rect(rect, self.radius(), self.border(), 1.0);
+    }
+
+    /// Draws one item in a combo box popup.
+    fn draw_combobox_item(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &ComboBoxItemSpec<'_>) {
+        let background = if spec.selected { self.accent() } else if spec.hovered { self.surface_hover() } else { self.surface() };
+        rasterizer.fill_rect(rect, background);
+        let text_color = if spec.selected { self.accent_text() } else { self.text() };
+        let prefix = if spec.selected { "✓ " } else { "  " };
+        let text_y = rect.y + (rect.height - spec.font.size * 1.25) * 0.5;
+        rasterizer.draw_text(&format!("{prefix}{}", spec.text), Point::new(rect.x + 12.0, text_y), &spec.font, text_color);
+    }
+
+    /// Draws a scroll bar.
+    fn draw_scrollbar(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &ScrollBarSpec) {
+        rasterizer.fill_round_rect(rect, self.radius(), self.surface());
+        rasterizer.fill_round_rect(spec.track, self.radius(), self.surface_pressed());
+        let thumb_color = if spec.dragging_thumb { self.accent_pressed() } else if spec.hovered_thumb { self.accent_hover() } else { self.accent() };
+        rasterizer.fill_round_rect(spec.thumb, self.radius(), thumb_color);
+
+        let start_bg = if spec.pressed_start { self.surface_pressed() } else if spec.hovered_start { self.surface_hover() } else { self.surface_hover() };
+        let end_bg = if spec.pressed_end { self.surface_pressed() } else if spec.hovered_end { self.surface_hover() } else { self.surface_hover() };
+        rasterizer.fill_round_rect(spec.start_button, self.radius(), start_bg);
+        rasterizer.fill_round_rect(spec.end_button, self.radius(), end_bg);
+
+        let arrow_color = self.text();
+        let horizontal = matches!(spec.orientation, Orientation::Horizontal);
+        if horizontal {
+            let cy = spec.start_button.y + spec.start_button.height * 0.5;
+            rasterizer.draw_line(Point::new(spec.start_button.x + spec.start_button.width * 0.65, cy), Point::new(spec.start_button.x + spec.start_button.width * 0.35, cy - 3.0), arrow_color, 1.5);
+            rasterizer.draw_line(Point::new(spec.start_button.x + spec.start_button.width * 0.35, cy - 3.0), Point::new(spec.start_button.x + spec.start_button.width * 0.35, cy + 3.0), arrow_color, 1.5);
+            let cy = spec.end_button.y + spec.end_button.height * 0.5;
+            rasterizer.draw_line(Point::new(spec.end_button.x + spec.end_button.width * 0.35, cy), Point::new(spec.end_button.x + spec.end_button.width * 0.65, cy - 3.0), arrow_color, 1.5);
+            rasterizer.draw_line(Point::new(spec.end_button.x + spec.end_button.width * 0.65, cy - 3.0), Point::new(spec.end_button.x + spec.end_button.width * 0.65, cy + 3.0), arrow_color, 1.5);
+        } else {
+            let cx = spec.start_button.x + spec.start_button.width * 0.5;
+            rasterizer.draw_line(Point::new(cx, spec.start_button.y + spec.start_button.height * 0.35), Point::new(cx - 3.0, spec.start_button.y + spec.start_button.height * 0.65), arrow_color, 1.5);
+            rasterizer.draw_line(Point::new(cx - 3.0, spec.start_button.y + spec.start_button.height * 0.65), Point::new(cx + 3.0, spec.start_button.y + spec.start_button.height * 0.65), arrow_color, 1.5);
+            let cx = spec.end_button.x + spec.end_button.width * 0.5;
+            rasterizer.draw_line(Point::new(cx, spec.end_button.y + spec.end_button.height * 0.65), Point::new(cx - 3.0, spec.end_button.y + spec.end_button.height * 0.35), arrow_color, 1.5);
+            rasterizer.draw_line(Point::new(cx - 3.0, spec.end_button.y + spec.end_button.height * 0.35), Point::new(cx + 3.0, spec.end_button.y + spec.end_button.height * 0.35), arrow_color, 1.5);
+        }
+
+        if spec.focused {
+            rasterizer.stroke_round_rect(rect, self.radius(), self.focus(), 1.0);
+        }
+    }
+
+    /// Draws a plain container background.
+    fn draw_container_background(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, color: Color) {
+        rasterizer.fill_rect(rect, color);
+    }
+
+    /// Draws layout debug bounds (dashed rectangle).
+    fn draw_layout_debug(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        draw_dotted_rect(rasterizer, rect, self.border(), 1.0);
     }
 }
 

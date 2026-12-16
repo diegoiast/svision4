@@ -44,11 +44,4 @@ pub enum Align {
 /// Alignment of a container's children on its cross axis.
 pub type CrossAlign = Align;
 
-/// Horizontal text alignment inside a widget's bounds.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum TextAlign {
-    #[default]
-    Left,
-    Center,
-    Right,
-}
+pub use crate::theme::TextAlign;
