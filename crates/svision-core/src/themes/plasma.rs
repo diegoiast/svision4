@@ -4,7 +4,7 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, Theme,
+        BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, TabOrientation, Theme,
         draw_dotted_rect,
     },
 };
@@ -136,7 +136,7 @@ impl Theme for PlasmaTheme {
         if enabled && focused { draw_dotted_rect(rasterizer, rect, self.focus(), 1.0); }
     }
 
-    fn draw_tabs(&self, rasterizer: &mut dyn TextRasterizer, tabs: &[TabSpec<'_>], selected: usize, hovered: Option<usize>, font: &FontSpec) {
+    fn draw_tabs(&self, rasterizer: &mut dyn TextRasterizer, tabs: &[TabSpec<'_>], selected: usize, hovered: Option<usize>, font: &FontSpec, orientation: TabOrientation) {
         let bold = FontSpec::new(font.size).bold(true);
         for (index, tab) in tabs.iter().enumerate() {
             let is_selected = index == selected;
@@ -151,7 +151,12 @@ impl Theme for PlasmaTheme {
             let color = if is_selected || is_hovered { self.text() } else { self.text_muted() };
             rasterizer.draw_text(tab.title, Point::new(text_x, text_y), label_font, color);
             if is_selected {
-                let indicator = Rect::new(text_x, tab.rect.bottom() - 3.0, tab.size.width, 3.0);
+                let indicator = match orientation {
+                    TabOrientation::North => Rect::new(text_x, tab.rect.bottom() - 3.0, tab.size.width, 3.0),
+                    TabOrientation::South => Rect::new(text_x, tab.rect.y, tab.size.width, 3.0),
+                    TabOrientation::West => Rect::new(tab.rect.right() - 3.0, text_y, 3.0, tab.size.height),
+                    TabOrientation::East => Rect::new(tab.rect.x, text_y, 3.0, tab.size.height),
+                };
                 rasterizer.fill_round_rect(indicator, 1.5, self.accent());
             }
         }

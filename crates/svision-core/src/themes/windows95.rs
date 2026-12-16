@@ -3,7 +3,7 @@ use crate::{
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
-    theme::{BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, Theme},
+    theme::{BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabOrientation, TabSpec, Theme},
 };
 
 /// The Windows 95 light palette: silver surfaces, hard edges, navy accent.
@@ -340,43 +340,53 @@ impl Theme for Windows95Theme {
         selected: usize,
         hovered: Option<usize>,
         font: &FontSpec,
+        orientation: TabOrientation,
     ) {
-        // Classic tabs are raised frames that merge into the content below.
+        // Classic tabs are raised frames that merge into the content.
         for (index, tab) in tabs.iter().enumerate() {
             let is_selected = index == selected;
             let is_hovered = hovered == Some(index);
 
             rasterizer.fill_rect(tab.rect, self.surface());
 
-            // Raised edges: light on top/left, dark on bottom/right. The
-            // selected tab leaves its bottom open so it joins the content.
             let highlight = self.palette().frame_highlight;
             let shadow = self.palette().frame_shadow;
-            rasterizer.draw_line(
-                Point::new(tab.rect.x, tab.rect.y),
-                Point::new(tab.rect.right(), tab.rect.y),
-                highlight,
-                1.0,
-            );
-            rasterizer.draw_line(
-                Point::new(tab.rect.x, tab.rect.y),
-                Point::new(tab.rect.x, tab.rect.bottom()),
-                highlight,
-                1.0,
-            );
-            rasterizer.draw_line(
-                Point::new(tab.rect.right(), tab.rect.y),
-                Point::new(tab.rect.right(), tab.rect.bottom()),
-                shadow,
-                1.0,
-            );
-            if !is_selected {
-                rasterizer.draw_line(
-                    Point::new(tab.rect.x, tab.rect.bottom()),
-                    Point::new(tab.rect.right(), tab.rect.bottom()),
-                    shadow,
-                    1.0,
-                );
+            let (x, y, r, b) = (tab.rect.x, tab.rect.y, tab.rect.right(), tab.rect.bottom());
+
+            // Outer edges; the selected tab leaves the edge facing content open.
+            match orientation {
+                TabOrientation::North => {
+                    rasterizer.draw_line(Point::new(x, y), Point::new(r, y), highlight, 1.0);
+                    rasterizer.draw_line(Point::new(x, y), Point::new(x, b), highlight, 1.0);
+                    rasterizer.draw_line(Point::new(r, y), Point::new(r, b), shadow, 1.0);
+                    if !is_selected {
+                        rasterizer.draw_line(Point::new(x, b), Point::new(r, b), shadow, 1.0);
+                    }
+                }
+                TabOrientation::South => {
+                    rasterizer.draw_line(Point::new(x, b), Point::new(r, b), shadow, 1.0);
+                    rasterizer.draw_line(Point::new(x, y), Point::new(x, b), highlight, 1.0);
+                    rasterizer.draw_line(Point::new(r, y), Point::new(r, b), shadow, 1.0);
+                    if !is_selected {
+                        rasterizer.draw_line(Point::new(x, y), Point::new(r, y), highlight, 1.0);
+                    }
+                }
+                TabOrientation::West => {
+                    rasterizer.draw_line(Point::new(x, y), Point::new(r, y), highlight, 1.0);
+                    rasterizer.draw_line(Point::new(x, y), Point::new(x, b), highlight, 1.0);
+                    rasterizer.draw_line(Point::new(x, b), Point::new(r, b), shadow, 1.0);
+                    if !is_selected {
+                        rasterizer.draw_line(Point::new(r, y), Point::new(r, b), shadow, 1.0);
+                    }
+                }
+                TabOrientation::East => {
+                    rasterizer.draw_line(Point::new(x, y), Point::new(r, y), highlight, 1.0);
+                    rasterizer.draw_line(Point::new(r, y), Point::new(r, b), shadow, 1.0);
+                    rasterizer.draw_line(Point::new(x, b), Point::new(r, b), shadow, 1.0);
+                    if !is_selected {
+                        rasterizer.draw_line(Point::new(x, y), Point::new(x, b), highlight, 1.0);
+                    }
+                }
             }
 
             let text_x = tab.rect.x + (tab.rect.width - tab.size.width) * 0.5;

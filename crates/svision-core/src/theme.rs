@@ -142,6 +142,22 @@ pub struct ScrollBarSpec {
     pub focused: bool,
 }
 
+/// Where a tab strip is placed relative to content.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TabOrientation {
+    #[default]
+    North,
+    South,
+    West,
+    East,
+}
+
+impl TabOrientation {
+    pub fn is_vertical(self) -> bool {
+        matches!(self, Self::West | Self::East)
+    }
+}
+
 /// A tab of a tab strip, as drawn by [`Theme::draw_tabs`].
 #[derive(Clone, Copy, Debug)]
 pub struct TabSpec<'a> {
@@ -273,6 +289,7 @@ pub trait Theme {
         selected: usize,
         hovered: Option<usize>,
         font: &FontSpec,
+        orientation: TabOrientation,
     );
 
     /// The background colour of a popup (a combo box drop-down, a menu).

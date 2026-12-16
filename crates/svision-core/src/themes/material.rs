@@ -4,7 +4,7 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, Theme,
+        BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, TabOrientation, Theme,
         draw_dotted_rect,
     },
 };
@@ -127,7 +127,7 @@ impl Theme for MaterialTheme {
         if enabled && focused { draw_dotted_rect(rasterizer, rect, self.focus(), 1.0); }
     }
 
-    fn draw_tabs(&self, rasterizer: &mut dyn TextRasterizer, tabs: &[TabSpec<'_>], selected: usize, hovered: Option<usize>, font: &FontSpec) {
+    fn draw_tabs(&self, rasterizer: &mut dyn TextRasterizer, tabs: &[TabSpec<'_>], selected: usize, hovered: Option<usize>, font: &FontSpec, orientation: TabOrientation) {
         let bold = FontSpec::new(font.size).bold(true);
         for (index, tab) in tabs.iter().enumerate() {
             let is_selected = index == selected;
@@ -142,7 +142,12 @@ impl Theme for MaterialTheme {
             let color = if is_selected || is_hovered { self.text() } else { self.text_muted() };
             rasterizer.draw_text(tab.title, Point::new(text_x, text_y), label_font, color);
             if is_selected {
-                let indicator = Rect::new(tab.rect.x + 8.0, tab.rect.bottom() - 3.0, (tab.rect.width - 16.0).max(0.0), 3.0);
+                let indicator = match orientation {
+                    TabOrientation::North => Rect::new(tab.rect.x + 8.0, tab.rect.bottom() - 3.0, (tab.rect.width - 16.0).max(0.0), 3.0),
+                    TabOrientation::South => Rect::new(tab.rect.x + 8.0, tab.rect.y, (tab.rect.width - 16.0).max(0.0), 3.0),
+                    TabOrientation::West => Rect::new(tab.rect.right() - 3.0, tab.rect.y + 6.0, 3.0, (tab.rect.height - 12.0).max(0.0)),
+                    TabOrientation::East => Rect::new(tab.rect.x, tab.rect.y + 6.0, 3.0, (tab.rect.height - 12.0).max(0.0)),
+                };
                 rasterizer.fill_round_rect(indicator, 1.5, self.accent());
             }
         }

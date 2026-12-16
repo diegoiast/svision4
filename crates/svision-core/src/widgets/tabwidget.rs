@@ -1,7 +1,7 @@
 use crate::{
     Event, EventCtx, Rect, Size, SizePolicy, SizePolicy2D, impl_widget_any,
     widget::{ArrangeCtx, MeasureCtx, PaintCtx, Widget},
-    widgets::{Stack, TAB_HEIGHT, TabBar},
+    widgets::{Stack, TAB_HEIGHT, TabBar, TabOrientation},
 };
 
 type TabChangeHandler = Box<dyn FnMut(usize, &mut EventCtx)>;
@@ -28,6 +28,7 @@ type TabChangeHandler = Box<dyn FnMut(usize, &mut EventCtx)>;
 pub struct TabWidget {
     tab_bar: TabBar,
     stack: Stack,
+    orientation: TabOrientation,
     on_change: Option<TabChangeHandler>,
 }
 
@@ -44,6 +45,7 @@ impl TabWidget {
         Self {
             tab_bar: TabBar::new(titles),
             stack: Stack::new(),
+            orientation: TabOrientation::North,
             on_change: None,
         }
     }
@@ -85,6 +87,21 @@ impl TabWidget {
         self
     }
 
+    pub fn orientation(mut self, orientation: TabOrientation) -> Self {
+        self.orientation = orientation;
+        self.tab_bar.set_orientation(orientation);
+        self
+    }
+
+    pub fn set_orientation(&mut self, orientation: TabOrientation) {
+        self.orientation = orientation;
+        self.tab_bar.set_orientation(orientation);
+    }
+
+    pub fn orientation_value(&self) -> TabOrientation {
+        self.orientation
+    }
+
     /// Height of the tab strip.
     pub const fn tab_bar_height() -> f32 {
         TAB_HEIGHT
@@ -95,19 +112,40 @@ impl TabWidget {
         self.tab_bar.tab_rect(index)
     }
 
-    fn strip_rect(&self, bounds: Rect) -> Rect {
-        let height = TAB_HEIGHT.min(bounds.height);
-        Rect::new(bounds.x, bounds.y, bounds.width, height)
+    fn strip_rect(&self, bounds: Rect, strip_size: Size) -> Rect {
+        match self.orientation {
+            TabOrientation::North => Rect::new(bounds.x, bounds.y, bounds.width, strip_size.height.min(bounds.height)),
+            TabOrientation::South => {
+                let h = strip_size.height.min(bounds.height);
+                Rect::new(bounds.x, bounds.bottom() - h, bounds.width, h)
+            }
+            TabOrientation::West => Rect::new(bounds.x, bounds.y, strip_size.width.min(bounds.width), bounds.height),
+            TabOrientation::East => {
+                let w = strip_size.width.min(bounds.width);
+                Rect::new(bounds.right() - w, bounds.y, w, bounds.height)
+            }
+        }
     }
 
-    fn content_rect(&self, bounds: Rect) -> Rect {
-        let height = TAB_HEIGHT.min(bounds.height);
-        Rect::new(
-            bounds.x,
-            bounds.y + height,
-            bounds.width,
-            (bounds.height - height).max(0.0),
-        )
+    fn content_rect(&self, bounds: Rect, strip_size: Size) -> Rect {
+        match self.orientation {
+            TabOrientation::North => {
+                let h = strip_size.height.min(bounds.height);
+                Rect::new(bounds.x, bounds.y + h, bounds.width, (bounds.height - h).max(0.0))
+            }
+            TabOrientation::South => {
+                let h = strip_size.height.min(bounds.height);
+                Rect::new(bounds.x, bounds.y, bounds.width, (bounds.height - h).max(0.0))
+            }
+            TabOrientation::West => {
+                let w = strip_size.width.min(bounds.width);
+                Rect::new(bounds.x + w, bounds.y, (bounds.width - w).max(0.0), bounds.height)
+            }
+            TabOrientation::East => {
+                let w = strip_size.width.min(bounds.width);
+                Rect::new(bounds.x, bounds.y, (bounds.width - w).max(0.0), bounds.height)
+            }
+        }
     }
 
     /// Keeps the stack in sync with the tab bar and reports the change.
@@ -132,26 +170,28 @@ impl Widget for TabWidget {
     fn min_size(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         let strip = self.tab_bar.measure(ctx, Size::ZERO);
         let content = self.stack.min_size(ctx, Size::ZERO);
-        Size::new(
-            strip.width.max(content.width),
-            strip.height + content.height,
-        )
+        if self.orientation.is_vertical() {
+            Size::new(strip.width + content.width, strip.height.max(content.height))
+        } else {
+            Size::new(strip.width.max(content.width), strip.height + content.height)
+        }
     }
 
     fn measure(&mut self, ctx: &mut MeasureCtx, available: Size) -> Size {
         let strip = self.tab_bar.measure(ctx, available);
-        let content_height = if available.height.is_finite() {
-            (available.height - strip.height).max(0.0)
+        let content_available = if self.orientation.is_vertical() {
+            let w = if available.width.is_finite() { (available.width - strip.width).max(0.0) } else { f32::INFINITY };
+            Size::new(w, available.height)
         } else {
-            f32::INFINITY
+            let h = if available.height.is_finite() { (available.height - strip.height).max(0.0) } else { f32::INFINITY };
+            Size::new(available.width, h)
         };
-        let content = self
-            .stack
-            .measure(ctx, Size::new(available.width, content_height));
-        Size::new(
-            strip.width.max(content.width),
-            strip.height + content.height,
-        )
+        let content = self.stack.measure(ctx, content_available);
+        if self.orientation.is_vertical() {
+            Size::new(strip.width + content.width, strip.height.max(content.height))
+        } else {
+            Size::new(strip.width.max(content.width), strip.height + content.height)
+        }
     }
 
     fn arrange(&mut self, ctx: &mut ArrangeCtx, bounds: Rect) {
@@ -159,10 +199,11 @@ impl Widget for TabWidget {
         // them here as well: the root widget is arranged without ever being
         // measured, so `measure` may not have run.
         self.tab_bar.measure_titles(&ctx.ui);
+        let strip_size = self.tab_bar.measured_strip_size();
 
-        let strip = self.strip_rect(bounds);
+        let strip = self.strip_rect(bounds, strip_size);
         self.tab_bar.layout_tabs(strip);
-        let content = self.content_rect(bounds);
+        let content = self.content_rect(bounds, strip_size);
         self.stack.arrange(ctx, content);
 
         // The stack clamps itself to the number of pages; keep the tab bar in
@@ -175,10 +216,22 @@ impl Widget for TabWidget {
 
     fn paint(&self, ctx: &mut PaintCtx) {
         let theme = ctx.theme.clone();
-        let content = self.content_rect(ctx.bounds);
+        // Approximate strip size from current layout; tab_rects are already laid out.
+        let strip_size = if let (Some(first), Some(last)) = (self.tab_bar.tab_rect(0), self.tab_bar.tab_rect(self.tab_bar.titles().len().saturating_sub(1))) {
+            if self.orientation.is_vertical() {
+                Size::new(first.width, last.bottom() - first.y)
+            } else {
+                Size::new(last.right() - first.x, first.height)
+            }
+        } else if self.orientation.is_vertical() {
+            Size::new(100.0, TAB_HEIGHT)
+        } else {
+            Size::new(ctx.bounds.width, TAB_HEIGHT)
+        };
+        let content = self.content_rect(ctx.bounds, strip_size);
         theme.draw_panel(ctx.rasterizer, content);
 
-        let strip = self.strip_rect(ctx.bounds);
+        let strip = self.strip_rect(ctx.bounds, strip_size);
         let mut strip_ctx = PaintCtx {
             rasterizer: &mut *ctx.rasterizer,
             ui: ctx.ui,
@@ -194,7 +247,18 @@ impl Widget for TabWidget {
             return false;
         }
 
-        let strip = self.strip_rect(ctx.bounds);
+        let strip_size = if let (Some(first), Some(last)) = (self.tab_bar.tab_rect(0), self.tab_bar.tab_rect(self.tab_bar.titles().len().saturating_sub(1))) {
+            if self.orientation.is_vertical() {
+                Size::new(first.width, last.bottom() - first.y)
+            } else {
+                Size::new(last.right() - first.x, first.height)
+            }
+        } else if self.orientation.is_vertical() {
+            Size::new(100.0, TAB_HEIGHT)
+        } else {
+            Size::new(ctx.bounds.width, TAB_HEIGHT)
+        };
+        let strip = self.strip_rect(ctx.bounds, strip_size);
         let mut strip_ctx = EventCtx {
             ui: ctx.ui.clone(),
             id: ctx.id(),

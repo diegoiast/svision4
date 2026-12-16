@@ -4,7 +4,7 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, Theme,
+        BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, TabOrientation, Theme,
         draw_dotted_rect,
     },
 };
@@ -306,6 +306,7 @@ impl Theme for Windows11Theme {
         selected: usize,
         hovered: Option<usize>,
         font: &FontSpec,
+        orientation: TabOrientation,
     ) {
         // Windows 11 uses flat, connected tabs: the strip has no background of
         // its own, the selected tab is marked by a bold label with an accent
@@ -339,22 +340,37 @@ impl Theme for Windows11Theme {
             };
             rasterizer.draw_text(tab.title, Point::new(text_x, text_y), label_font, color);
 
-            // Accent indicator under the selected tab, hugging the label.
+            // Accent indicator hugging the label, placed by orientation.
             if is_selected {
-                let indicator = Rect::new(text_x, tab.rect.bottom() - 3.0, tab.size.width, 3.0);
+                let indicator = match orientation {
+                    TabOrientation::North => Rect::new(text_x, tab.rect.bottom() - 3.0, tab.size.width, 3.0),
+                    TabOrientation::South => Rect::new(text_x, tab.rect.y, tab.size.width, 3.0),
+                    TabOrientation::West => Rect::new(tab.rect.right() - 3.0, text_y, 3.0, tab.size.height),
+                    TabOrientation::East => Rect::new(tab.rect.x, text_y, 3.0, tab.size.height),
+                };
                 rasterizer.fill_round_rect(indicator, 1.5, self.accent());
             }
 
-            // Hairline separator between the inactive tabs.
+            // Hairline separator between inactive tabs.
             if !is_selected {
                 if let Some(next) = tabs.get(index + 1) {
-                    let separator_x = (tab.rect.right() + next.rect.x) * 0.5;
-                    rasterizer.draw_line(
-                        Point::new(separator_x, tab.rect.y + 10.0),
-                        Point::new(separator_x, tab.rect.bottom() - 10.0),
-                        self.border(),
-                        1.0,
-                    );
+                    if orientation.is_vertical() {
+                        let separator_y = (tab.rect.bottom() + next.rect.y) * 0.5;
+                        rasterizer.draw_line(
+                            Point::new(tab.rect.x + 10.0, separator_y),
+                            Point::new(tab.rect.right() - 10.0, separator_y),
+                            self.border(),
+                            1.0,
+                        );
+                    } else {
+                        let separator_x = (tab.rect.right() + next.rect.x) * 0.5;
+                        rasterizer.draw_line(
+                            Point::new(separator_x, tab.rect.y + 10.0),
+                            Point::new(separator_x, tab.rect.bottom() - 10.0),
+                            self.border(),
+                            1.0,
+                        );
+                    }
                 }
             }
         }

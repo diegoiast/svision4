@@ -29,6 +29,7 @@ pub use scrollbar::{Orientation, ScrollBar};
 pub use spacer::Spacer;
 pub use stack::Stack;
 pub use tabbar::{TAB_HEIGHT, TabBar};
+pub use crate::theme::TabOrientation;
 pub use tabwidget::TabWidget;
 
 /// Alignment along either axis.

@@ -4,7 +4,7 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, Theme,
+        BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, TabOrientation, Theme,
         draw_dotted_rect,
     },
 };
@@ -127,7 +127,7 @@ impl Theme for GnomeTheme {
         if enabled && focused { draw_dotted_rect(rasterizer, rect, self.focus(), 1.0); }
     }
 
-    fn draw_tabs(&self, rasterizer: &mut dyn TextRasterizer, tabs: &[TabSpec<'_>], selected: usize, hovered: Option<usize>, font: &FontSpec) {
+    fn draw_tabs(&self, rasterizer: &mut dyn TextRasterizer, tabs: &[TabSpec<'_>], selected: usize, hovered: Option<usize>, font: &FontSpec, _orientation: TabOrientation) {
         let bold = FontSpec::new(font.size).bold(true);
         for (index, tab) in tabs.iter().enumerate() {
             let is_selected = index == selected;

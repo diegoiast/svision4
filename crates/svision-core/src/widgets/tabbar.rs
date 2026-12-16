@@ -1,15 +1,18 @@
 use crate::{
     Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D, TabSpec, Ui,
     impl_widget_any,
+    theme::TabOrientation,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
 };
 
-/// Height of a tab strip.
+/// Height of a horizontal tab strip / width of a vertical tab strip.
 pub const TAB_HEIGHT: f32 = 34.0;
 /// Horizontal padding inside a tab.
 const TAB_PADDING_X: f32 = 16.0;
 /// Smallest width of a tab.
 const TAB_MIN_WIDTH: f32 = 72.0;
+/// Smallest height of a vertical tab.
+const TAB_MIN_HEIGHT: f32 = 28.0;
 
 type TabChangeHandler = Box<dyn FnMut(usize, &mut EventCtx)>;
 
@@ -26,6 +29,7 @@ pub struct TabBar {
     selected: usize,
     hovered: Option<usize>,
     font_size: Option<f32>,
+    orientation: TabOrientation,
     on_change: Option<TabChangeHandler>,
     measured: Vec<Size>,
     tab_rects: Vec<Rect>,
@@ -46,6 +50,7 @@ impl TabBar {
             selected: 0,
             hovered: None,
             font_size: None,
+            orientation: TabOrientation::North,
             on_change: None,
             measured: Vec::new(),
             tab_rects: Vec::new(),
@@ -110,6 +115,19 @@ impl TabBar {
         self
     }
 
+    pub fn orientation(mut self, orientation: TabOrientation) -> Self {
+        self.orientation = orientation;
+        self
+    }
+
+    pub fn set_orientation(&mut self, orientation: TabOrientation) {
+        self.orientation = orientation;
+    }
+
+    pub fn orientation_value(&self) -> TabOrientation {
+        self.orientation
+    }
+
     fn font(&self, default_size: f32) -> FontSpec {
         FontSpec::new(self.font_size.unwrap_or(default_size))
     }
@@ -127,17 +145,38 @@ impl TabBar {
     /// Computes the rectangle of every tab inside `bounds`.
     pub(crate) fn layout_tabs(&mut self, bounds: Rect) {
         self.tab_rects.clear();
-        let mut x = bounds.x;
-        for size in &self.measured {
-            let width = (size.width + TAB_PADDING_X * 2.0).max(TAB_MIN_WIDTH);
-            self.tab_rects.push(Rect::new(x, bounds.y, width, bounds.height));
-            x += width;
+        if self.orientation.is_vertical() {
+            let mut y = bounds.y;
+            for size in &self.measured {
+                let height = (size.height + 10.0).max(TAB_MIN_HEIGHT);
+                self.tab_rects.push(Rect::new(bounds.x, y, bounds.width, height));
+                y += height;
+            }
+        } else {
+            let mut x = bounds.x;
+            for size in &self.measured {
+                let width = (size.width + TAB_PADDING_X * 2.0).max(TAB_MIN_WIDTH);
+                self.tab_rects.push(Rect::new(x, bounds.y, width, bounds.height));
+                x += width;
+            }
         }
     }
 
     /// The rectangle of a tab, if it has been laid out.
     pub fn tab_rect(&self, index: usize) -> Option<Rect> {
         self.tab_rects.get(index).copied()
+    }
+
+    /// Strip size based on already-measured titles.
+    pub fn measured_strip_size(&self) -> Size {
+        if self.orientation.is_vertical() {
+            let width = self.measured.iter().map(|s| s.width + TAB_PADDING_X * 2.0).fold(TAB_MIN_WIDTH, f32::max).max(90.0);
+            let height: f32 = self.measured.iter().map(|s| (s.height + 10.0).max(TAB_MIN_HEIGHT)).sum();
+            Size::new(width, height.max(TAB_HEIGHT))
+        } else {
+            let width: f32 = self.measured.iter().map(|s| (s.width + TAB_PADDING_X * 2.0).max(TAB_MIN_WIDTH)).sum();
+            Size::new(width, TAB_HEIGHT)
+        }
     }
 
     fn tab_index_at(&self, position: Point) -> Option<usize> {
@@ -160,17 +199,35 @@ impl TabBar {
 
 impl Widget for TabBar {
     fn size_policy(&self) -> SizePolicy2D {
-        SizePolicy2D::new(SizePolicy::Minimum, SizePolicy::Fixed)
+        if self.orientation.is_vertical() {
+            SizePolicy2D::new(SizePolicy::Fixed, SizePolicy::Minimum)
+        } else {
+            SizePolicy2D::new(SizePolicy::Minimum, SizePolicy::Fixed)
+        }
     }
 
     fn measure(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         self.measure_titles(&ctx.ui);
-        let width: f32 = self
-            .measured
-            .iter()
-            .map(|size| (size.width + TAB_PADDING_X * 2.0).max(TAB_MIN_WIDTH))
-            .sum();
-        Size::new(width, TAB_HEIGHT)
+        if self.orientation.is_vertical() {
+            let width = self
+                .measured
+                .iter()
+                .map(|size| size.width + TAB_PADDING_X * 2.0)
+                .fold(TAB_MIN_WIDTH, f32::max);
+            let height: f32 = self
+                .measured
+                .iter()
+                .map(|size| (size.height + 10.0).max(TAB_MIN_HEIGHT))
+                .sum();
+            Size::new(width.max(90.0), height.max(TAB_HEIGHT))
+        } else {
+            let width: f32 = self
+                .measured
+                .iter()
+                .map(|size| (size.width + TAB_PADDING_X * 2.0).max(TAB_MIN_WIDTH))
+                .sum();
+            Size::new(width, TAB_HEIGHT)
+        }
     }
 
     fn arrange(&mut self, _ctx: &mut crate::widget::ArrangeCtx, bounds: Rect) {
@@ -201,6 +258,7 @@ impl Widget for TabBar {
             self.selected,
             self.hovered,
             &font,
+            self.orientation,
         );
     }
 
@@ -234,22 +292,16 @@ impl Widget for TabBar {
             }
             Event::KeyDown { key, .. } if ctx.state.focused => {
                 let last = self.titles.len().saturating_sub(1);
+                let vertical = self.orientation.is_vertical();
+                let (prev_key, next_key) = if vertical { (Key::Up, Key::Down) } else { (Key::Left, Key::Right) };
                 match key {
-                    Key::Left => {
-                        let next = if self.selected == 0 {
-                            last
-                        } else {
-                            self.selected - 1
-                        };
+                    k if *k == prev_key => {
+                        let next = if self.selected == 0 { last } else { self.selected - 1 };
                         self.select(next, ctx);
                         true
                     }
-                    Key::Right => {
-                        let next = if self.selected >= last {
-                            0
-                        } else {
-                            self.selected + 1
-                        };
+                    k if *k == next_key => {
+                        let next = if self.selected >= last { 0 } else { self.selected + 1 };
                         self.select(next, ctx);
                         true
                     }
