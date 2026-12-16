@@ -10,7 +10,7 @@ use std::{error::Error, ffi::c_void, ptr::null_mut, rc::Rc, sync::Arc, sync::Onc
 
 use svision_core::{
     ApproxTextEngine, Color, FontSpec, GraphicsBackend, Painter, Point, Rect, Size, TextEngine,
-    TextRasterizer,
+    TextOrientation, TextRasterizer,
 };
 use svision_raster_soft::FontdueTextEngine;
 use svision_winit::WinitBackend;
@@ -22,16 +22,18 @@ use windows::{
             GdiPlus::{
                 CombineModeIntersect, FillModeAlternate, FontStyleRegular, GdipAddPathArc,
                 GdipAddPathLine, GdipClosePathFigure, GdipCreateFont, GdipCreateFontFamilyFromName,
-                GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill,
-                GdipCreateStringFormat, GdipDeleteBrush, GdipDeleteFont, GdipDeleteFontFamily,
-                GdipDeletePath, GdipDeletePen, GdipDeleteStringFormat, GdipDrawLine, GdipDrawPath,
-                GdipDrawRectangle, GdipDrawString, GdipFillEllipse, GdipFillPath,
-                GdipFillRectangle, GdipGraphicsClear, GdipRestoreGraphics, GdipSaveGraphics,
-                GdipSetClipRectI, GdipSetSmoothingMode, GdipSetStringFormatFlags,
-                GdipSetTextRenderingHint, GdiplusStartup, GdiplusStartupInput, GpBrush, GpFont,
-                GpFontFamily, GpGraphics, GpPath, GpPen, GpSolidFill, GpStringFormat, Ok as GdipOk,
-                RectF, SmoothingModeAntiAlias, StringAlignmentNear, StringFormatFlagsNoWrap,
-                TextRenderingHintAntiAliasGridFit, UnitPixel,
+                GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1,
+                GdipCreateSolidFill, GdipCreateStringFormat, GdipDeleteBrush, GdipDeleteFont,
+                GdipDeleteFontFamily, GdipDeleteMatrix, GdipDeletePath, GdipDeletePen,
+                GdipDeleteStringFormat, GdipDrawLine, GdipDrawPath, GdipDrawRectangle,
+                GdipDrawString, GdipFillEllipse, GdipFillPath, GdipFillRectangle,
+                GdipGetWorldTransform, GdipGraphicsClear, GdipRestoreGraphics, GdipRotateWorldTransform,
+                GdipSaveGraphics, GdipSetClipRectI, GdipSetSmoothingMode, GdipSetStringFormatFlags,
+                GdipSetTextRenderingHint, GdipSetWorldTransform, GdipTranslateWorldTransform,
+                GdiplusStartup, GdiplusStartupInput, GpBrush, GpFont, GpFontFamily, GpGraphics,
+                GpPath, GpPen, GpSolidFill, GpStringFormat, Matrix, MatrixOrderAppend,
+                Ok as GdipOk, RectF, SmoothingModeAntiAlias, StringAlignmentNear,
+                StringFormatFlagsNoWrap, TextRenderingHintAntiAliasGridFit, UnitPixel,
             },
         },
     },
@@ -419,6 +421,48 @@ impl Painter for GdiPlusRasterizer {
 impl TextRasterizer for GdiPlusRasterizer {
     fn draw_text(&mut self, text: &str, origin: Point, font: &FontSpec, color: Color) {
         self.draw_text_inner(text, origin, font, color);
+    }
+
+    fn draw_text_oriented(
+        &mut self,
+        text: &str,
+        origin: Point,
+        font: &FontSpec,
+        color: Color,
+        orientation: TextOrientation,
+    ) {
+        if orientation == TextOrientation::Horizontal || text.is_empty() {
+            self.draw_text(text, origin, font, color);
+            return;
+        }
+        let Some(graphics) = self.graphics else {
+            return;
+        };
+
+        unsafe {
+            let mut previous: *mut Matrix = null_mut();
+            if GdipGetWorldTransform(graphics, &mut previous) != GdipOk {
+                return;
+            }
+
+            // GDI+ uses a Y-down coordinate system: negative rotation is
+            // counter-clockwise, positive rotation is clockwise.
+            let angle = match orientation {
+                TextOrientation::VerticalCCW => -90.0,
+                TextOrientation::VerticalCW => 90.0,
+                TextOrientation::Horizontal => unreachable!(),
+            };
+            let _ = GdipTranslateWorldTransform(graphics, origin.x, origin.y, MatrixOrderAppend);
+            let _ = GdipRotateWorldTransform(graphics, angle, MatrixOrderAppend);
+
+            // Match Cairo/GDI+ rasterized text placement: the supplied point is
+            // the rotated baseline, and the bitmap starts one ascent above it.
+            let ascent = font.size.max(1.0) * 0.8;
+            self.draw_text_inner(text, Point::new(0.0, -ascent), font, color);
+
+            let _ = GdipSetWorldTransform(graphics, previous);
+            let _ = GdipDeleteMatrix(previous);
+        }
     }
 
     fn text_engine(&self) -> Option<Rc<dyn svision_core::TextEngine>> {

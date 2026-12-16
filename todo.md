@@ -133,7 +133,7 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 1. [ ] Closable tabs.
 2. [ ] Movable/reorderable tabs.
 3. [ ] Overflow scroll + prev/next buttons.
-4. [x] Tab orientation (North/South/East/West) for `TabBar`/`TabWidget` (West/East use vertical side strips with horizontal text).
+4. [x] Tab orientation (North/South/East/West) for `TabBar`/`TabWidget` (West/East use vertical side strips with rotated vertical text).
 5. [ ] Leading/trailing tab-bar widgets.
 6. [ ] Per-tab tooltips.
 7. [ ] Collapsible/collapsed mode.

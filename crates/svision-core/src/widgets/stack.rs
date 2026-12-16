@@ -95,8 +95,8 @@ impl Stack {
         self.padding.unwrap_or(Insets::ZERO)
     }
 
-    pub fn resolved_margin(&self, theme: &dyn Theme) -> Insets {
-        self.margin.unwrap_or_else(|| Insets::all(theme.spacing()))
+    pub fn resolved_margin(&self, _theme: &dyn Theme) -> Insets {
+        self.margin.unwrap_or(Insets::ZERO)
     }
 }
 

@@ -119,8 +119,8 @@ impl TabWidget {
                 let h = strip_size.height.min(bounds.height);
                 Rect::new(bounds.x, bounds.bottom() - h, bounds.width, h)
             }
-            TabOrientation::West => Rect::new(bounds.x, bounds.y, strip_size.width.min(bounds.width), bounds.height),
-            TabOrientation::East => {
+            TabOrientation::West | TabOrientation::WestVertical => Rect::new(bounds.x, bounds.y, strip_size.width.min(bounds.width), bounds.height),
+            TabOrientation::East | TabOrientation::EastVertical => {
                 let w = strip_size.width.min(bounds.width);
                 Rect::new(bounds.right() - w, bounds.y, w, bounds.height)
             }
@@ -137,11 +137,11 @@ impl TabWidget {
                 let h = strip_size.height.min(bounds.height);
                 Rect::new(bounds.x, bounds.y, bounds.width, (bounds.height - h).max(0.0))
             }
-            TabOrientation::West => {
+            TabOrientation::West | TabOrientation::WestVertical => {
                 let w = strip_size.width.min(bounds.width);
                 Rect::new(bounds.x + w, bounds.y, (bounds.width - w).max(0.0), bounds.height)
             }
-            TabOrientation::East => {
+            TabOrientation::East | TabOrientation::EastVertical => {
                 let w = strip_size.width.min(bounds.width);
                 Rect::new(bounds.x, bounds.y, (bounds.width - w).max(0.0), bounds.height)
             }
@@ -217,14 +217,18 @@ impl Widget for TabWidget {
     fn paint(&self, ctx: &mut PaintCtx) {
         let theme = ctx.theme.clone();
         // Approximate strip size from current layout; tab_rects are already laid out.
-        let strip_size = if let (Some(first), Some(last)) = (self.tab_bar.tab_rect(0), self.tab_bar.tab_rect(self.tab_bar.titles().len().saturating_sub(1))) {
+        let strip_size = if let (Some(first), Some(_last)) = (
+            self.tab_bar.tab_rect(0),
+            self.tab_bar
+                .tab_rect(self.tab_bar.titles().len().saturating_sub(1)),
+        ) {
             if self.orientation.is_vertical() {
-                Size::new(first.width, last.bottom() - first.y)
+                Size::new(first.width, ctx.bounds.height)
             } else {
-                Size::new(last.right() - first.x, first.height)
+                Size::new(ctx.bounds.width, first.height)
             }
         } else if self.orientation.is_vertical() {
-            Size::new(100.0, TAB_HEIGHT)
+            Size::new(100.0, ctx.bounds.height)
         } else {
             Size::new(ctx.bounds.width, TAB_HEIGHT)
         };
@@ -232,6 +236,9 @@ impl Widget for TabWidget {
         theme.draw_panel(ctx.rasterizer, content);
 
         let strip = self.strip_rect(ctx.bounds, strip_size);
+        // Fill the whole strip so unused tab-strip area doesn't show through as
+        // a margin (important for vertical tabs that don't fill the full height).
+        theme.draw_container_background(ctx.rasterizer, strip, theme.background());
         let mut strip_ctx = PaintCtx {
             rasterizer: &mut *ctx.rasterizer,
             ui: ctx.ui,
@@ -247,14 +254,18 @@ impl Widget for TabWidget {
             return false;
         }
 
-        let strip_size = if let (Some(first), Some(last)) = (self.tab_bar.tab_rect(0), self.tab_bar.tab_rect(self.tab_bar.titles().len().saturating_sub(1))) {
+        let strip_size = if let (Some(first), Some(_last)) = (
+            self.tab_bar.tab_rect(0),
+            self.tab_bar
+                .tab_rect(self.tab_bar.titles().len().saturating_sub(1)),
+        ) {
             if self.orientation.is_vertical() {
-                Size::new(first.width, last.bottom() - first.y)
+                Size::new(first.width, ctx.bounds.height)
             } else {
-                Size::new(last.right() - first.x, first.height)
+                Size::new(ctx.bounds.width, first.height)
             }
         } else if self.orientation.is_vertical() {
-            Size::new(100.0, TAB_HEIGHT)
+            Size::new(100.0, ctx.bounds.height)
         } else {
             Size::new(ctx.bounds.width, TAB_HEIGHT)
         };

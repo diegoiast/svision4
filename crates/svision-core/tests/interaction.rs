@@ -41,6 +41,177 @@ fn click(ui: &Ui, position: Point) {
 }
 
 #[test]
+fn nested_west_tab_is_glued_to_parent_end_like_demo() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(800.0, 600.0));
+    let root = ui.set_root(Column::new().spacing(0.0).padding(0.0).margin(0.0));
+
+    let tabs = ui
+        .add_child(
+            &root,
+            TabWidget::new(["Main", "Tab styles"]).orientation(TabOrientation::WestVertical),
+        )
+        .cast::<TabWidget>()
+        .expect("tabs");
+
+    let _page_main = ui.add_child(
+        &tabs.handle(),
+        Column::new().spacing(0.0).padding(0.0).margin(0.0),
+    );
+
+    let tab = ui.add_child(
+        &tabs.handle(),
+        Column::new().spacing(0.0).padding(0.0).margin(0.0),
+    );
+    // Regression: Row defaults to theme padding; without padding(0.0) the west/east
+    // tab widgets are inset from the parent's ends.
+    let side = ui.add_child(&tab, Row::new().spacing(0.0).padding(0.0).margin(0.0));
+
+    let west = ui
+        .add_child(
+            &side,
+            TabWidget::new(["West 1", "West 2", "West 3", "West 4", "West 5"])
+                .orientation(TabOrientation::West),
+        )
+        .cast::<TabWidget>()
+        .expect("west");
+    for i in 1..=5 {
+        let page = ui.add_child(
+            &west.handle(),
+            Column::new().padding(0.0).spacing(0.0).margin(0.0),
+        );
+        ui.add_child(&page, Label::new(format!("West tab {i} content")));
+    }
+
+    let east = ui
+        .add_child(
+            &side,
+            TabWidget::new(["East 1", "East 2", "East 3", "East 4", "East 5"])
+                .orientation(TabOrientation::East),
+        )
+        .cast::<TabWidget>()
+        .expect("east");
+    for i in 1..=5 {
+        let page = ui.add_child(
+            &east.handle(),
+            Column::new().padding(0.0).spacing(0.0).margin(0.0),
+        );
+        ui.add_child(&page, Label::new(format!("East tab {i} content")));
+    }
+
+    let south = ui
+        .add_child(
+            &tab,
+            TabWidget::new(["South 1", "South 2"]).orientation(TabOrientation::South),
+        )
+        .cast::<TabWidget>()
+        .expect("south");
+    for i in 1..=2 {
+        let page = ui.add_child(
+            &south.handle(),
+            Column::new().padding(0.0).spacing(0.0).margin(0.0),
+        );
+        ui.add_child(&page, Label::new(format!("South tab {i} content")));
+    }
+
+    tabs.edit(|t: &mut TabWidget| {
+        t.set_selected(1);
+    });
+    ui.layout();
+
+    let parent = side.bounds();
+    let west_bounds = west.handle().bounds();
+    let east_bounds = east.handle().bounds();
+    assert_eq!(west_bounds.x, parent.x, "west should start at parent left");
+    assert_eq!(west_bounds.y, parent.y, "west should start at parent top");
+    assert_eq!(
+        west_bounds.bottom(),
+        parent.bottom(),
+        "west should reach parent bottom (side={parent:?} west={west_bounds:?})"
+    );
+    assert_eq!(
+        east_bounds.right(),
+        parent.right(),
+        "east should reach parent right (side={parent:?} east={east_bounds:?})"
+    );
+    assert_eq!(
+        east_bounds.bottom(),
+        parent.bottom(),
+        "east should reach parent bottom (side={parent:?} east={east_bounds:?})"
+    );
+}
+
+#[test]
+fn top_level_west_vertical_tab_widget_fills_root() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(500.0, 300.0));
+    let root = ui.set_root(Column::new().spacing(0.0).padding(0.0).margin(0.0));
+
+    let tabs = ui
+        .add_child(
+            &root,
+            TabWidget::new(["Main", "Inputs"]).orientation(TabOrientation::WestVertical),
+        )
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    ui.add_child(&tabs.handle(), Label::new("Main page"));
+    ui.add_child(&tabs.handle(), Label::new("Inputs page"));
+
+    ui.layout();
+
+    let root_bounds = root.bounds();
+    let tabs_bounds = tabs.handle().bounds();
+    assert_eq!(tabs_bounds.x, root_bounds.x);
+    assert_eq!(tabs_bounds.y, root_bounds.y);
+    assert_eq!(
+        tabs_bounds.bottom(),
+        root_bounds.bottom(),
+        "top-level west-vertical tabs should reach root bottom (root={root_bounds:?} tabs={tabs_bounds:?})"
+    );
+    assert_eq!(
+        tabs_bounds.right(),
+        root_bounds.right(),
+        "top-level west-vertical tabs should reach root right (root={root_bounds:?} tabs={tabs_bounds:?})"
+    );
+}
+
+#[test]
+fn west_tab_widget_is_glued_to_parent_end() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(600.0, 300.0));
+    let root = ui.set_root(Column::new().spacing(0.0).padding(0.0).margin(0.0));
+    let side = ui.add_child(&root, Row::new().spacing(0.0).padding(0.0).margin(0.0));
+
+    let west = ui
+        .add_child(
+            &side,
+            TabWidget::new(["West 1", "West 2", "West 3"]).orientation(TabOrientation::West),
+        )
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    ui.add_child(&west.handle(), Label::new("page 1"));
+    ui.add_child(&west.handle(), Label::new("page 2"));
+    ui.add_child(&west.handle(), Label::new("page 3"));
+
+    ui.layout();
+
+    let parent = side.bounds();
+    let child = west.handle().bounds();
+    assert_eq!(child.x, parent.x, "west tab should start at parent left");
+    assert_eq!(child.y, parent.y, "west tab should start at parent top");
+    assert_eq!(
+        child.bottom(),
+        parent.bottom(),
+        "west tab should be glued to parent bottom (parent={parent:?} child={child:?})"
+    );
+    assert_eq!(
+        child.right(),
+        parent.right(),
+        "west tab should be glued to parent right end (parent={parent:?} child={child:?})"
+    );
+}
+
+#[test]
 fn button_click_runs_callback_and_mutates_handle() {
     let ui = Ui::new();
     let (label, count) = build_counter(&ui);

@@ -1,7 +1,9 @@
 use std::rc::Rc;
 
 use fontdue::Font;
-use svision_core::{Color, FontSpec, Painter, Point, Rect, Size, TextEngine, TextRasterizer};
+use svision_core::{
+    Color, FontSpec, Painter, Point, Rect, Size, TextEngine, TextOrientation, TextRasterizer,
+};
 use tiny_skia::{
     FillRule, LineCap, LineJoin, Mask, Paint, Path, PathBuilder, Pixmap, Stroke, Transform,
 };
@@ -90,6 +92,7 @@ impl SoftRasterizer {
         bitmap: &[u8],
         color: Color,
         clip: Option<Rect>,
+        rotation: TextOrientation,
     ) {
         let (x0, y0) = origin;
         let pixmap_width = self.pixmap.width() as i32;
@@ -102,13 +105,15 @@ impl SoftRasterizer {
         let data = self.pixmap.data_mut();
 
         for row in 0..height as i32 {
-            let py = y0 + row;
-            if py < 0 || py >= pixmap_height {
-                continue;
-            }
             for col in 0..width as i32 {
-                let px = x0 + col;
-                if px < 0 || px >= pixmap_width {
+                let (px, py) = match rotation {
+                    TextOrientation::Horizontal => (x0 + col, y0 + row),
+                    // Rotate glyph bitmaps counter-clockwise around the origin.
+                    TextOrientation::VerticalCCW => (x0 + row, y0 - col),
+                    // Rotate glyph bitmaps clockwise around the origin.
+                    TextOrientation::VerticalCW => (x0 - row, y0 + col),
+                };
+                if px < 0 || px >= pixmap_width || py < 0 || py >= pixmap_height {
                     continue;
                 }
                 if let Some(clip) = clip {
@@ -277,12 +282,80 @@ impl TextRasterizer for SoftRasterizer {
                         &bitmap,
                         color,
                         clip,
+                        TextOrientation::Horizontal,
                     );
                 }
                 pen_x += glyph.advance_width;
             }
             baseline += line_height;
         }
+    }
+
+    fn draw_text_oriented(
+        &mut self,
+        text: &str,
+        baseline: Point,
+        font: &FontSpec,
+        color: Color,
+        orientation: TextOrientation,
+    ) {
+        if orientation == TextOrientation::Horizontal {
+            self.draw_text(
+                text,
+                Point::new(baseline.x, baseline.y - font.size * 0.8),
+                font,
+                color,
+            );
+            return;
+        }
+
+        let Some(face) = self.font.clone() else {
+            return;
+        };
+        let px = font.size.max(1.0);
+        let clip = self.clip_stack.last().copied();
+
+        let mut pen = match orientation {
+            TextOrientation::VerticalCCW => baseline.y,
+            TextOrientation::VerticalCW => baseline.y,
+            TextOrientation::Horizontal => unreachable!(),
+        };
+
+        for character in text.chars() {
+            let (glyph, bitmap) = face.rasterize(character, px);
+            if glyph.width > 0 && glyph.height > 0 {
+                // Glyph bitmaps are rasterized for horizontal text. Rotate them
+                // around the baseline point used by the tab renderer.
+                let glyph_x = glyph.xmin as f32;
+                let glyph_y = -glyph.ymin as f32 - glyph.height as f32;
+                let (origin_x, origin_y) = match orientation {
+                    TextOrientation::VerticalCCW => (
+                        (baseline.x + glyph_y).round() as i32,
+                        (pen - glyph_x).round() as i32,
+                    ),
+                    TextOrientation::VerticalCW => (
+                        (baseline.x - glyph_y).round() as i32,
+                        (pen + glyph_x).round() as i32,
+                    ),
+                    TextOrientation::Horizontal => unreachable!(),
+                };
+                self.blend_glyph(
+                    (origin_x, origin_y),
+                    glyph.width,
+                    glyph.height,
+                    &bitmap,
+                    color,
+                    clip,
+                    orientation,
+                );
+            }
+            pen += match orientation {
+                TextOrientation::VerticalCCW => -glyph.advance_width,
+                TextOrientation::VerticalCW => glyph.advance_width,
+                TextOrientation::Horizontal => unreachable!(),
+            };
+        }
+
     }
 
     fn text_engine(&self) -> Option<Rc<dyn TextEngine>> {

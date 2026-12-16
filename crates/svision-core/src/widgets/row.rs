@@ -140,7 +140,7 @@ impl Widget for Row {
     }
 
     fn size_policy(&self) -> SizePolicy2D {
-        SizePolicy2D::default()
+        SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Expanding)
     }
 
     fn margin(&self, theme: &dyn Theme) -> Insets {

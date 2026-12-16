@@ -71,6 +71,19 @@ impl TextEngine for ApproxTextEngine {
     }
 }
 
+/// Orientation of rendered text.
+///
+/// This mirrors the C++ painter's text orientations used by vertical tabs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextOrientation {
+    #[default]
+    Horizontal,
+    /// Text rotated 90° counter-clockwise (West tabs).
+    VerticalCCW,
+    /// Text rotated 90° clockwise (East tabs).
+    VerticalCW,
+}
+
 /// Text drawing capability layered on top of a [`Painter`].
 ///
 /// Implementations rasterize glyphs into the underlying painting surface via
@@ -79,6 +92,41 @@ impl TextEngine for ApproxTextEngine {
 pub trait TextRasterizer: Painter {
     /// Draws text with its top-left corner at `origin`.
     fn draw_text(&mut self, text: &str, origin: Point, font: &FontSpec, color: Color);
+
+    /// Draws text at a baseline point with an explicit orientation.
+    ///
+    /// Backends with rotated glyph support should override this; the default
+    /// stacks characters so the trait remains usable by simple backends.
+    fn draw_text_oriented(
+        &mut self,
+        text: &str,
+        baseline: Point,
+        font: &FontSpec,
+        color: Color,
+        orientation: TextOrientation,
+    ) {
+        match orientation {
+            TextOrientation::Horizontal => self.draw_text(
+                text,
+                Point::new(baseline.x, baseline.y - font.size * 0.8),
+                font,
+                color,
+            ),
+            TextOrientation::VerticalCCW | TextOrientation::VerticalCW => {
+                let step = font.size.max(1.0);
+                for (index, character) in text.chars().enumerate() {
+                    let offset = index as f32 * step;
+                    let origin = match orientation {
+                        TextOrientation::VerticalCCW => {
+                            Point::new(baseline.x - font.size * 0.4, baseline.y - offset)
+                        }
+                        _ => Point::new(baseline.x - font.size * 0.4, baseline.y + offset),
+                    };
+                    self.draw_text(&character.to_string(), origin, font, color);
+                }
+            }
+        }
+    }
 
     /// Optional real text metrics implementation for layout.
     fn text_engine(&self) -> Option<Rc<dyn TextEngine>> {

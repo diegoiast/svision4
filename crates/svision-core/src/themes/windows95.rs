@@ -3,7 +3,7 @@ use crate::{
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
-    theme::{BaseTheme, FrameKind, Palette, RadioButtonSpec, TabOrientation, TabSpec, Theme},
+    theme::{BaseTheme, FrameKind, Palette, RadioButtonSpec, Theme},
 };
 
 /// The Windows 95 light palette: silver surfaces, hard edges, navy accent.
@@ -231,70 +231,4 @@ impl Theme for Windows95Theme {
         let _ = focused;
     }
 
-    fn draw_tabs(
-        &self,
-        rasterizer: &mut dyn TextRasterizer,
-        tabs: &[TabSpec<'_>],
-        selected: usize,
-        hovered: Option<usize>,
-        font: &FontSpec,
-        orientation: TabOrientation,
-    ) {
-        // Classic tabs are raised frames that merge into the content.
-        for (index, tab) in tabs.iter().enumerate() {
-            let is_selected = index == selected;
-            let is_hovered = hovered == Some(index);
-
-            rasterizer.fill_rect(tab.rect, self.surface());
-
-            let highlight = self.palette().frame_highlight;
-            let shadow = self.palette().frame_shadow;
-            let (x, y, r, b) = (tab.rect.x, tab.rect.y, tab.rect.right(), tab.rect.bottom());
-
-            // Outer edges; the selected tab leaves the edge facing content open.
-            match orientation {
-                TabOrientation::North => {
-                    rasterizer.draw_line(Point::new(x, y), Point::new(r, y), highlight, 1.0);
-                    rasterizer.draw_line(Point::new(x, y), Point::new(x, b), highlight, 1.0);
-                    rasterizer.draw_line(Point::new(r, y), Point::new(r, b), shadow, 1.0);
-                    if !is_selected {
-                        rasterizer.draw_line(Point::new(x, b), Point::new(r, b), shadow, 1.0);
-                    }
-                }
-                TabOrientation::South => {
-                    rasterizer.draw_line(Point::new(x, b), Point::new(r, b), shadow, 1.0);
-                    rasterizer.draw_line(Point::new(x, y), Point::new(x, b), highlight, 1.0);
-                    rasterizer.draw_line(Point::new(r, y), Point::new(r, b), shadow, 1.0);
-                    if !is_selected {
-                        rasterizer.draw_line(Point::new(x, y), Point::new(r, y), highlight, 1.0);
-                    }
-                }
-                TabOrientation::West => {
-                    rasterizer.draw_line(Point::new(x, y), Point::new(r, y), highlight, 1.0);
-                    rasterizer.draw_line(Point::new(x, y), Point::new(x, b), highlight, 1.0);
-                    rasterizer.draw_line(Point::new(x, b), Point::new(r, b), shadow, 1.0);
-                    if !is_selected {
-                        rasterizer.draw_line(Point::new(r, y), Point::new(r, b), shadow, 1.0);
-                    }
-                }
-                TabOrientation::East => {
-                    rasterizer.draw_line(Point::new(x, y), Point::new(r, y), highlight, 1.0);
-                    rasterizer.draw_line(Point::new(r, y), Point::new(r, b), shadow, 1.0);
-                    rasterizer.draw_line(Point::new(x, b), Point::new(r, b), shadow, 1.0);
-                    if !is_selected {
-                        rasterizer.draw_line(Point::new(x, y), Point::new(x, b), highlight, 1.0);
-                    }
-                }
-            }
-
-            let text_x = tab.rect.x + (tab.rect.width - tab.size.width) * 0.5;
-            let text_y = tab.rect.y + (tab.rect.height - tab.size.height) * 0.5;
-            let color = if is_selected || is_hovered {
-                self.text()
-            } else {
-                self.text_muted()
-            };
-            rasterizer.draw_text(tab.title, Point::new(text_x, text_y), font, color);
-        }
-    }
 }

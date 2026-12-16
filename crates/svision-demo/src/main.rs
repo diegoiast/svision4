@@ -12,8 +12,18 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 fn placeholder(ui: &Ui, parent: &WidgetHandle, name: &str) {
-    let row = ui.add_child(parent, Row::new().spacing(6.0).background(Color::rgb(255, 165, 0)));
-    ui.add_child(&row, Label::new(format!("[missing widget: {name}]")).font_size(13.0));
+    let row = ui.add_child(
+        parent,
+        Row::new()
+            .spacing(4.0)
+            .padding_xy(6.0, 2.0)
+            .margin(0.0)
+            .background(Color::rgb(255, 165, 0)),
+    );
+    ui.add_child(
+        &row,
+        Label::new(format!("[missing widget: {name}]")).font_size(13.0),
+    );
 }
 
 fn section_title(ui: &Ui, parent: &WidgetHandle, text: &str) {
@@ -21,7 +31,7 @@ fn section_title(ui: &Ui, parent: &WidgetHandle, text: &str) {
 }
 
 fn build(ui: &Ui) {
-    let root = ui.set_root(Column::new().spacing(8.0).padding(10.0));
+    let root = ui.set_root(Column::new().spacing(0.0).padding(0.0).margin(0.0));
 
     // MenuBar / Toolbar / StatusBar are missing in svision4.
     placeholder(ui, &root, "MenuBar");
@@ -34,10 +44,11 @@ fn build(ui: &Ui) {
                 "Main",
                 "Inputs",
                 "Lists",
+                "Tab styles",
                 "Views (missing)",
                 "Layout (missing)",
             ])
-            .orientation(TabOrientation::West),
+            .orientation(TabOrientation::WestVertical),
         )
         .cast::<TabWidget>()
         .expect("tab widget");
@@ -45,6 +56,7 @@ fn build(ui: &Ui) {
     build_main_tab(ui, &tabs.handle());
     build_inputs_tab(ui, &tabs.handle());
     build_lists_tab(ui, &tabs.handle());
+    build_tab_styles_tab(ui, &tabs.handle());
     build_views_tab(ui, &tabs.handle());
     build_layout_tab(ui, &tabs.handle());
 
@@ -78,7 +90,7 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle) {
     );
 
     ui.add_child(&tab, Label::new("Theme style").muted());
-    let style = Rc::new(Cell::new(Style::Windows11));
+    let style = Rc::new(Cell::new(Style::Plasma));
     let dark = Rc::new(Cell::new(false));
     let apply = {
         let ui = ui.clone();
@@ -87,10 +99,15 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle) {
         move || ui.set_theme(style.get().theme(dark.get()))
     };
 
+    let default_style_index = Style::ALL
+        .iter()
+        .position(|s| *s == Style::Plasma)
+        .unwrap_or(0);
     let theme_combo = ui
         .add_child(
             &tab,
-            ComboBox::new(Style::ALL.iter().map(|s| s.name()).collect::<Vec<_>>()).selected(0),
+            ComboBox::new(Style::ALL.iter().map(|s| s.name()).collect::<Vec<_>>())
+                .selected(default_style_index),
         )
         .cast::<ComboBox>()
         .expect("combo");
@@ -222,6 +239,76 @@ fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {
     placeholder(ui, &tab, "TableView");
     placeholder(ui, &tab, "TreeView");
     placeholder(ui, &tab, "IconGrid");
+}
+
+fn build_tab_styles_tab(ui: &Ui, tabs: &WidgetHandle) {
+    let tab = ui.add_child(tabs, Column::new().spacing(0.0).padding(0.0).margin(0.0));
+
+    let page_bg = |i: usize| -> Color {
+        let shade = 1.0 - (i as f32) * 0.1;
+        Color::rgb(255, (shade * 255.0) as u8, (shade * 255.0) as u8)
+    };
+    let west_bg = |i: usize| -> Color {
+        let shade = 1.0 - (i as f32) * 0.1;
+        Color::rgb((shade * 255.0) as u8, 255, (shade * 255.0) as u8)
+    };
+    let east_bg = |i: usize| -> Color {
+        let shade = 1.0 - (i as f32) * 0.1;
+        Color::rgb((shade * 255.0) as u8, (shade * 255.0) as u8, 255)
+    };
+
+    // West + East side by side
+    let side = ui.add_child(&tab, Row::new().spacing(0.0).padding(0.0).margin(0.0));
+    let west = ui
+        .add_child(
+            &side,
+            TabWidget::new(["West 1", "West 2", "West 3", "West 4", "West 5"])
+                .orientation(TabOrientation::West),
+        )
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    for i in 1..=5 {
+        let page = ui.add_child(
+            &west.handle(),
+            Column::new().padding(12.0).spacing(4.0).background(west_bg(i)),
+        );
+        ui.add_child(&page, Label::new(format!("West tab {i} content")));
+    }
+
+    let east = ui
+        .add_child(
+            &side,
+            TabWidget::new(["East 1", "East 2", "East 3", "East 4", "East 5"])
+                .orientation(TabOrientation::East),
+        )
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    for i in 1..=5 {
+        let page = ui.add_child(
+            &east.handle(),
+            Column::new().padding(12.0).spacing(4.0).background(east_bg(i)),
+        );
+        ui.add_child(&page, Label::new(format!("East tab {i} content")));
+    }
+
+    // South
+    let south = ui
+        .add_child(
+            &tab,
+            TabWidget::new(["South 1", "South 2", "South 3", "South 4", "South 5"])
+                .orientation(TabOrientation::South),
+        )
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    for i in 1..=5 {
+        let page = ui.add_child(
+            &south.handle(),
+            Column::new().padding(12.0).spacing(4.0).background(page_bg(i)),
+        );
+        ui.add_child(&page, Label::new(format!("South tab {i} content")));
+    }
+
+    placeholder(ui, &tab, "TabWidget leading/trailing widgets (+/x)");
 }
 
 fn build_views_tab(ui: &Ui, tabs: &WidgetHandle) {

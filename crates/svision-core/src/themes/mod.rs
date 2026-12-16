@@ -90,8 +90,8 @@ impl Style {
     }
 }
 
-/// The theme used when none is requested: Windows 11, light.
+/// The theme used when none is requested: Plasma, light.
 pub fn default_theme() -> Rc<dyn Theme> {
-    Style::Windows11.theme(false)
+    Style::Plasma.theme(false)
 }
 

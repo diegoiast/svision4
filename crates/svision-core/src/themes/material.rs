@@ -4,7 +4,7 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        BaseTheme, FrameKind, Palette, RadioButtonSpec, TabSpec, TabOrientation, Theme,
+        BaseTheme, FrameKind, Palette, RadioButtonSpec, Theme,
         draw_dotted_rect,
     },
 };
@@ -100,29 +100,4 @@ impl Theme for MaterialTheme {
         if enabled && focused { draw_dotted_rect(rasterizer, rect, self.focus(), 1.0); }
     }
 
-    fn draw_tabs(&self, rasterizer: &mut dyn TextRasterizer, tabs: &[TabSpec<'_>], selected: usize, hovered: Option<usize>, font: &FontSpec, orientation: TabOrientation) {
-        let bold = FontSpec::new(font.size).bold(true);
-        for (index, tab) in tabs.iter().enumerate() {
-            let is_selected = index == selected;
-            let is_hovered = hovered == Some(index);
-            let text_x = tab.rect.x + (tab.rect.width - tab.size.width) * 0.5;
-            let text_y = tab.rect.y + (tab.rect.height - tab.size.height) * 0.5;
-            if is_hovered && !is_selected {
-                let hover = Rect::new(tab.rect.x, tab.rect.y, tab.rect.width, tab.rect.height);
-                rasterizer.fill_round_rect(hover, self.radius(), self.surface_hover());
-            }
-            let label_font = if is_selected { &bold } else { font };
-            let color = if is_selected || is_hovered { self.text() } else { self.text_muted() };
-            rasterizer.draw_text(tab.title, Point::new(text_x, text_y), label_font, color);
-            if is_selected {
-                let indicator = match orientation {
-                    TabOrientation::North => Rect::new(tab.rect.x + 8.0, tab.rect.bottom() - 3.0, (tab.rect.width - 16.0).max(0.0), 3.0),
-                    TabOrientation::South => Rect::new(tab.rect.x + 8.0, tab.rect.y, (tab.rect.width - 16.0).max(0.0), 3.0),
-                    TabOrientation::West => Rect::new(tab.rect.right() - 3.0, tab.rect.y + 6.0, 3.0, (tab.rect.height - 12.0).max(0.0)),
-                    TabOrientation::East => Rect::new(tab.rect.x, tab.rect.y + 6.0, 3.0, (tab.rect.height - 12.0).max(0.0)),
-                };
-                rasterizer.fill_round_rect(indicator, 1.5, self.accent());
-            }
-        }
-    }
 }

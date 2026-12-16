@@ -1,4 +1,4 @@
-use crate::{Color, FontSpec, Point, Rect, Size};
+use crate::{Color, FontSpec, Point, Rect, Size, TAB_HEIGHT, TextOrientation};
 
 use crate::button_state::ButtonState;
 use crate::painter::Painter;
@@ -148,12 +148,26 @@ pub enum TabOrientation {
     #[default]
     North,
     South,
+    /// Left side, vertical rotated text.
     West,
+    /// Right side, vertical rotated text.
     East,
+    /// Left side, horizontal text.
+    WestVertical,
+    /// Right side, horizontal text.
+    EastVertical,
 }
 
 impl TabOrientation {
     pub fn is_vertical(self) -> bool {
+        matches!(
+            self,
+            Self::West | Self::East | Self::WestVertical | Self::EastVertical
+        )
+    }
+
+    /// Whether labels are rotated (vertical text) for this orientation.
+    pub fn is_rotated(self) -> bool {
         matches!(self, Self::West | Self::East)
     }
 }
@@ -353,7 +367,110 @@ pub trait Theme {
         hovered: Option<usize>,
         font: &FontSpec,
         orientation: TabOrientation,
-    );
+    ) {
+        let bold = FontSpec::new(font.size).bold(true);
+        // C++/BaseTheme uses a signed indicator weight: +inner, -outer.
+        // Plasma uses -2, most other themes use +2 or no indicator.
+        let indicator_weight: f32 = -2.0;
+        let on_inner = indicator_weight > 0.0;
+
+        for (index, tab) in tabs.iter().enumerate() {
+            let is_selected = index == selected;
+            let is_hovered = hovered == Some(index);
+            let rect = if orientation.is_vertical() {
+                Rect::new(
+                    tab.rect.x,
+                    tab.rect.y,
+                    tab.rect.width.max(TAB_HEIGHT),
+                    tab.rect.height,
+                )
+            } else {
+                tab.rect
+            };
+
+            // svision3 BaseTheme fills the whole tab with the selected/background
+            // colour, not just a pill behind the label.
+            let bg = if is_selected {
+                self.surface()
+            } else if is_hovered {
+                self.surface_hover()
+            } else {
+                self.background()
+            };
+            rasterizer.fill_rect(rect, bg);
+
+            let label_font = if is_selected { &bold } else { font };
+            let color = if is_selected || is_hovered { self.text() } else { self.text_muted() };
+            match orientation {
+                TabOrientation::North
+                | TabOrientation::South
+                | TabOrientation::WestVertical
+                | TabOrientation::EastVertical => {
+                    let origin = Point::new(
+                        rect.x + 8.0,
+                        rect.y + (rect.height - tab.size.height) / 2.0,
+                    );
+                    rasterizer.draw_text(tab.title, origin, label_font, color);
+                }
+                TabOrientation::West | TabOrientation::East => {
+                    // Match C++ BaseTheme::draw_tab: West starts near the bottom
+                    // and advances upward, East starts near the top and advances
+                    // downward. The x anchor includes the font ascent so glyphs
+                    // are centred across the narrow strip.
+                    let text_padding = 16.0;
+                    let ascent = font.size * 0.8;
+                    let line_height = tab.size.height;
+                    let baseline = match orientation {
+                        TabOrientation::West => Point::new(
+                            rect.x + (rect.width - line_height) / 2.0 + ascent,
+                            rect.bottom() - text_padding,
+                        ),
+                        TabOrientation::East => Point::new(
+                            rect.x + (rect.width + line_height) / 2.0 - ascent,
+                            rect.y + text_padding,
+                        ),
+                        _ => unreachable!(),
+                    };
+                    let text_orientation = if orientation == TabOrientation::West {
+                        TextOrientation::VerticalCCW
+                    } else {
+                        TextOrientation::VerticalCW
+                    };
+                    rasterizer.draw_text_oriented(
+                        tab.title,
+                        baseline,
+                        label_font,
+                        color,
+                        text_orientation,
+                    );
+                }
+            }
+
+            if is_selected {
+                let iw = indicator_weight.abs();
+                let bar: Rect;
+                // For side tabs the marker spans the whole tab height/width,
+                // and +weight means inner edge (content side), -weight outer.
+                match orientation {
+                    TabOrientation::North => {
+                        bar = Rect::new(rect.x + 4.0, if on_inner { rect.bottom() - iw } else { rect.y }, (rect.width - 8.0).max(0.0), iw);
+                    }
+                    TabOrientation::South => {
+                        bar = Rect::new(rect.x + 4.0, if on_inner { rect.y } else { rect.bottom() - iw }, (rect.width - 8.0).max(0.0), iw);
+                    }
+                    TabOrientation::West | TabOrientation::WestVertical => {
+                        // West strip sits on the left; outer edge is its right side.
+                        bar = Rect::new(if on_inner { rect.x } else { rect.right() - iw }, rect.y + 4.0, iw, (rect.height - 8.0).max(0.0));
+                    }
+                    TabOrientation::East | TabOrientation::EastVertical => {
+                        // East strip sits on the right; outer edge is its left side.
+                        bar = Rect::new(if on_inner { rect.right() - iw } else { rect.x }, rect.y + 4.0, iw, (rect.height - 8.0).max(0.0));
+                    }
+                }
+                rasterizer.fill_rect(bar, self.accent());
+            }
+        }
+    }
 
     /// The background colour of a popup (a combo box drop-down, a menu).
     fn popup_surface(&self) -> Color {

@@ -3,8 +3,7 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        draw_dotted_rect, BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec,
-        TabOrientation, TabSpec, Theme,
+        draw_dotted_rect, BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, Theme,
     },
     Color, FontSpec, Point, Rect,
 };
@@ -258,45 +257,4 @@ impl Theme for GnomeTheme {
         }
     }
 
-    fn draw_tabs(
-        &self,
-        rasterizer: &mut dyn TextRasterizer,
-        tabs: &[TabSpec<'_>],
-        selected: usize,
-        hovered: Option<usize>,
-        font: &FontSpec,
-        _orientation: TabOrientation,
-    ) {
-        let bold = FontSpec::new(font.size).bold(true);
-        for (index, tab) in tabs.iter().enumerate() {
-            let is_selected = index == selected;
-            let is_hovered = hovered == Some(index);
-            let text_x = tab.rect.x + (tab.rect.width - tab.size.width) * 0.5;
-            let text_y = tab.rect.y + (tab.rect.height - tab.size.height) * 0.5;
-            if is_selected {
-                let bg = Rect::new(
-                    tab.rect.x + 4.0,
-                    tab.rect.y + 4.0,
-                    tab.rect.width - 8.0,
-                    tab.rect.height - 8.0,
-                );
-                rasterizer.fill_round_rect(bg, self.radius(), self.surface_pressed());
-            } else if is_hovered {
-                let bg = Rect::new(
-                    tab.rect.x + 4.0,
-                    tab.rect.y + 4.0,
-                    tab.rect.width - 8.0,
-                    tab.rect.height - 8.0,
-                );
-                rasterizer.fill_round_rect(bg, self.radius(), self.surface_hover());
-            }
-            let label_font = if is_selected { &bold } else { font };
-            let color = if is_selected || is_hovered {
-                self.text()
-            } else {
-                self.text_muted()
-            };
-            rasterizer.draw_text(tab.title, Point::new(text_x, text_y), label_font, color);
-        }
-    }
 }

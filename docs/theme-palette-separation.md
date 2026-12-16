@@ -24,6 +24,7 @@ What exists:
 - Concrete themes (`Windows11Theme`, `Windows95Theme`, `PlasmaTheme`, `GnomeTheme`, `MacOSTheme`, `MaterialTheme`) embed `BaseTheme` and expose `light()`, `dark()`, `with_palette(...)`, `base()`.
 - `themes::Style` enum maps style -> palette/radius/theme using a `dark: bool`.
 - Widget painting is delegated to `Theme` draw methods/specs (button/input/label/list/combobox/scrollbar/tabs/frames/panels/container debug). Most widget draw methods currently have default implementations in `Theme`; concrete themes override only a subset.
+- `TextRasterizer` supports oriented text (`Horizontal`, `VerticalCCW`, `VerticalCW`) so the shared tab drawing can render West/East tabs like svision3.
 
 Gaps vs svision3:
 - No separate `Style` metrics struct (padding/radius/scrollbar/menu/tab/layout/focus metrics are not centralized/configurable as data).
