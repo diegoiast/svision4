@@ -47,6 +47,10 @@ pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextRasterizer};
 pub use theme::{
     BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, Theme,
 };
+pub use themes::gnome::GnomeTheme;
+pub use themes::macos::MacOSTheme;
+pub use themes::material::MaterialTheme;
+pub use themes::plasma::PlasmaTheme;
 pub use themes::windows11::Windows11Theme;
 pub use themes::windows95::Windows95Theme;
 pub use themes::Style;
@@ -87,6 +91,7 @@ pub mod prelude {
         RadioButtonGroup, Rect, Row, ScrollBar, Size, SizePolicy, SizePolicy2D, Spacer, Stack,
         Style, TAB_HEIGHT, TabBar, TabWidget, TextAlign, TextEngine, TextRasterizer, Theme,
         TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle, WidgetId, WidgetState,
-        Windows11Theme, Windows95Theme, checkbox, impl_widget_any, radiobutton,
+        GnomeTheme, MacOSTheme, MaterialTheme, PlasmaTheme, Windows11Theme, Windows95Theme,
+        checkbox, impl_widget_any, radiobutton,
     };
 }

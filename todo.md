@@ -146,10 +146,11 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 1. [x] Windows 95 theme.
 2. [x] Windows 11 theme.
 3. [x] Base theme infra (`Theme` trait + `BaseTheme` state struct embedded by concrete themes).
-4. [ ] Theme/palette/style separation parity with svision3 (see `docs/theme-palette-separation.md`).
-5. [ ] Theme palette loading / runtime selection.
-6. [ ] More themes (Plasma/macOS/GNOME/dark variants) as needed.
+4. [x] Ported theme palettes/variants from svision3: Plasma, GNOME, macOS, Material (light/dark), wired into `themes::Style`.
+5. [ ] Theme/palette/style separation parity with svision3 (see `docs/theme-palette-separation.md`).
+6. [ ] Theme palette loading / runtime selection.
 7. [ ] Theme-driven metrics parity (spacing/padding/scroll size).
+8. [ ] Refine ported theme draw behavior as `Theme` trait gains more primitives (currently frame/panel/checkbox/radio/tabs only).
 
 ## Platform / Backends
 
