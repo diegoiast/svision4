@@ -3,7 +3,7 @@ use crate::{
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
-    theme::{CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, Theme},
+    theme::{BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, Theme},
 };
 
 /// The Windows 95 light palette: silver surfaces, hard edges, navy accent.
@@ -57,37 +57,44 @@ pub const RADIUS: f32 = 0.0;
 /// The Windows 95 theme: raised, square, classic controls.
 #[derive(Clone, Copy, Debug)]
 pub struct Windows95Theme {
-    palette: Palette,
+    base: BaseTheme,
 }
 
 impl Windows95Theme {
     /// The Windows 95 theme in the light appearance.
     pub fn light() -> Self {
         Self {
-            palette: LIGHT_PALETTE,
+            base: BaseTheme::new(LIGHT_PALETTE, RADIUS),
         }
     }
 
     /// The Windows 95 theme in the dark (high contrast black) appearance.
     pub fn dark() -> Self {
         Self {
-            palette: DARK_PALETTE,
+            base: BaseTheme::new(DARK_PALETTE, RADIUS),
         }
     }
 
     /// The Windows 95 theme with an explicit palette.
     pub fn with_palette(palette: Palette) -> Self {
-        Self { palette }
+        Self {
+            base: BaseTheme::new(palette, RADIUS),
+        }
+    }
+
+    /// Shared theme infrastructure (palette + base metrics).
+    pub const fn base(&self) -> &BaseTheme {
+        &self.base
     }
 }
 
 impl Theme for Windows95Theme {
     fn palette(&self) -> Palette {
-        self.palette
+        self.base.palette()
     }
 
     fn radius(&self) -> f32 {
-        RADIUS
+        self.base.radius()
     }
 
     fn popup_surface(&self) -> Color {

@@ -85,6 +85,37 @@ pub struct RadioButtonSpec<'a> {
     pub focused: bool,
 }
 
+/// Shared theme infrastructure used by concrete themes.
+///
+/// This is the Rust equivalent of svision3's `BaseTheme`: it holds the common
+/// state (palette + base metrics) that every concrete theme needs, while the
+/// [`Theme`] trait remains the abstract interface used by widgets.
+///
+/// Concrete themes embed a `BaseTheme` and delegate common accessors to it,
+/// overriding only the drawing/metric behavior that differs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BaseTheme {
+    pub palette: Palette,
+    pub radius: f32,
+}
+
+impl BaseTheme {
+    /// Creates a base theme with the given palette and corner radius.
+    pub const fn new(palette: Palette, radius: f32) -> Self {
+        Self { palette, radius }
+    }
+
+    /// The colours of this theme.
+    pub const fn palette(&self) -> Palette {
+        self.palette
+    }
+
+    /// The corner radius used by controls.
+    pub const fn radius(&self) -> f32 {
+        self.radius
+    }
+}
+
 /// The look of the user interface.
 ///
 /// This is the base of the theme hierarchy. It declares how each control is

@@ -45,7 +45,7 @@ pub use geometry::{Insets, Point, Rect, Size};
 pub use painter::Painter;
 pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextRasterizer};
 pub use theme::{
-    CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, Theme,
+    BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, Theme,
 };
 pub use themes::windows11::Windows11Theme;
 pub use themes::windows95::Windows95Theme;
@@ -80,13 +80,13 @@ macro_rules! impl_widget_any {
 /// Common imports.
 pub mod prelude {
     pub use crate::{
-        themes, Align, ArrangeCtx, Button, ButtonState, ButtonStateHandler, Checkbox, Color, Column,
-        ComboBox, CrossAlign, Event, EventCtx, FontSpec, FrameKind, GraphicsBackend, HBoxLayout,
-        Input, Insets, Key, Label, ListView, MeasureCtx, Modifiers, MouseButton, Orientation,
-        PaintCtx, Painter, Palette, Point, RadioButton, RadioButtonGroup, Rect, Row, ScrollBar,
-        Size, SizePolicy, SizePolicy2D, Spacer, Stack, Style, TAB_HEIGHT, TabBar, TabWidget,
-        TextAlign, TextEngine, TextRasterizer, Theme, TypedWidgetHandle, Ui, VBoxLayout, Widget,
-        WidgetHandle, WidgetId, WidgetState, Windows11Theme, Windows95Theme, checkbox,
-        impl_widget_any, radiobutton,
+        themes, Align, ArrangeCtx, BaseTheme, Button, ButtonState, ButtonStateHandler, Checkbox,
+        Color, Column, ComboBox, CrossAlign, Event, EventCtx, FontSpec, FrameKind,
+        GraphicsBackend, HBoxLayout, Input, Insets, Key, Label, ListView, MeasureCtx, Modifiers,
+        MouseButton, Orientation, PaintCtx, Painter, Palette, Point, RadioButton,
+        RadioButtonGroup, Rect, Row, ScrollBar, Size, SizePolicy, SizePolicy2D, Spacer, Stack,
+        Style, TAB_HEIGHT, TabBar, TabWidget, TextAlign, TextEngine, TextRasterizer, Theme,
+        TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle, WidgetId, WidgetState,
+        Windows11Theme, Windows95Theme, checkbox, impl_widget_any, radiobutton,
     };
 }

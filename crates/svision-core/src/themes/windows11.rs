@@ -3,7 +3,10 @@ use crate::{
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
-    theme::{CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, Theme, draw_dotted_rect},
+    theme::{
+        BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabSpec, Theme,
+        draw_dotted_rect,
+    },
 };
 
 /// The Windows 11 light palette.
@@ -54,37 +57,44 @@ pub const RADIUS: f32 = 5.0;
 /// The Windows 11 theme: flat, rounded, accent-coloured controls.
 #[derive(Clone, Copy, Debug)]
 pub struct Windows11Theme {
-    palette: Palette,
+    base: BaseTheme,
 }
 
 impl Windows11Theme {
     /// The Windows 11 theme in the light appearance.
     pub fn light() -> Self {
         Self {
-            palette: LIGHT_PALETTE,
+            base: BaseTheme::new(LIGHT_PALETTE, RADIUS),
         }
     }
 
     /// The Windows 11 theme in the dark appearance.
     pub fn dark() -> Self {
         Self {
-            palette: DARK_PALETTE,
+            base: BaseTheme::new(DARK_PALETTE, RADIUS),
         }
     }
 
     /// The Windows 11 theme with an explicit palette.
     pub fn with_palette(palette: Palette) -> Self {
-        Self { palette }
+        Self {
+            base: BaseTheme::new(palette, RADIUS),
+        }
+    }
+
+    /// Shared theme infrastructure (palette + base metrics).
+    pub const fn base(&self) -> &BaseTheme {
+        &self.base
     }
 }
 
 impl Theme for Windows11Theme {
     fn palette(&self) -> Palette {
-        self.palette
+        self.base.palette()
     }
 
     fn radius(&self) -> f32 {
-        RADIUS
+        self.base.radius()
     }
 
     fn draw_frame(
