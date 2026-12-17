@@ -53,6 +53,8 @@ pub struct TabWidget {
     prev_state: WidgetState,
     next_state: WidgetState,
     show_scroll_buttons: bool,
+    ensure_selected_visible: bool,
+    size_policy: SizePolicy2D,
 }
 
 impl TabWidget {
@@ -83,6 +85,8 @@ impl TabWidget {
             prev_state: WidgetState::default(),
             next_state: WidgetState::default(),
             show_scroll_buttons: false,
+            ensure_selected_visible: true,
+            size_policy: SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Expanding),
         }
     }
 
@@ -98,6 +102,8 @@ impl TabWidget {
         S: AsRef<str>,
     {
         self.tab_bar.set_titles(titles);
+        self.stack.set_current(self.tab_bar.selected());
+        self.ensure_selected_visible = true;
     }
 
     /// Index of the selected tab.
@@ -110,6 +116,7 @@ impl TabWidget {
         let changed = self.tab_bar.set_selected(index);
         if changed {
             self.stack.set_current(index);
+            self.ensure_selected_visible = true;
         }
         changed
     }
@@ -126,16 +133,32 @@ impl TabWidget {
     pub fn orientation(mut self, orientation: TabOrientation) -> Self {
         self.orientation = orientation;
         self.tab_bar.set_orientation(orientation);
+        self.ensure_selected_visible = true;
         self
     }
 
     pub fn set_orientation(&mut self, orientation: TabOrientation) {
         self.orientation = orientation;
         self.tab_bar.set_orientation(orientation);
+        self.tab_bar.set_scroll_offset(0.0);
+        self.ensure_selected_visible = true;
     }
 
     pub fn orientation_value(&self) -> TabOrientation {
         self.orientation
+    }
+
+    /// Sets how the tab widget grows in its parent layout. The default
+    /// expands both ways; use [`SizePolicy::Preferred`] on an axis to keep
+    /// the tab widget at its preferred size there and leave the extra space
+    /// to its siblings.
+    pub fn with_size_policy(mut self, policy: SizePolicy2D) -> Self {
+        self.size_policy = policy;
+        self
+    }
+
+    pub fn set_size_policy(&mut self, policy: SizePolicy2D) {
+        self.size_policy = policy;
     }
 
     /// Height of the tab strip.
@@ -158,21 +181,29 @@ impl TabWidget {
     /// Sets or replaces the leading strip widget.
     pub fn set_leading<W: Widget + 'static>(&mut self, widget: W) {
         self.leading_widget = Some(Box::new(widget));
+        self.leading_size = Size::ZERO;
+        self.leading_state = WidgetState::default();
     }
 
     /// Sets or replaces the trailing strip widget.
     pub fn set_trailing<W: Widget + 'static>(&mut self, widget: W) {
         self.trailing_widget = Some(Box::new(widget));
+        self.trailing_size = Size::ZERO;
+        self.trailing_state = WidgetState::default();
     }
 
     pub fn clear_leading(&mut self) {
         self.leading_widget = None;
         self.leading_rect = Rect::ZERO;
+        self.leading_size = Size::ZERO;
+        self.leading_state = WidgetState::default();
     }
 
     pub fn clear_trailing(&mut self) {
         self.trailing_widget = None;
         self.trailing_rect = Rect::ZERO;
+        self.trailing_size = Size::ZERO;
+        self.trailing_state = WidgetState::default();
     }
 
     /// The rectangle of a tab, if it has been laid out.
@@ -260,32 +291,72 @@ impl TabWidget {
         }
     }
 
+    fn computed_strip_size(&self) -> Size {
+        let mut strip = self.tab_bar.measured_strip_size();
+        let lead = self.leading_size;
+        let trail = self.trailing_size;
+        if self.orientation.is_vertical() {
+            strip.height += lead.height + trail.height;
+            strip.width = strip.width.max(lead.width).max(trail.width);
+        } else {
+            strip.width += lead.width + trail.width;
+            strip.height = strip.height.max(lead.height).max(trail.height);
+        }
+        strip
+    }
+
+    /// Main-axis size the strip needs: the leading/trailing widgets and the
+    /// two overflow buttons. The tabs themselves scroll, so they never add to
+    /// the size the tab widget asks its parent for.
+    fn min_strip_main_size(&self, tab_strip: Size, lead: Size, trail: Size) -> f32 {
+        let thickness = if self.orientation.is_vertical() {
+            tab_strip.width
+        } else {
+            tab_strip.height
+        };
+        let nav = if self.tab_bar.titles().is_empty() {
+            0.0
+        } else {
+            thickness.min(28.0) * 2.0
+        };
+        if self.orientation.is_vertical() {
+            nav + lead.height + trail.height
+        } else {
+            nav + lead.width + trail.width
+        }
+    }
+
     fn arrange_strip_widgets(&mut self, strip: Rect) {
         let vertical = self.orientation.is_vertical();
         let rotated = self.orientation.is_rotated();
         self.leading_rect = Rect::ZERO;
         self.trailing_rect = Rect::ZERO;
 
+        let main_len = if vertical { strip.height } else { strip.width };
+        let mut lead_len = 0.0f32;
+
         if self.leading_widget.is_some() {
             let sz = self.leading_size;
             if vertical {
-                // For rotated (vertical-text) tabs the strip thickness is the
-                // header height, so the button should be square to that thickness.
-                let h = if rotated { strip.width.min(strip.height) } else { sz.height.min(strip.height) };
-                self.leading_rect = Rect::new(strip.x, strip.y, strip.width, h);
+                let h = if rotated { strip.width.min(main_len) } else { sz.height.min(main_len) };
+                lead_len = h.max(0.0);
+                self.leading_rect = Rect::new(strip.x, strip.y, strip.width, lead_len);
             } else {
-                let w0 = sz.width.min(strip.width);
-                self.leading_rect = Rect::new(strip.x, strip.y, w0, strip.height);
+                let w0 = sz.width.min(main_len);
+                lead_len = w0.max(0.0);
+                self.leading_rect = Rect::new(strip.x, strip.y, lead_len, strip.height);
             }
         }
 
         if self.trailing_widget.is_some() {
+            let remaining = (main_len - lead_len).max(0.0);
             let sz = self.trailing_size;
             if vertical {
-                let h = if rotated { strip.width.min(strip.height) } else { sz.height.min(strip.height) };
+                let h = if rotated { strip.width.min(remaining) } else { sz.height.min(remaining) };
+                let h = h.max(0.0);
                 self.trailing_rect = Rect::new(strip.x, strip.bottom() - h, strip.width, h);
             } else {
-                let w0 = sz.width.min(strip.width);
+                let w0 = sz.width.min(remaining).max(0.0);
                 self.trailing_rect = Rect::new(strip.right() - w0, strip.y, w0, strip.height);
             }
         }
@@ -295,14 +366,18 @@ impl TabWidget {
         let vertical = self.orientation.is_vertical();
         let lead = if vertical { self.leading_rect.height } else { self.leading_rect.width };
         let trail = if vertical { self.trailing_rect.height } else { self.trailing_rect.width };
-        let mut start = lead;
-        let mut end = trail;
-        if self.show_scroll_buttons {
-            let btn = self.nav_button_size(strip);
-            // prev is after leading, next is before trailing
-            start += btn;
-            end += btn;
-        }
+        let prev = if self.show_scroll_buttons {
+            if vertical { self.prev_rect.height } else { self.prev_rect.width }
+        } else {
+            0.0
+        };
+        let next = if self.show_scroll_buttons {
+            if vertical { self.next_rect.height } else { self.next_rect.width }
+        } else {
+            0.0
+        };
+        let start = lead + prev;
+        let end = trail + next;
         if vertical {
             let y = strip.y + start;
             let h = (strip.height - start - end).max(0.0);
@@ -316,11 +391,12 @@ impl TabWidget {
 
     fn nav_button_size(&self, strip: Rect) -> f32 {
         // Square-ish button based on strip thickness.
-        if self.orientation.is_vertical() {
-            strip.width.min(28.0).max(20.0)
+        let thickness = if self.orientation.is_vertical() {
+            strip.width
         } else {
-            strip.height.min(28.0).max(20.0)
-        }
+            strip.height
+        };
+        thickness.clamp(0.0, 28.0)
     }
 
     fn layout_nav_buttons(&mut self, strip: Rect) {
@@ -330,9 +406,11 @@ impl TabWidget {
             return;
         }
         let vertical = self.orientation.is_vertical();
-        let btn = self.nav_button_size(strip);
         let lead = if vertical { self.leading_rect.height } else { self.leading_rect.width };
         let trail = if vertical { self.trailing_rect.height } else { self.trailing_rect.width };
+        let main_len = if vertical { strip.height } else { strip.width };
+        let remaining = (main_len - lead - trail).max(0.0);
+        let btn = self.nav_button_size(strip).min(remaining * 0.5);
         if vertical {
             self.prev_rect = Rect::new(strip.x, strip.y + lead, strip.width, btn);
             self.next_rect = Rect::new(strip.x, strip.bottom() - trail - btn, strip.width, btn);
@@ -342,18 +420,32 @@ impl TabWidget {
         }
     }
 
-    fn clamp_scroll(&mut self, tabs_area: Rect) {
+    fn max_scroll(&self, tabs_area: Rect) -> f32 {
         let total = self.tab_bar.total_tabs_main_size();
         let available = if self.orientation.is_vertical() { tabs_area.height } else { tabs_area.width };
-        let max_scroll = (total - available).max(0.0);
+        (total - available).max(0.0)
+    }
+
+    fn scroll_caps(&self, tabs_area: Rect) -> (bool, bool) {
+        let offset = self.tab_bar.scroll_offset();
+        let max_scroll = self.max_scroll(tabs_area);
+        (offset > 0.5, offset < max_scroll - 0.5)
+    }
+
+    fn scroll_step(&self, tabs_area: Rect) -> f32 {
+        let available = if self.orientation.is_vertical() { tabs_area.height } else { tabs_area.width };
+        (available * 0.6).max(40.0)
+    }
+
+    fn clamp_scroll(&mut self, tabs_area: Rect) {
+        let max_scroll = self.max_scroll(tabs_area);
         let offset = self.tab_bar.scroll_offset().clamp(0.0, max_scroll);
         self.tab_bar.set_scroll_offset(offset);
     }
 
     fn ensure_scroll_bounds(&mut self, tabs_area: Rect) {
-        let total = self.tab_bar.total_tabs_main_size();
+        let max_scroll = self.max_scroll(tabs_area);
         let available = if self.orientation.is_vertical() { tabs_area.height } else { tabs_area.width };
-        let max_scroll = (total - available).max(0.0);
         let mut offset = self.tab_bar.scroll_offset().clamp(0.0, max_scroll);
 
         // Ensure selected tab visible.
@@ -377,20 +469,23 @@ impl TabWidget {
     }
 
     fn scroll_by(&mut self, delta: f32, tabs_area: Rect) {
-        let total = self.tab_bar.total_tabs_main_size();
-        let available = if self.orientation.is_vertical() { tabs_area.height } else { tabs_area.width };
-        let max_scroll = (total - available).max(0.0);
+        let max_scroll = self.max_scroll(tabs_area);
         let offset = (self.tab_bar.scroll_offset() + delta).clamp(0.0, max_scroll);
         self.tab_bar.set_scroll_offset(offset);
     }
 
     /// Keeps the stack in sync with the tab bar and reports the change.
-    fn sync_selection(&mut self, previous: usize, ctx: &mut EventCtx) {
+    fn sync_selection(&mut self, previous: usize, tabs_area: Rect, ctx: &mut EventCtx) {
         let current = self.tab_bar.selected();
         if current == previous {
             return;
         }
         self.stack.set_current(current);
+        self.ensure_selected_visible = true;
+        if self.show_scroll_buttons {
+            self.ensure_scroll_bounds(tabs_area);
+            self.tab_bar.layout_tabs_in(tabs_area, true);
+        }
         if let Some(callback) = self.on_change.as_mut() {
             callback(current, ctx);
         }
@@ -408,9 +503,144 @@ fn event_position(event: &Event) -> Option<Point> {
     }
 }
 
+fn next_pointer_interaction(current: ButtonState, inside: bool) -> ButtonState {
+    match (current, inside) {
+        (ButtonState::ClickedInside | ButtonState::ClickedOutside, true) => {
+            ButtonState::ClickedInside
+        }
+        (ButtonState::ClickedInside | ButtonState::ClickedOutside, false) => {
+            ButtonState::ClickedOutside
+        }
+        (_, true) => ButtonState::Hovered,
+        (_, false) => ButtonState::Normal,
+    }
+}
+
+/// Updates hover/press interaction state for an overflow navigation button.
+fn update_nav_state(
+    state: &mut WidgetState,
+    rect: Rect,
+    enabled: bool,
+    event: &Event,
+    pos: Option<Point>,
+) -> bool {
+    if !enabled {
+        if state.interaction != ButtonState::Normal {
+            state.interaction = ButtonState::Normal;
+            return true;
+        }
+        return false;
+    }
+    let inside = pos.map(|p| rect.contains(p)).unwrap_or(false);
+    match event {
+        Event::CursorMoved { .. } => {
+            let next = next_pointer_interaction(state.interaction, inside);
+            if next != state.interaction {
+                state.interaction = next;
+                return true;
+            }
+            false
+        }
+        Event::MouseUp {
+            button: crate::MouseButton::Left,
+            ..
+        } if matches!(
+            state.interaction,
+            ButtonState::ClickedInside | ButtonState::ClickedOutside
+        ) =>
+        {
+            state.interaction = if inside {
+                ButtonState::Hovered
+            } else {
+                ButtonState::Normal
+            };
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Dispatches pointer events to a leading/trailing strip widget while keeping
+/// its press/hover state in sync with `Button`/`Checkbox` expectations.
+fn dispatch_strip_widget(
+    widget: &mut Option<Box<dyn Widget>>,
+    state: &mut WidgetState,
+    rect: Rect,
+    ctx: &mut EventCtx,
+    event: &Event,
+    pos: Option<Point>,
+) -> bool {
+    let Some(w) = widget.as_mut() else {
+        return false;
+    };
+    let inside = pos.map(|p| rect.contains(p)).unwrap_or(false);
+    let pressed = matches!(
+        state.interaction,
+        ButtonState::ClickedInside | ButtonState::ClickedOutside
+    );
+
+    match event {
+        Event::CursorMoved { .. } => {
+            let next = next_pointer_interaction(state.interaction, inside);
+            if next != state.interaction {
+                state.interaction = next;
+                ctx.invalidate();
+            }
+            if inside || pressed {
+                let mut c = EventCtx {
+                    ui: ctx.ui.clone(),
+                    id: ctx.id(),
+                    bounds: rect,
+                    state: *state,
+                };
+                if w.event(&mut c, event) {
+                    ctx.invalidate();
+                }
+            }
+            false
+        }
+        Event::MouseDown {
+            button: crate::MouseButton::Left,
+            ..
+        } if inside => {
+            let mut c = EventCtx {
+                ui: ctx.ui.clone(),
+                id: ctx.id(),
+                bounds: rect,
+                state: *state,
+            };
+            let handled = w.event(&mut c, event);
+            state.interaction = ButtonState::ClickedInside;
+            ctx.invalidate();
+            handled || inside
+        }
+        Event::MouseUp {
+            button: crate::MouseButton::Left,
+            ..
+        } if inside || pressed => {
+            // Deliver before resetting ClickedInside so child buttons fire on_click.
+            let mut c = EventCtx {
+                ui: ctx.ui.clone(),
+                id: ctx.id(),
+                bounds: rect,
+                state: *state,
+            };
+            let handled = w.event(&mut c, event);
+            state.interaction = if inside {
+                ButtonState::Hovered
+            } else {
+                ButtonState::Normal
+            };
+            ctx.invalidate();
+            handled
+        }
+        _ => false,
+    }
+}
+
 impl Widget for TabWidget {
     fn size_policy(&self) -> SizePolicy2D {
-        SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Expanding)
+        self.size_policy
     }
 
     fn min_size(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
@@ -421,20 +651,12 @@ impl Widget for TabWidget {
         let trail = Self::measure_strip_widget(&mut self.trailing_widget, ctx, rotated, thickness);
         self.leading_size = lead;
         self.trailing_size = trail;
-        // Minimum strip main size is the size of the first tab, plus room for
-        // overflow nav buttons when there is more than one tab.
-        let nav_btn = if self.orientation.is_vertical() { strip.width.min(28.0).max(20.0) } else { strip.height.min(28.0).max(20.0) };
-        let first = if self.tab_bar.titles().is_empty() {
-            TAB_HEIGHT
-        } else {
-            self.tab_bar.tab_main_size(0)
-        };
-        let min_main = if self.tab_bar.titles().len() > 1 { first + nav_btn * 2.0 } else { first };
+        let min_main = self.min_strip_main_size(strip, lead, trail);
         if self.orientation.is_vertical() {
-            strip.height = min_main + lead.height + trail.height;
+            strip.height = min_main;
             strip.width = strip.width.max(lead.width).max(trail.width);
         } else {
-            strip.width = min_main + lead.width + trail.width;
+            strip.width = min_main;
             strip.height = strip.height.max(lead.height).max(trail.height);
         }
         let content = self.stack.min_size(ctx, Size::ZERO);
@@ -459,11 +681,14 @@ impl Widget for TabWidget {
         let trail = Self::measure_strip_widget(&mut self.trailing_widget, ctx, rotated, thickness);
         self.leading_size = lead;
         self.trailing_size = trail;
+        // Like the minimum, the preferred strip length leaves the tabs out:
+        // they scroll when the strip is short, so the page content decides.
+        let main = self.min_strip_main_size(strip, lead, trail);
         if self.orientation.is_vertical() {
-            strip.height += lead.height + trail.height;
+            strip.height = main;
             strip.width = strip.width.max(lead.width).max(trail.width);
         } else {
-            strip.width += lead.width + trail.width;
+            strip.width = main;
             strip.height = strip.height.max(lead.height).max(trail.height);
         }
         let content_available = if self.orientation.is_vertical() {
@@ -500,28 +725,14 @@ impl Widget for TabWidget {
         // them here as well: the root widget is arranged without ever being
         // measured, so `measure` may not have run.
         self.tab_bar.measure_titles(&ctx.ui);
-        // Ensure leading/trailing sizes are known even when arrange runs without
-        // a prior measure pass.
         let rotated = self.orientation.is_rotated();
-        let thickness = if self.orientation.is_vertical() { self.tab_bar.measured_strip_size().width } else { self.tab_bar.measured_strip_size().height };
-        if self.leading_widget.is_some() && self.leading_size == Size::ZERO {
-            let mut mctx = crate::widget::MeasureCtx { ui: ctx.ui.clone(), id: ctx.id(), children: vec![] };
-            self.leading_size = Self::measure_strip_widget(&mut self.leading_widget, &mut mctx, rotated, thickness);
-        }
-        if self.trailing_widget.is_some() && self.trailing_size == Size::ZERO {
-            let mut mctx = crate::widget::MeasureCtx { ui: ctx.ui.clone(), id: ctx.id(), children: vec![] };
-            self.trailing_size = Self::measure_strip_widget(&mut self.trailing_widget, &mut mctx, rotated, thickness);
-        }
-        let mut strip_size = self.tab_bar.measured_strip_size();
-        let lead = self.leading_size;
-        let trail = self.trailing_size;
-        if self.orientation.is_vertical() {
-            strip_size.height += lead.height + trail.height;
-            strip_size.width = strip_size.width.max(lead.width).max(trail.width);
-        } else {
-            strip_size.width += lead.width + trail.width;
-            strip_size.height = strip_size.height.max(lead.height).max(trail.height);
-        }
+        let tab_strip = self.tab_bar.measured_strip_size();
+        let thickness = if self.orientation.is_vertical() { tab_strip.width } else { tab_strip.height };
+        let mut mctx = crate::widget::MeasureCtx { ui: ctx.ui.clone(), id: ctx.id(), children: vec![] };
+        self.leading_size = Self::measure_strip_widget(&mut self.leading_widget, &mut mctx, rotated, thickness);
+        self.trailing_size = Self::measure_strip_widget(&mut self.trailing_widget, &mut mctx, rotated, thickness);
+
+        let strip_size = self.computed_strip_size();
 
         let strip = self.strip_rect(bounds, strip_size);
         self.arrange_strip_widgets(strip);
@@ -533,30 +744,33 @@ impl Widget for TabWidget {
             let mut actx = ArrangeCtx { ui: ctx.ui.clone(), id: ctx.id(), children: vec![] };
             w.arrange(&mut actx, self.trailing_rect);
         }
-        // Determine if overflow buttons are needed (match reference logic):
-        // show when total tabs don't fit the area left after leading/trailing.
+
+        // Show overflow scroll buttons when total tabs exceed the strip space left after leading/trailing.
         let total = self.tab_bar.total_tabs_main_size();
+        // Use the arranged rects: they may be clamped below the measured sizes.
         let base_available = if self.orientation.is_vertical() {
-            (strip.height - lead.height - trail.height).max(0.0)
+            (strip.height - self.leading_rect.height - self.trailing_rect.height).max(0.0)
         } else {
-            (strip.width - lead.width - trail.width).max(0.0)
+            (strip.width - self.leading_rect.width - self.trailing_rect.width).max(0.0)
         };
         let need_scroll = total > base_available + 0.5;
+        let overflow_started = need_scroll && !self.show_scroll_buttons;
         self.show_scroll_buttons = need_scroll;
 
-        // Layout nav/leading/trailing; ensure selected tab visible when scrolling.
         self.layout_nav_buttons(strip);
-        let mut tabs_area = self.tabs_area(strip);
+        let tabs_area = self.tabs_area(strip);
         if need_scroll {
-            self.ensure_scroll_bounds(tabs_area);
-            // re-layout after clamping (nav visibility is simple: always show both when scrolling)
-            self.layout_nav_buttons(strip);
-            tabs_area = self.tabs_area(strip);
-            self.clamp_scroll(tabs_area);
+            if self.ensure_selected_visible || overflow_started {
+                self.ensure_scroll_bounds(tabs_area);
+                self.ensure_selected_visible = false;
+            } else {
+                self.clamp_scroll(tabs_area);
+            }
         } else {
             self.tab_bar.set_scroll_offset(0.0);
+            self.ensure_selected_visible = false;
         }
-        self.tab_bar.layout_tabs(tabs_area);
+        self.tab_bar.layout_tabs_in(tabs_area, true);
         let content = self.content_rect(bounds, strip_size);
         self.stack.arrange(ctx, content);
 
@@ -565,44 +779,16 @@ impl Widget for TabWidget {
         let current = self.stack.current_index();
         if self.tab_bar.selected() != current {
             self.tab_bar.set_selected(current);
+            if need_scroll {
+                self.ensure_scroll_bounds(tabs_area);
+                self.tab_bar.layout_tabs_in(tabs_area, true);
+            }
         }
     }
 
     fn paint(&self, ctx: &mut PaintCtx) {
         let theme = ctx.theme.clone();
-        // Approximate strip size from current layout; tab_rects are already laid out.
-        let mut strip_size = if let Some(first) = self.tab_bar.tab_rect(0) {
-            // compute from laid out tabs + leading/trailing
-            let lead = self.leading_size;
-            let trail = self.trailing_size;
-            if self.orientation.is_vertical() {
-                let w = first.width.max(lead.width).max(trail.width);
-                let h = ctx.bounds.height;
-                Size::new(w, h)
-            } else {
-                let h = first.height.max(lead.height).max(trail.height);
-                let w = ctx.bounds.width;
-                Size::new(w, h)
-            }
-        } else if self.orientation.is_vertical() {
-            Size::new(100.0, ctx.bounds.height)
-        } else {
-            Size::new(ctx.bounds.width, TAB_HEIGHT)
-        };
-        // Better: use measured sizes when available.
-        if self.leading_widget.is_some() || self.trailing_widget.is_some() {
-            let mut s = self.tab_bar.measured_strip_size();
-            let lead = self.leading_size;
-            let trail = self.trailing_size;
-            if self.orientation.is_vertical() {
-                s.height += lead.height + trail.height;
-                s.width = s.width.max(lead.width).max(trail.width);
-            } else {
-                s.width += lead.width + trail.width;
-                s.height = s.height.max(lead.height).max(trail.height);
-            }
-            strip_size = s;
-        }
+        let strip_size = self.computed_strip_size();
 
         let content = self.content_rect(ctx.bounds, strip_size);
         // Tab content sits on the window background; it has no separate panel.
@@ -613,40 +799,50 @@ impl Widget for TabWidget {
         // a margin (important for vertical tabs that don't fill the full height).
         theme.draw_container_background(ctx.rasterizer, strip, theme.tab_background());
 
-        if let Some(w) = self.leading_widget.as_ref() {
+        let paint_strip_widget = |rasterizer: &mut dyn crate::TextRasterizer, w: &dyn Widget, rect: Rect, state: WidgetState| {
+            if rect.width <= 0.0 || rect.height <= 0.0 {
+                return;
+            }
+            let mut ws = state;
+            ws.enabled = ctx.state.enabled;
+            ws.window_active = ctx.state.window_active;
+            rasterizer.push_clip(rect);
             let mut c = PaintCtx {
-                rasterizer: &mut *ctx.rasterizer,
+                rasterizer: &mut *rasterizer,
                 ui: ctx.ui,
                 theme: ctx.theme.clone(),
-                bounds: self.leading_rect,
-                state: self.leading_state,
+                bounds: rect,
+                state: ws,
             };
             w.paint(&mut c);
+            rasterizer.pop_clip();
+        };
+
+        if let Some(w) = self.leading_widget.as_deref() {
+            paint_strip_widget(&mut *ctx.rasterizer, w, self.leading_rect, self.leading_state);
         }
-        if let Some(w) = self.trailing_widget.as_ref() {
-            let mut c = PaintCtx {
-                rasterizer: &mut *ctx.rasterizer,
-                ui: ctx.ui,
-                theme: ctx.theme.clone(),
-                bounds: self.trailing_rect,
-                state: self.trailing_state,
-            };
-            w.paint(&mut c);
+        if let Some(w) = self.trailing_widget.as_deref() {
+            paint_strip_widget(&mut *ctx.rasterizer, w, self.trailing_rect, self.trailing_state);
         }
 
+        let tabs_area = self.tabs_area(strip);
         // Nav buttons
         if self.show_scroll_buttons {
-            let paint_nav = |r: &mut dyn crate::TextRasterizer, rect: Rect, state: WidgetState, text: &str, ui: &crate::Ui, theme: &std::rc::Rc<dyn crate::Theme>| {
+            let (can_prev, can_next) = self.scroll_caps(tabs_area);
+            let paint_nav = |r: &mut dyn crate::TextRasterizer, rect: Rect, state: WidgetState, enabled: bool, text: &str| {
+                if rect.width <= 0.0 || rect.height <= 0.0 {
+                    return;
+                }
                 let font = crate::FontSpec::new(theme.font_size());
-                let text_size = ui.measure_text(text, &font);
+                let text_size = ctx.ui.measure_text(text, &font);
                 let spec = crate::theme::ButtonSpec {
                     text,
                     text_size,
                     font,
-                    enabled: true,
+                    enabled: ctx.state.enabled && enabled,
                     focused: false,
-                    hovered: state.is_hovered(),
-                    pressed: state.is_pressed(),
+                    hovered: enabled && state.is_hovered(),
+                    pressed: enabled && state.is_pressed(),
                     checked: false,
                     primary: false,
                 };
@@ -654,24 +850,22 @@ impl Widget for TabWidget {
             };
             let prev_text = if self.orientation.is_vertical() { "^" } else { "<" };
             let next_text = if self.orientation.is_vertical() { "v" } else { ">" };
-            paint_nav(&mut *ctx.rasterizer, self.prev_rect, self.prev_state, prev_text, ctx.ui, &ctx.theme);
-            paint_nav(&mut *ctx.rasterizer, self.next_rect, self.next_state, next_text, ctx.ui, &ctx.theme);
+            paint_nav(&mut *ctx.rasterizer, self.prev_rect, self.prev_state, can_prev, prev_text);
+            paint_nav(&mut *ctx.rasterizer, self.next_rect, self.next_state, can_next, next_text);
         }
 
-        let tabs_area = self.tabs_area(strip);
-        // Clip tab painting to the tabs area so overflowed tabs don't draw over
-        // leading/trailing/nav widgets or outside the strip.
-        let mut strip_ctx = PaintCtx {
-            rasterizer: &mut *ctx.rasterizer,
-            ui: ctx.ui,
-            theme: ctx.theme.clone(),
-            bounds: tabs_area,
-            state: ctx.state,
-        };
-        // Simple manual clip by only painting tabs (tabbar already filters by bounds) and
-        // relying on bounds passed as clip rect surrogate: draw_tabs uses bounds? no.
-        // So we just keep bounds=tabs_area (used by tabbar for visibility) and paint.
-        self.tab_bar.paint(&mut strip_ctx);
+        if tabs_area.width > 0.0 && tabs_area.height > 0.0 {
+            ctx.rasterizer.push_clip(tabs_area);
+            let mut strip_ctx = PaintCtx {
+                rasterizer: &mut *ctx.rasterizer,
+                ui: ctx.ui,
+                theme: ctx.theme.clone(),
+                bounds: tabs_area,
+                state: ctx.state,
+            };
+            self.tab_bar.paint(&mut strip_ctx);
+            ctx.rasterizer.pop_clip();
+        }
     }
 
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {
@@ -679,128 +873,81 @@ impl Widget for TabWidget {
             return false;
         }
 
-        let mut strip_size = if let Some(first) = self.tab_bar.tab_rect(0) {
-            let lead = self.leading_size;
-            let trail = self.trailing_size;
-            if self.orientation.is_vertical() {
-                let w = first.width.max(lead.width).max(trail.width);
-                Size::new(w, ctx.bounds.height)
-            } else {
-                let h = first.height.max(lead.height).max(trail.height);
-                Size::new(ctx.bounds.width, h)
-            }
-        } else if self.orientation.is_vertical() {
-            Size::new(100.0, ctx.bounds.height)
-        } else {
-            Size::new(ctx.bounds.width, TAB_HEIGHT)
-        };
-        if self.leading_widget.is_some() || self.trailing_widget.is_some() {
-            let mut s = self.tab_bar.measured_strip_size();
-            let lead = self.leading_size;
-            let trail = self.trailing_size;
-            if self.orientation.is_vertical() {
-                s.height += lead.height + trail.height;
-                s.width = s.width.max(lead.width).max(trail.width);
-            } else {
-                s.width += lead.width + trail.width;
-                s.height = s.height.max(lead.height).max(trail.height);
-            }
-            strip_size = s;
-        }
-
+        let strip_size = self.computed_strip_size();
         let strip = self.strip_rect(ctx.bounds, strip_size);
-
-        // Dispatch to leading/trailing widgets first when the event targets them.
+        let tabs_area = self.tabs_area(strip);
         let pos = event_position(event);
 
-        // Update hover/press state for leading/trailing independently.
-        let update_state = |state: &mut WidgetState, rect: Rect, event: &Event, pos: Option<Point>| -> bool {
-            match event {
-                Event::CursorMoved { .. } => {
-                    let hovered = pos.map(|p| rect.contains(p)).unwrap_or(false);
-                    let new_interaction = match (state.interaction, hovered) {
-                        (ButtonState::ClickedInside, true) => ButtonState::ClickedInside,
-                        (ButtonState::ClickedOutside, true) => ButtonState::ClickedInside,
-                        (ButtonState::ClickedInside, false) => ButtonState::ClickedOutside,
-                        (ButtonState::ClickedOutside, false) => ButtonState::ClickedOutside,
-                        (_, true) => ButtonState::Hovered,
-                        (_, false) => ButtonState::Normal,
-                    };
-                    if new_interaction != state.interaction {
-                        state.interaction = new_interaction;
-                        return true;
-                    }
-                    false
-                }
-                Event::MouseDown { button: crate::MouseButton::Left, .. } => {
-                    if pos.map(|p| rect.contains(p)).unwrap_or(false) {
-                        state.interaction = ButtonState::ClickedInside;
-                        return true;
-                    }
-                    false
-                }
-                Event::MouseUp { button: crate::MouseButton::Left, .. } => {
-                    if matches!(state.interaction, ButtonState::ClickedInside | ButtonState::ClickedOutside) {
-                        let hovered = pos.map(|p| rect.contains(p)).unwrap_or(false);
-                        state.interaction = if hovered { ButtonState::Hovered } else { ButtonState::Normal };
-                        return true;
-                    }
-                    false
-                }
-                _ => false,
-            }
-        };
-
-        let lead_changed = update_state(&mut self.leading_state, self.leading_rect, event, pos);
-        let trail_changed = update_state(&mut self.trailing_state, self.trailing_rect, event, pos);
-        let prev_changed = if self.show_scroll_buttons { update_state(&mut self.prev_state, self.prev_rect, event, pos) } else { false };
-        let next_changed = if self.show_scroll_buttons { update_state(&mut self.next_state, self.next_rect, event, pos) } else { false };
-        if lead_changed || trail_changed || prev_changed || next_changed {
-            ctx.invalidate();
-        }
-
-        // Handle nav button clicks.
         if self.show_scroll_buttons {
-            if let Event::MouseDown { position, button: crate::MouseButton::Left } = event {
-                let tabs_area = self.tabs_area(strip);
-                let step = if self.orientation.is_vertical() { tabs_area.height * 0.6 } else { tabs_area.width * 0.6 };
-                if self.prev_rect.contains(*position) {
-                    self.scroll_by(-step.max(40.0), tabs_area);
-                    let tabs_area = self.tabs_area(strip);
-                    self.tab_bar.layout_tabs(tabs_area);
-                    ctx.invalidate();
-                    return true;
+            let (can_prev, can_next) = self.scroll_caps(tabs_area);
+            let prev_changed = update_nav_state(&mut self.prev_state, self.prev_rect, can_prev, event, pos);
+            let next_changed = update_nav_state(&mut self.next_state, self.next_rect, can_next, event, pos);
+            if prev_changed || next_changed {
+                ctx.invalidate();
+            }
+
+            match event {
+                Event::MouseDown { position, button: crate::MouseButton::Left } => {
+                    let step = self.scroll_step(tabs_area);
+                    if self.prev_rect.contains(*position) {
+                        if can_prev {
+                            self.prev_state.interaction = ButtonState::ClickedInside;
+                            self.scroll_by(-step, tabs_area);
+                            self.tab_bar.layout_tabs_in(tabs_area, true);
+                            ctx.invalidate();
+                        }
+                        return true;
+                    }
+                    if self.next_rect.contains(*position) {
+                        if can_next {
+                            self.next_state.interaction = ButtonState::ClickedInside;
+                            self.scroll_by(step, tabs_area);
+                            self.tab_bar.layout_tabs_in(tabs_area, true);
+                            ctx.invalidate();
+                        }
+                        return true;
+                    }
                 }
-                if self.next_rect.contains(*position) {
-                    self.scroll_by(step.max(40.0), tabs_area);
-                    let tabs_area = self.tabs_area(strip);
-                    self.tab_bar.layout_tabs(tabs_area);
-                    ctx.invalidate();
-                    return true;
+                Event::MouseWheel { position, delta_x, delta_y } if strip.contains(*position) => {
+                    let delta = if self.orientation.is_vertical() {
+                        *delta_y
+                    } else if delta_x.abs() > delta_y.abs() {
+                        *delta_x
+                    } else {
+                        *delta_y
+                    };
+                    if delta != 0.0 {
+                        self.scroll_by(-delta * 24.0, tabs_area);
+                        self.tab_bar.layout_tabs_in(tabs_area, true);
+                        ctx.invalidate();
+                        return true;
+                    }
                 }
+                _ => {}
             }
         }
 
-        if let (Some(pos), Some(w)) = (pos, self.leading_widget.as_mut()) {
-            if self.leading_rect.contains(pos) {
-                let mut c = EventCtx { ui: ctx.ui.clone(), id: ctx.id(), bounds: self.leading_rect, state: self.leading_state };
-                if w.event(&mut c, event) {
-                    ctx.invalidate();
-                    return true;
-                }
-            }
+        if dispatch_strip_widget(
+            &mut self.leading_widget,
+            &mut self.leading_state,
+            self.leading_rect,
+            ctx,
+            event,
+            pos,
+        ) {
+            return true;
         }
-        if let (Some(pos), Some(w)) = (pos, self.trailing_widget.as_mut()) {
-            if self.trailing_rect.contains(pos) {
-                let mut c = EventCtx { ui: ctx.ui.clone(), id: ctx.id(), bounds: self.trailing_rect, state: self.trailing_state };
-                if w.event(&mut c, event) {
-                    ctx.invalidate();
-                    return true;
-                }
-            }
+        if dispatch_strip_widget(
+            &mut self.trailing_widget,
+            &mut self.trailing_state,
+            self.trailing_rect,
+            ctx,
+            event,
+            pos,
+        ) {
+            return true;
         }
 
-        let tabs_area = self.tabs_area(strip);
         let mut strip_ctx = EventCtx {
             ui: ctx.ui.clone(),
             id: ctx.id(),
@@ -809,7 +956,7 @@ impl Widget for TabWidget {
         };
         let previous = self.tab_bar.selected();
         let handled = self.tab_bar.event(&mut strip_ctx, event);
-        self.sync_selection(previous, ctx);
+        self.sync_selection(previous, tabs_area, ctx);
         handled
     }
 

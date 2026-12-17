@@ -49,3 +49,29 @@ pub enum Align {
 pub type CrossAlign = Align;
 
 pub use crate::theme::TextAlign;
+
+/// Shrinks main-axis `sizes` so that they add up to `available`.
+///
+/// Children start at their preferred size. When there is less room than that,
+/// the shortfall is taken from each child in proportion to how far it is above
+/// its minimum, so children already at their minimum keep their size. Below
+/// the total minimum every child gets its minimum and the layout overflows.
+pub(crate) fn shrink_to_fit(sizes: &mut [f32], mins: &[f32], available: f32) {
+    for (size, min) in sizes.iter_mut().zip(mins) {
+        *size = size.max(*min);
+    }
+    let total: f32 = sizes.iter().sum();
+    if total <= available {
+        return;
+    }
+    let slack: f32 = sizes.iter().zip(mins).map(|(size, min)| size - min).sum();
+    let shortfall = total - available;
+    if slack <= 0.0 || shortfall >= slack {
+        sizes.copy_from_slice(mins);
+        return;
+    }
+    let ratio = shortfall / slack;
+    for (size, min) in sizes.iter_mut().zip(mins) {
+        *size -= (*size - min) * ratio;
+    }
+}

@@ -165,9 +165,22 @@ impl TabBar {
 
     /// Computes the rectangle of every tab inside `bounds`.
     pub(crate) fn layout_tabs(&mut self, bounds: Rect) {
+        self.layout_tabs_in(bounds, false);
+    }
+
+    /// Computes the rectangle of every tab inside `bounds`.
+    ///
+    /// When `fill_cross` is true, vertical tabs expand across `bounds.width`
+    /// (used by [`TabWidget`](crate::TabWidget) so tabs match a strip widened
+    /// by leading/trailing widgets).
+    pub(crate) fn layout_tabs_in(&mut self, bounds: Rect, fill_cross: bool) {
         self.tab_rects.clear();
         if self.orientation.is_rotated() {
-            let thickness = self.vertical_strip_thickness();
+            let thickness = if fill_cross {
+                bounds.width
+            } else {
+                self.vertical_strip_thickness().min(bounds.width)
+            };
             let mut y = bounds.y - self.scroll_offset;
             for size in &self.measured {
                 let height = size.width + self.tab_padding_h * 2.0;
@@ -176,7 +189,11 @@ impl TabBar {
                 y += height;
             }
         } else if self.orientation.is_vertical() {
-            let thickness = self.side_strip_thickness();
+            let thickness = if fill_cross {
+                bounds.width
+            } else {
+                self.side_strip_thickness().min(bounds.width)
+            };
             let mut y = bounds.y - self.scroll_offset;
             for size in &self.measured {
                 let height = (size.height + self.tab_padding_v * 2.0).max(TAB_HEIGHT);
@@ -322,46 +339,71 @@ impl Widget for TabBar {
         }
     }
 
-    fn arrange(&mut self, _ctx: &mut crate::widget::ArrangeCtx, bounds: Rect) {
+    fn arrange(&mut self, ctx: &mut crate::widget::ArrangeCtx, bounds: Rect) {
+        self.measure_titles(&ctx.ui);
+        let available = if self.orientation.is_vertical() {
+            bounds.height
+        } else {
+            bounds.width
+        };
+        let max_scroll = (self.total_tabs_main_size() - available).max(0.0);
+        self.scroll_offset = self.scroll_offset.clamp(0.0, max_scroll);
         self.layout_tabs(bounds);
     }
 
     fn paint(&self, ctx: &mut PaintCtx) {
+        if ctx.bounds.width <= 0.0 || ctx.bounds.height <= 0.0 {
+            return;
+        }
         let theme = ctx.theme.clone();
         let font = self.font(theme.font_size());
 
-        let tabs: Vec<TabSpec<'_>> = self
-            .tab_rects
-            .iter()
-            .enumerate()
-            .filter_map(|(index, rect)| {
-                let title = self.titles.get(index)?;
-                // Skip tabs outside the visible tab area.
-                let r = *rect;
-                let visible = if self.orientation.is_vertical() {
-                    r.bottom() > ctx.bounds.y + 0.5 && r.y < ctx.bounds.bottom() - 0.5
-                } else {
-                    r.right() > ctx.bounds.x + 0.5 && r.x < ctx.bounds.right() - 0.5
-                };
-                if !visible {
-                    return None;
+        let mut first_visible = None;
+        let mut last_visible = None;
+        for (index, rect) in self.tab_rects.iter().enumerate() {
+            let visible = if self.orientation.is_vertical() {
+                rect.bottom() > ctx.bounds.y + 0.5 && rect.y < ctx.bounds.bottom() - 0.5
+            } else {
+                rect.right() > ctx.bounds.x + 0.5 && rect.x < ctx.bounds.right() - 0.5
+            };
+            if visible {
+                if first_visible.is_none() {
+                    first_visible = Some(index);
                 }
+                last_visible = Some(index);
+            }
+        }
+
+        let (Some(first), Some(last)) = (first_visible, last_visible) else {
+            return;
+        };
+
+        let tabs: Vec<TabSpec<'_>> = (first..=last)
+            .filter_map(|index| {
+                let title = self.titles.get(index)?;
+                let rect = *self.tab_rects.get(index)?;
                 Some(TabSpec {
                     title,
                     size: self.measured.get(index).copied().unwrap_or(Size::ZERO),
-                    rect: r,
+                    rect,
                 })
             })
             .collect();
 
+        // Keep selected/hovered aligned with the sliced visible range.
+        let selected = self.selected.checked_sub(first).unwrap_or(usize::MAX);
+        let hovered = self.hovered.and_then(|h| h.checked_sub(first));
+
+        ctx.rasterizer.push_clip(ctx.bounds);
         theme.draw_tabs(
             ctx.rasterizer,
             &tabs,
-            self.selected,
-            self.hovered,
+            selected,
+            hovered,
             &font,
             self.orientation,
         );
+        ctx.rasterizer.pop_clip();
     }
 
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {
@@ -391,6 +433,38 @@ impl Widget for TabBar {
                     ctx.invalidate();
                 }
                 false
+            }
+            Event::MouseWheel {
+                position,
+                delta_x,
+                delta_y,
+            } if ctx.bounds.contains(*position) => {
+                let available = if self.orientation.is_vertical() {
+                    ctx.bounds.height
+                } else {
+                    ctx.bounds.width
+                };
+                let max_scroll = (self.total_tabs_main_size() - available).max(0.0);
+                if max_scroll <= 0.5 {
+                    return false;
+                }
+                let delta = if self.orientation.is_vertical() {
+                    *delta_y
+                } else if delta_x.abs() > delta_y.abs() {
+                    *delta_x
+                } else {
+                    *delta_y
+                };
+                if delta == 0.0 {
+                    return false;
+                }
+                let next = (self.scroll_offset - delta * 24.0).clamp(0.0, max_scroll);
+                if (next - self.scroll_offset).abs() > f32::EPSILON {
+                    self.scroll_offset = next;
+                    self.layout_tabs(ctx.bounds);
+                    ctx.invalidate();
+                }
+                true
             }
             // FIXME: alt+left/right? tab? need to think about tab navigation
             Event::KeyDown { key, .. } if ctx.state.focused => {

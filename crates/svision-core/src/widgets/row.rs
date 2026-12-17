@@ -146,7 +146,7 @@ impl Widget for Row {
     }
 
     fn size_policy(&self) -> SizePolicy2D {
-        SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Expanding)
+        SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Preferred)
     }
 
     fn margin(&self, theme: &dyn Theme) -> Insets {
@@ -228,12 +228,6 @@ impl Widget for Row {
             .map(|(size, margin)| size.width + margin.horizontal())
             .sum::<f32>()
             + total_spacing;
-        let total_min: f32 = min_sizes
-            .iter()
-            .zip(margins.iter())
-            .map(|(size, margin)| size.width + margin.horizontal())
-            .sum::<f32>()
-            + total_spacing;
         let mut widths: Vec<f32> = preferred_sizes.iter().map(|size| size.width).collect();
         let extra = (content.width - total_preferred).max(0.0);
         let expanding: Vec<usize> = policies
@@ -253,11 +247,9 @@ impl Widget for Row {
                 widths[index] += share;
             }
         }
-        if content.width < total_min {
-            for index in 0..count {
-                widths[index] = min_sizes[index].width;
-            }
-        }
+        let fixed: f32 = margins.iter().map(|margin| margin.horizontal()).sum::<f32>() + total_spacing;
+        let mins: Vec<f32> = min_sizes.iter().map(|size| size.width).collect();
+        super::shrink_to_fit(&mut widths, &mins, (content.width - fixed).max(0.0));
 
         let mut x = content.x;
         for (index, child) in children.into_iter().enumerate() {

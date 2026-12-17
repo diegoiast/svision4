@@ -121,17 +121,14 @@ impl Widget for Stack {
     fn min_size(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         let theme = ctx.theme();
         let padding = self.resolved_padding(theme.as_ref());
+        // Only the visible page counts: a hidden page must not stop the window
+        // from shrinking. The minimum changes when switching pages.
         let children = ctx.children().to_vec();
-        if children.is_empty() {
+        let Some(index) = children.len().checked_sub(1).map(|last| self.current.min(last)) else {
             return Size::new(
                 padding.horizontal().max(0.0),
                 padding.vertical().max(0.0),
             );
-        }
-        let index = if self.current < children.len() {
-            self.current
-        } else {
-            children.len() - 1
         };
         let child_min = ctx
             .ui

@@ -72,6 +72,7 @@ where
         ui: None,
         backend: None,
         window: None,
+        min_size: Size::ZERO,
         cursor: Point::ZERO,
         modifiers: ModifiersState::empty(),
     };
@@ -85,6 +86,8 @@ struct App<B, F> {
     ui: Option<Ui>,
     backend: Option<B>,
     window: Option<Arc<Window>>,
+    /// Minimum size last given to the window, so it is only set on change.
+    min_size: Size,
     cursor: Point,
     modifiers: ModifiersState,
 }
@@ -116,11 +119,8 @@ where
             build(&ui);
         }
 
-        let min_size = ui.min_size();
-        window.set_min_inner_size(Some(LogicalSize::new(
-            min_size.width as f64,
-            min_size.height as f64,
-        )));
+        self.min_size = ui.min_size();
+        set_min_size(&window, self.min_size);
 
         self.window = Some(window.clone());
         self.backend = Some(backend);
@@ -163,11 +163,13 @@ where
             return;
         };
         if let Some(window) = &self.window {
+            // Setting the minimum makes some platforms (Wayland) send a new
+            // configure and redraw, so only do it when it changed.
             let min_size = ui.min_size();
-            window.set_min_inner_size(Some(LogicalSize::new(
-                min_size.width as f64,
-                min_size.height as f64,
-            )));
+            if min_size != self.min_size {
+                self.min_size = min_size;
+                set_min_size(window, min_size);
+            }
         }
 
         let next_repeat = ui.process_auto_repeat(std::time::Instant::now());
@@ -317,6 +319,15 @@ where
     ) {
         self.handle_window_event(event_loop, event);
     }
+}
+
+/// The Ui works in physical pixels (see [`physical_to_size`]), so its minimum
+/// size is physical as well.
+fn set_min_size(window: &Window, min_size: Size) {
+    window.set_min_inner_size(Some(PhysicalSize::new(
+        min_size.width.ceil() as u32,
+        min_size.height.ceil() as u32,
+    )));
 }
 
 fn physical_to_size(size: PhysicalSize<u32>) -> Size {

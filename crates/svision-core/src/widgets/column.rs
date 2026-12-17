@@ -228,12 +228,6 @@ impl Widget for Column {
             .map(|(size, margin)| size.height + margin.vertical())
             .sum::<f32>()
             + total_spacing;
-        let total_min: f32 = min_sizes
-            .iter()
-            .zip(margins.iter())
-            .map(|(size, margin)| size.height + margin.vertical())
-            .sum::<f32>()
-            + total_spacing;
         let mut heights: Vec<f32> = preferred_sizes.iter().map(|size| size.height).collect();
         let extra = (content.height - total_preferred).max(0.0);
         let expanding: Vec<usize> = policies
@@ -253,11 +247,9 @@ impl Widget for Column {
                 heights[index] += share;
             }
         }
-        if content.height < total_min {
-            for index in 0..count {
-                heights[index] = min_sizes[index].height;
-            }
-        }
+        let fixed: f32 = margins.iter().map(|margin| margin.vertical()).sum::<f32>() + total_spacing;
+        let mins: Vec<f32> = min_sizes.iter().map(|size| size.height).collect();
+        super::shrink_to_fit(&mut heights, &mins, (content.height - fixed).max(0.0));
 
         let mut y = content.y;
         for (index, child) in children.into_iter().enumerate() {

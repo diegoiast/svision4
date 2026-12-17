@@ -1540,3 +1540,459 @@ fn disabled_checkbox_ignores_clicks() {
     assert_eq!(toggled.get(), 1, "disabled checkbox must not fire");
     assert!(!checkbox.with(|checkbox: &Checkbox| checkbox.is_checked()));
 }
+
+#[test]
+fn tab_widget_resizes_and_overflow_scrolls_horizontally() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(900.0, 200.0));
+    let titles: Vec<String> = (0..8).map(|i| format!("Tab {i}")).collect();
+    let tabs = ui
+        .set_root(TabWidget::new(titles))
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    for i in 0..8 {
+        ui.add_child(&tabs.handle(), Label::new(format!("Page {i}")));
+    }
+    ui.layout();
+
+    let first_wide = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab 0");
+    let last_wide = tabs.with(|t: &TabWidget| t.tab_rect(7)).expect("tab 7");
+    assert_eq!(first_wide.x, 0.0, "no prev nav button when all tabs fit");
+    assert!(last_wide.right() <= 900.0);
+
+    // Resize narrow so tabs overflow.
+    ui.set_size(Size::new(260.0, 200.0));
+    ui.layout();
+
+    let first_narrow = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab 0");
+    let last_narrow = tabs.with(|t: &TabWidget| t.tab_rect(7)).expect("tab 7");
+    assert!(
+        first_narrow.x > 0.0,
+        "prev nav button should reserve space on the left when overflowing"
+    );
+    assert!(last_narrow.right() > 260.0, "last tab should overflow");
+
+    // Click next nav button on the right edge of the strip.
+    let strip_y = first_narrow.center().y;
+    click(&ui, Point::new(260.0 - 10.0, strip_y));
+    let after_next = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab 0");
+    assert!(
+        after_next.x < first_narrow.x,
+        "clicking > should scroll tabs left (before={}, after={})",
+        first_narrow.x,
+        after_next.x
+    );
+
+    // Re-layout must preserve the manual scroll position rather than snapping back to tab 0.
+    ui.layout();
+    let after_relayout = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab 0");
+    assert_eq!(
+        after_relayout.x, after_next.x,
+        "scroll position should persist across layout"
+    );
+
+    // Click prev nav button on the left edge of the strip.
+    click(&ui, Point::new(10.0, strip_y));
+    let after_prev = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab 0");
+    assert!(after_prev.x > after_relayout.x);
+
+    // Resize wide again: scroll resets and nav buttons disappear.
+    ui.set_size(Size::new(900.0, 200.0));
+    ui.layout();
+    let restored = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab 0");
+    assert_eq!(restored.x, 0.0);
+}
+
+#[test]
+fn tab_widget_mouse_wheel_scrolls_overflowing_tabs() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(260.0, 200.0));
+    let titles: Vec<String> = (0..8).map(|i| format!("Tab {i}")).collect();
+    let tabs = ui
+        .set_root(TabWidget::new(titles))
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    for i in 0..8 {
+        ui.add_child(&tabs.handle(), Label::new(format!("Page {i}")));
+    }
+    ui.layout();
+
+    let before = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab 0");
+    ui.dispatch(Event::MouseWheel {
+        position: Point::new(130.0, before.center().y),
+        delta_x: 0.0,
+        delta_y: -3.0,
+    });
+    let after = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab 0");
+    assert!(after.x < before.x, "wheel scroll should advance tabs");
+}
+
+#[test]
+fn tab_widget_keyboard_navigation_scrolls_selected_tab_into_view() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(260.0, 200.0));
+    let titles: Vec<String> = (0..8).map(|i| format!("Tab {i}")).collect();
+    let tabs = ui
+        .set_root(TabWidget::new(titles))
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    for i in 0..8 {
+        ui.add_child(&tabs.handle(), Label::new(format!("Page {i}")));
+    }
+    ui.layout();
+
+    ui.set_focus(Some(tabs.id()));
+    ui.dispatch(Event::KeyDown {
+        key: Key::End,
+        modifiers: Modifiers::default(),
+    });
+    ui.layout();
+
+    assert_eq!(tabs.with(|t: &TabWidget| t.selected()), 7);
+    let last = tabs.with(|t: &TabWidget| t.tab_rect(7)).expect("tab 7");
+    assert!(last.x >= 0.0 && last.right() <= 260.0, "last tab should be scrolled into view: {last:?}");
+}
+
+#[test]
+fn tab_widget_leading_and_trailing_buttons_fire_on_click() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(260.0, 200.0));
+    let lead_clicks = Rc::new(Cell::new(0));
+    let trail_clicks = Rc::new(Cell::new(0));
+    let lead_cb = lead_clicks.clone();
+    let trail_cb = trail_clicks.clone();
+    let titles: Vec<String> = (0..8).map(|i| format!("Tab {i}")).collect();
+    let tabs = ui
+        .set_root(
+            TabWidget::new(titles)
+                .leading(Button::new("+").on_click(move |_ctx| {
+                    lead_cb.set(lead_cb.get() + 1);
+                }))
+                .trailing(Button::new("x").on_click(move |_ctx| {
+                    trail_cb.set(trail_cb.get() + 1);
+                })),
+        )
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    for i in 0..8 {
+        ui.add_child(&tabs.handle(), Label::new(format!("Page {i}")));
+    }
+    ui.layout();
+
+    let first = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab 0");
+    let y = first.center().y;
+    click(&ui, Point::new(8.0, y));
+    click(&ui, Point::new(260.0 - 8.0, y));
+
+    assert_eq!(lead_clicks.get(), 1, "leading button should fire on_click");
+    assert_eq!(trail_clicks.get(), 1, "trailing button should fire on_click");
+}
+
+#[test]
+fn tab_widget_paint_clips_and_draws_correct_selected_when_scrolled() {
+    #[derive(Default)]
+    struct RecordingRasterizer {
+        clips: Vec<Rect>,
+        active_clips: Vec<Rect>,
+        drawn_texts: Vec<(String, bool, Option<Rect>)>,
+    }
+
+    impl Painter for RecordingRasterizer {
+        fn begin_frame(&mut self, _size: Size) {}
+        fn clear(&mut self, _color: Color) {}
+        fn fill_rect(&mut self, _rect: Rect, _color: Color) {}
+        fn stroke_rect(&mut self, _rect: Rect, _color: Color, _width: f32) {}
+        fn fill_round_rect(&mut self, _rect: Rect, _radius: f32, _color: Color) {}
+        fn stroke_round_rect(&mut self, _rect: Rect, _radius: f32, _color: Color, _width: f32) {}
+        fn fill_ellipse(&mut self, _rect: Rect, _color: Color) {}
+        fn draw_line(&mut self, _from: Point, _to: Point, _color: Color, _width: f32) {}
+        fn push_clip(&mut self, rect: Rect) {
+            self.clips.push(rect);
+            self.active_clips.push(rect);
+        }
+        fn pop_clip(&mut self) {
+            self.active_clips.pop();
+        }
+    }
+
+    impl TextRasterizer for RecordingRasterizer {
+        fn draw_text(&mut self, text: &str, _origin: Point, font: &FontSpec, _color: Color) {
+            self.drawn_texts
+                .push((text.to_string(), font.bold, self.active_clips.last().copied()));
+        }
+    }
+
+    let ui = Ui::new();
+    ui.set_size(Size::new(260.0, 200.0));
+    let titles: Vec<String> = (0..8).map(|i| format!("Tab {i}")).collect();
+    let tabs = ui
+        .set_root(TabWidget::new(titles))
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    for i in 0..8 {
+        ui.add_child(&tabs.handle(), Label::new(format!("Page {i}")));
+    }
+    tabs.edit(|t: &mut TabWidget| {
+        t.set_selected(5);
+    });
+    ui.layout();
+
+    let mut rasterizer = RecordingRasterizer::default();
+    ui.paint(&mut rasterizer);
+
+    assert!(
+        rasterizer.active_clips.is_empty(),
+        "push_clip/pop_clip must be balanced"
+    );
+    assert!(
+        !rasterizer.drawn_texts.iter().any(|(t, _, _)| t == "Tab 0"),
+        "offscreen Tab 0 must not be drawn"
+    );
+    let tab5 = rasterizer
+        .drawn_texts
+        .iter()
+        .find(|(t, _, _)| t == "Tab 5")
+        .expect("Tab 5 should be drawn");
+    assert!(tab5.1, "selected Tab 5 must be drawn bold");
+    assert!(tab5.2.is_some(), "tab text must be clipped to tabs_area");
+    for (t, bold, _) in &rasterizer.drawn_texts {
+        if t.starts_with("Tab ") && t != "Tab 5" {
+            assert!(!bold, "non-selected tab {t} must not be drawn bold");
+        }
+    }
+}
+
+#[test]
+fn label_rows_stay_compact_while_tab_widget_grows_vertically() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(600.0, 300.0));
+    let root = ui.set_root(Column::new().spacing(0.0).padding(0.0).margin(0.0));
+
+    let header = ui.add_child(&root, Row::new().padding_xy(6.0, 2.0).margin(0.0));
+    ui.add_child(&header, Label::new("Header"));
+
+    let tabs = ui.add_child(&root, TabWidget::new(["One", "Two"]));
+    ui.add_child(&tabs, Label::new("Page 1"));
+    ui.add_child(&tabs, Label::new("Page 2"));
+
+    let footer = ui.add_child(&root, Row::new().padding_xy(6.0, 2.0).margin(0.0));
+    ui.add_child(&footer, Label::new("Footer"));
+
+    ui.layout();
+    let h_before = header.bounds().height;
+    let f_before = footer.bounds().height;
+    let tabs_before = tabs.bounds().height;
+
+    ui.set_size(Size::new(600.0, 600.0));
+    ui.layout();
+
+    assert_eq!(header.bounds().height, h_before, "header row should not grow vertically");
+    assert_eq!(footer.bounds().height, f_before, "footer row should not grow vertically");
+    assert!(
+        (tabs.bounds().height - (tabs_before + 300.0)).abs() < 0.5,
+        "tab widget should absorb all extra vertical space (before={tabs_before}, after={})",
+        tabs.bounds().height
+    );
+}
+
+fn many_titles(count: usize) -> Vec<String> {
+    (0..count).map(|i| format!("Tab number {i}")).collect()
+}
+
+fn add_tab_pages(ui: &Ui, tabs: &WidgetHandle, titles: &[String]) {
+    for title in titles {
+        ui.add_child(tabs, Label::new(title.clone()));
+    }
+}
+
+#[test]
+fn column_shrinks_children_between_min_and_preferred_size() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(600.0, 600.0));
+    let root = ui.set_root(Column::new().padding(0.0).spacing(0.0));
+    let header = ui.add_child(&root, Label::new("header"));
+    let titles = many_titles(12);
+    let tabs = ui.add_child(
+        &root,
+        TabWidget::new(titles.clone()).orientation(TabOrientation::WestVertical),
+    );
+    add_tab_pages(&ui, &tabs, &titles);
+    ui.layout();
+    let preferred = tabs.bounds().height;
+
+    let min = ui.min_size();
+    let height = min.height + 40.0;
+    assert!(height < preferred, "test needs a window below the preferred size");
+    ui.set_size(Size::new(600.0, height));
+    ui.layout();
+
+    assert!(
+        tabs.bounds().bottom() <= height + 0.5,
+        "tab widget must fit in the window (bottom={}, window={height})",
+        tabs.bounds().bottom()
+    );
+    assert!(header.bounds().height > 0.0, "header keeps its size");
+}
+
+#[test]
+fn row_shrinks_children_between_min_and_preferred_size() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(2000.0, 300.0));
+    let root = ui.set_root(Row::new().padding(0.0).spacing(0.0));
+    let titles = many_titles(12);
+    let tabs = ui.add_child(&root, TabWidget::new(titles.clone()));
+    add_tab_pages(&ui, &tabs, &titles);
+    let label = ui.add_child(&root, Label::new("side"));
+    ui.layout();
+
+    let width = ui.min_size().width + 60.0;
+    ui.set_size(Size::new(width, 300.0));
+    ui.layout();
+
+    assert!(
+        label.bounds().right() <= width + 0.5,
+        "all children must fit in the row (right={}, window={width})",
+        label.bounds().right()
+    );
+    assert!(tabs.bounds().right() <= label.bounds().x + 0.5);
+}
+
+#[test]
+fn shrinking_takes_space_from_children_with_room_to_shrink() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(600.0, 2000.0));
+    let root = ui.set_root(Column::new().padding(0.0).spacing(0.0));
+    let label = ui.add_child(&root, Label::new("fixed"));
+    let titles = many_titles(12);
+    let tabs = ui.add_child(
+        &root,
+        TabWidget::new(titles.clone()).orientation(TabOrientation::WestVertical),
+    );
+    add_tab_pages(&ui, &tabs, &titles);
+    ui.layout();
+    let label_height = label.bounds().height;
+
+    ui.set_size(Size::new(600.0, ui.min_size().height + 20.0));
+    ui.layout();
+    assert_eq!(
+        label.bounds().height,
+        label_height,
+        "a label is at its minimum already and must not shrink"
+    );
+}
+
+#[test]
+fn vertical_tab_widget_in_column_overflows_into_scroll_buttons() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(600.0, 600.0));
+    let root = ui.set_root(Column::new().padding(0.0).spacing(0.0));
+    ui.add_child(&root, Label::new("header"));
+    let titles = many_titles(12);
+    let tabs = ui
+        .add_child(
+            &root,
+            TabWidget::new(titles.clone()).orientation(TabOrientation::WestVertical),
+        )
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    add_tab_pages(&ui, &tabs.handle(), &titles);
+
+    ui.set_size(Size::new(600.0, 200.0));
+    ui.layout();
+
+    let bounds = tabs.handle().bounds();
+    let first = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab 0");
+    let last = tabs.with(|t: &TabWidget| t.tab_rect(11)).expect("tab 11");
+    assert!(first.y > bounds.y, "prev button reserves space above the tabs");
+    assert!(last.bottom() > bounds.bottom(), "the last tab is scrolled out of view");
+}
+
+#[test]
+fn tab_widget_min_size_does_not_depend_on_tab_titles() {
+    let min_for = |first: &str| {
+        let ui = Ui::new();
+        ui.set_size(Size::new(800.0, 400.0));
+        let tabs = ui.set_root(TabWidget::new([first, "B"]));
+        ui.add_child(&tabs, Label::new("x"));
+        ui.add_child(&tabs, Label::new("y"));
+        ui.min_size()
+    };
+    let short = min_for("A");
+    let long = min_for("A very very very long first tab title that is wide");
+    assert_eq!(short, long);
+}
+
+#[test]
+fn tab_count_does_not_inflate_tab_widget_preferred_size() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(3000.0, 300.0));
+    let root = ui.set_root(Row::new().padding(0.0).spacing(0.0));
+    let many = many_titles(20);
+    let few = many_titles(2);
+    let a = ui.add_child(&root, TabWidget::new(many.clone()));
+    for _ in &many {
+        ui.add_child(&a, Label::new("page"));
+    }
+    let b = ui.add_child(&root, TabWidget::new(few.clone()));
+    for _ in &few {
+        ui.add_child(&b, Label::new("page"));
+    }
+    ui.layout();
+
+    assert!(
+        (a.bounds().width - b.bounds().width).abs() < 0.5,
+        "equal pages should share space equally (a={}, b={})",
+        a.bounds().width,
+        b.bounds().width
+    );
+}
+
+#[test]
+fn tab_widget_min_size_follows_the_selected_page() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(800.0, 800.0));
+    let tabs = ui
+        .set_root(TabWidget::new(["Small", "Big"]))
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    ui.add_child(&tabs.handle(), Label::new("x"));
+    let big = ui.add_child(&tabs.handle(), Column::new());
+    for i in 0..10 {
+        ui.add_child(&big, Label::new(format!("line {i} with a rather long text")));
+    }
+    ui.layout();
+    let on_small = ui.min_size();
+    tabs.edit(|t: &mut TabWidget| {
+        t.set_selected(1);
+    });
+    ui.layout();
+    let on_big = ui.min_size();
+    assert!(
+        on_small.width < on_big.width && on_small.height < on_big.height,
+        "a hidden page must not raise the minimum (small={on_small:?}, big={on_big:?})"
+    );
+}
+
+#[test]
+fn tab_widget_with_preferred_height_leaves_space_to_expanding_siblings() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(600.0, 600.0));
+    let root = ui.set_root(Column::new().padding(0.0).spacing(0.0));
+    let top = ui.add_child(&root, TabWidget::new(["Top"]));
+    ui.add_child(&top, Label::new("top page"));
+    let bottom = ui.add_child(
+        &root,
+        TabWidget::new(["Bottom"])
+            .orientation(TabOrientation::South)
+            .with_size_policy(SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Preferred)),
+    );
+    ui.add_child(&bottom, Label::new("bottom page"));
+    ui.layout();
+    let bottom_height = bottom.bounds().height;
+
+    ui.set_size(Size::new(600.0, 900.0));
+    ui.layout();
+    assert_eq!(bottom.bounds().height, bottom_height, "bottom keeps its preferred height");
+    assert!(top.bounds().height > bottom_height, "top takes the extra space");
+    assert!((bottom.bounds().bottom() - 900.0).abs() < 0.5);
+}

@@ -309,6 +309,9 @@ fn build_tab_styles_tab(ui: &Ui, tabs: &WidgetHandle) {
             &tab,
             TabWidget::new(["South 1", "South 2", "South 3", "South 4", "South 5"])
                 .orientation(TabOrientation::South)
+                // Like svision3: only the West/East row expands; South keeps
+                // its preferred height.
+                .with_size_policy(SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Preferred))
                 .leading(Button::new("+").on_click(|_| eprintln!("[demo] south tab leading + clicked")))
                 .trailing(Button::new("x").on_click(|_| eprintln!("[demo] south tab trailing x clicked"))),
         )

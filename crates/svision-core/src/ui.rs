@@ -471,12 +471,35 @@ impl Ui {
     }
 
     pub(crate) fn size_policy_node(&self, id: WidgetId) -> SizePolicy2D {
-        let inner = self.inner.borrow();
-        inner
-            .widgets
-            .get(&id)
-            .map(|widget| widget.size_policy())
-            .unwrap_or_default()
+        let (mut policy, children, is_row) = {
+            let inner = self.inner.borrow();
+            let Some(widget) = inner.widgets.get(&id) else {
+                return SizePolicy2D::default();
+            };
+            let is_row = widget.as_any().is::<crate::Row>();
+            let children = if is_row {
+                inner
+                    .nodes
+                    .get(&id)
+                    .map(|node| node.children.clone())
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            (widget.size_policy(), children, is_row)
+        };
+        if is_row {
+            let child_expands_v = children.into_iter().any(|child| {
+                matches!(
+                    self.size_policy_node(child).vertical,
+                    crate::SizePolicy::Expanding | crate::SizePolicy::MinimumExpanding
+                )
+            });
+            if child_expands_v {
+                policy.vertical = crate::SizePolicy::Expanding;
+            }
+        }
+        policy
     }
 
     pub(crate) fn margin_node(&self, id: WidgetId, theme: &dyn Theme) -> Insets {
