@@ -144,6 +144,9 @@ impl Theme for GnomeTheme {
             bold,
             orientation,
         );
+        if let Some(close) = &tab.close {
+            self.draw_tab_close(rasterizer, close);
+        }
         // GNOME draws no selection indicator bar.
     }
 

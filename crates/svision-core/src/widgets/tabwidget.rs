@@ -11,6 +11,8 @@ use crate::{
 
 type TabChangeHandler = Box<dyn FnMut(usize, &mut EventCtx)>;
 type TabMoveHandler = Box<dyn FnMut(usize, usize, &mut EventCtx)>;
+type TabCloseHandler = Box<dyn FnMut(usize, &mut EventCtx) -> bool>;
+type TabClickHandler = Box<dyn FnMut(usize, &mut EventCtx)>;
 
 /// A tab press that may become a drag, along the strip's main axis.
 #[derive(Clone, Copy, Debug)]
@@ -71,6 +73,10 @@ pub struct TabWidget {
     size_policy: SizePolicy2D,
     movable: bool,
     on_move: Option<TabMoveHandler>,
+    on_close: Option<TabCloseHandler>,
+    on_middle_click: Option<TabClickHandler>,
+    /// Tab the middle button went down on, waiting for its release.
+    middle_pressed: Option<usize>,
     drag: Option<TabDrag>,
 }
 
@@ -106,6 +112,9 @@ impl TabWidget {
             size_policy: SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Expanding),
             movable: true,
             on_move: None,
+            on_close: None,
+            on_middle_click: None,
+            middle_pressed: None,
             drag: None,
         }
     }
@@ -213,8 +222,106 @@ impl TabWidget {
         self.on_move = Some(Box::new(callback));
     }
 
+    /// Gives every tab a close button ("x"). Off by default. Clicking it
+    /// closes the tab, unless [`TabWidget::on_tab_close`] says otherwise.
+    pub fn closable(mut self, closable: bool) -> Self {
+        self.tab_bar.set_closable(closable);
+        self
+    }
+
+    pub fn set_closable(&mut self, closable: bool) {
+        self.tab_bar.set_closable(closable);
+    }
+
+    pub fn is_closable(&self) -> bool {
+        self.tab_bar.is_closable()
+    }
+
+    /// Lets one tab opt out of (or back into) its close button, for when the
+    /// tab widget is closable. Returns `false` if there is no such tab.
+    pub fn set_tab_closable(&mut self, index: usize, closable: bool) -> bool {
+        self.tab_bar.set_tab_closable(index, closable)
+    }
+
+    /// Whether a tab shows a close button.
+    pub fn is_tab_closable(&self, index: usize) -> bool {
+        self.tab_bar.is_tab_closable(index)
+    }
+
+    /// The close button of a tab, if it has one and has been laid out.
+    pub fn close_rect(&self, index: usize) -> Option<Rect> {
+        self.tab_bar.close_rect(index)
+    }
+
+    /// Callback fired when the user clicks a tab's close button, with the
+    /// tab's index. Return `true` to close the tab, `false` to keep it (e.g.
+    /// to ask about unsaved changes first). Without a callback the tab
+    /// closes.
+    pub fn on_tab_close<F>(mut self, callback: F) -> Self
+    where
+        F: FnMut(usize, &mut EventCtx) -> bool + 'static,
+    {
+        self.on_close = Some(Box::new(callback));
+        self
+    }
+
+    /// Sets or replaces the callback fired when a tab's close button is
+    /// clicked.
+    pub fn set_on_tab_close<F>(&mut self, callback: F)
+    where
+        F: FnMut(usize, &mut EventCtx) -> bool + 'static,
+    {
+        self.on_close = Some(Box::new(callback));
+    }
+
+    /// Callback fired when a tab is middle-clicked: the middle button is
+    /// pressed and released on the same tab. Commonly used to close it; the
+    /// tab widget is busy handling the click, so do that with
+    /// [`Ui::defer`](crate::Ui::defer).
+    pub fn on_tab_middle_click<F>(mut self, callback: F) -> Self
+    where
+        F: FnMut(usize, &mut EventCtx) + 'static,
+    {
+        self.on_middle_click = Some(Box::new(callback));
+        self
+    }
+
+    /// Sets or replaces the callback fired when a tab is middle-clicked.
+    pub fn set_on_tab_middle_click<F>(&mut self, callback: F)
+    where
+        F: FnMut(usize, &mut EventCtx) + 'static,
+    {
+        self.on_middle_click = Some(Box::new(callback));
+    }
+
+    /// Asks to close a tab and, if allowed, closes it once the event is done
+    /// (this widget is out of the tree while it handles the event).
+    fn request_close(&mut self, index: usize, ctx: &mut EventCtx) {
+        let allowed = match self.on_close.as_mut() {
+            Some(callback) => callback(index, ctx),
+            None => true,
+        };
+        if !allowed {
+            return;
+        }
+        // Follow the page, not the index, in case tabs move before it runs.
+        let Some(page) = ctx.handle().children().get(index).map(|page| page.id()) else {
+            return;
+        };
+        let tabs = ctx.handle();
+        ctx.ui().defer(move |_| {
+            let Some(tabs) = tabs.cast::<TabWidget>() else {
+                return;
+            };
+            if let Some(index) = tabs.children().iter().position(|child| child.id() == page) {
+                tabs.remove_tab(index);
+            }
+        });
+    }
+
     fn insert_tab_title(&mut self, index: usize, title: &str) -> usize {
         let index = self.tab_bar.insert_tab(index, title);
+        self.middle_pressed = None;
         self.stack.set_current(self.tab_bar.selected());
         self.drag = None;
         index
@@ -224,6 +331,7 @@ impl TabWidget {
         if !self.tab_bar.remove_tab(index) {
             return false;
         }
+        self.middle_pressed = None;
         self.stack.set_current(self.tab_bar.selected());
         self.ensure_selected_visible = true;
         self.drag = None;
@@ -236,6 +344,7 @@ impl TabWidget {
         if !self.tab_bar.move_tab(from, to) {
             return false;
         }
+        self.middle_pressed = None;
         self.stack.set_current(self.tab_bar.selected());
         true
     }
@@ -1121,6 +1230,33 @@ impl Widget for TabWidget {
             }
         }
 
+        // Middle click: press and release on the same tab. Claiming the press
+        // makes the release come back here.
+        match event {
+            Event::MouseDown {
+                position,
+                button: MouseButton::Middle,
+            } if tabs_area.contains(*position) => {
+                self.middle_pressed = self.tab_bar.tab_index_at(*position);
+                return self.middle_pressed.is_some();
+            }
+            Event::MouseUp {
+                position,
+                button: MouseButton::Middle,
+            } => {
+                let Some(tab) = self.middle_pressed.take() else {
+                    return false;
+                };
+                let over = tabs_area.contains(*position)
+                    && self.tab_bar.tab_index_at(*position) == Some(tab);
+                if over && let Some(callback) = self.on_middle_click.as_mut() {
+                    callback(tab, ctx);
+                }
+                return true;
+            }
+            _ => {}
+        }
+
         if self.show_scroll_buttons {
             let (can_prev, can_next) = self.scroll_caps(tabs_area);
             let prev_changed = update_nav_state(&mut self.prev_state, self.prev_rect, can_prev, event, pos);
@@ -1197,6 +1333,17 @@ impl Widget for TabWidget {
             bounds: tabs_area,
             state: ctx.state,
         };
+        if let Event::MouseDown {
+            position,
+            button: MouseButton::Left,
+        } = event
+            && tabs_area.contains(*position)
+            && let Some(index) = self.tab_bar.close_index_at(*position)
+        {
+            self.request_close(index, ctx);
+            return true;
+        }
+
         let previous = self.tab_bar.selected();
         let pressed_tab = match event {
             Event::MouseDown {

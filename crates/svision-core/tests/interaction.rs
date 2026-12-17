@@ -2630,3 +2630,268 @@ fn flat_button_still_clicks() {
     click(&ui, button.bounds().center());
     assert_eq!(clicks.get(), 1);
 }
+
+// ---- Closable tabs ----
+
+fn closable_tabs(
+    ui: &Ui,
+    orientation: TabOrientation,
+    closable: bool,
+) -> (TypedWidgetHandle<TabWidget>, Vec<WidgetHandle>) {
+    ui.set_size(Size::new(600.0, 400.0));
+    let tabs = ui
+        .set_root(
+            TabWidget::new(["A", "B", "C"])
+                .orientation(orientation)
+                .closable(closable),
+        )
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    let pages = ["A", "B", "C"]
+        .iter()
+        .map(|title| ui.add_child(&tabs.handle(), Label::new(*title)))
+        .collect();
+    ui.layout();
+    (tabs, pages)
+}
+
+fn close_rect_of(tabs: &TypedWidgetHandle<TabWidget>, index: usize) -> Option<Rect> {
+    tabs.with(|t: &TabWidget| t.close_rect(index))
+}
+
+fn tab_rect_of(tabs: &TypedWidgetHandle<TabWidget>, index: usize) -> Rect {
+    tabs.with(|t: &TabWidget| t.tab_rect(index)).expect("tab laid out")
+}
+
+fn inside(outer: Rect, inner: Rect) -> bool {
+    inner.x >= outer.x
+        && inner.y >= outer.y
+        && inner.right() <= outer.right()
+        && inner.bottom() <= outer.bottom()
+}
+
+#[test]
+fn tabs_are_not_closable_by_default() {
+    let ui = Ui::new();
+    let (tabs, _) = closable_tabs(&ui, TabOrientation::North, false);
+    assert!(close_rect_of(&tabs, 0).is_none());
+    assert!(!tabs.with(|t: &TabWidget| t.is_tab_closable(0)));
+}
+
+#[test]
+fn closable_tab_makes_room_for_its_close_button() {
+    let plain_ui = Ui::new();
+    let (plain, _) = closable_tabs(&plain_ui, TabOrientation::North, false);
+    let ui = Ui::new();
+    let (tabs, _) = closable_tabs(&ui, TabOrientation::North, true);
+
+    // A long title, so the minimum tab width does not hide the extra room.
+    for (ui, handle) in [(&plain_ui, &plain), (&ui, &tabs)] {
+        handle.edit(|t: &mut TabWidget| t.set_tab_title(0, "A rather long title"));
+        ui.layout();
+    }
+    assert!(
+        tab_rect_of(&tabs, 0).width > tab_rect_of(&plain, 0).width,
+        "the close button widens the tab"
+    );
+
+    for index in 0..3 {
+        let tab = tab_rect_of(&tabs, index);
+        let close = close_rect_of(&tabs, index).expect("close button");
+        assert!(inside(tab, close), "tab {index}: close button inside its tab");
+        assert!(close.center().x > tab.center().x, "after the label");
+    }
+}
+
+#[test]
+fn close_button_sits_at_the_end_of_the_label_for_each_orientation() {
+    for orientation in [
+        TabOrientation::West,
+        TabOrientation::East,
+        TabOrientation::WestVertical,
+        TabOrientation::EastVertical,
+        TabOrientation::South,
+    ] {
+        let ui = Ui::new();
+        let (tabs, _) = closable_tabs(&ui, orientation, true);
+        let tab = tab_rect_of(&tabs, 1);
+        let close = close_rect_of(&tabs, 1).expect("close button");
+        assert!(inside(tab, close), "{orientation:?}: inside the tab");
+        match orientation {
+            TabOrientation::West => assert!(close.center().y < tab.center().y, "West: top"),
+            TabOrientation::East => assert!(close.center().y > tab.center().y, "East: bottom"),
+            _ => assert!(close.center().x > tab.center().x, "{orientation:?}: right"),
+        }
+    }
+}
+
+#[test]
+fn closable_rotated_tabs_are_longer() {
+    let plain_ui = Ui::new();
+    let (plain, _) = closable_tabs(&plain_ui, TabOrientation::West, false);
+    let ui = Ui::new();
+    let (tabs, _) = closable_tabs(&ui, TabOrientation::West, true);
+    assert!(tab_rect_of(&tabs, 0).height > tab_rect_of(&plain, 0).height);
+}
+
+#[test]
+fn clicking_close_removes_the_tab_and_its_page() {
+    let ui = Ui::new();
+    let (tabs, pages) = closable_tabs(&ui, TabOrientation::North, true);
+    let close = close_rect_of(&tabs, 1).expect("close button");
+
+    click(&ui, close.center());
+
+    assert_eq!(titles_of(&tabs), ["A", "C"]);
+    assert_eq!(page_ids(&tabs), [pages[0].id(), pages[2].id()]);
+    assert!(!pages[1].is_valid());
+    assert_eq!(selected_of(&tabs), 0, "the close click did not select B");
+}
+
+#[test]
+fn on_tab_close_can_keep_the_tab() {
+    let ui = Ui::new();
+    let (tabs, _) = closable_tabs(&ui, TabOrientation::North, true);
+    let asked = Rc::new(Cell::new(None));
+    let seen = asked.clone();
+    tabs.edit(|t: &mut TabWidget| {
+        t.set_on_tab_close(move |index, _| {
+            seen.set(Some(index));
+            index != 2
+        });
+    });
+
+    click(&ui, close_rect_of(&tabs, 2).expect("close C").center());
+    assert_eq!(asked.get(), Some(2));
+    assert_eq!(titles_of(&tabs), ["A", "B", "C"], "C was kept");
+
+    click(&ui, close_rect_of(&tabs, 0).expect("close A").center());
+    ui.layout();
+    assert_eq!(titles_of(&tabs), ["B", "C"], "A was allowed to close");
+}
+
+#[test]
+fn clicking_a_closable_tab_body_still_selects_it() {
+    let ui = Ui::new();
+    let (tabs, _) = closable_tabs(&ui, TabOrientation::North, true);
+    let tab = tab_rect_of(&tabs, 2);
+    click(&ui, Point::new(tab.x + 6.0, tab.center().y));
+    assert_eq!(selected_of(&tabs), 2);
+    assert_eq!(titles_of(&tabs).len(), 3);
+}
+
+#[test]
+fn a_tab_can_opt_out_of_its_close_button() {
+    let ui = Ui::new();
+    let (tabs, _) = closable_tabs(&ui, TabOrientation::North, true);
+    tabs.edit(|t: &mut TabWidget| assert!(t.set_tab_closable(0, false)));
+    ui.layout();
+    assert!(close_rect_of(&tabs, 0).is_none());
+    assert!(close_rect_of(&tabs, 1).is_some());
+}
+
+#[test]
+fn hovered_close_button_is_highlighted() {
+    let ui = Ui::new();
+    let (tabs, _) = closable_tabs(&ui, TabOrientation::North, true);
+    let close = close_rect_of(&tabs, 1).expect("close button");
+    let red = Color::rgb(229, 51, 51);
+    let highlighted = |ui: &Ui| {
+        let mut recorder = FillRecorder::default();
+        ui.paint(&mut recorder);
+        recorder.fills.iter().any(|(rect, color)| *rect == close && *color == red)
+    };
+
+    assert!(!highlighted(&ui));
+    move_to(&ui, close.center());
+    assert!(highlighted(&ui));
+    move_to(&ui, Point::new(close.x - 30.0, close.center().y));
+    assert!(!highlighted(&ui));
+}
+
+// ---- Middle click ----
+
+fn middle_press(ui: &Ui, position: Point) {
+    ui.dispatch(Event::MouseDown {
+        position,
+        button: MouseButton::Middle,
+    });
+}
+
+fn middle_release(ui: &Ui, position: Point) {
+    ui.dispatch(Event::MouseUp {
+        position,
+        button: MouseButton::Middle,
+    });
+}
+
+fn middle_clicks(tabs: &TypedWidgetHandle<TabWidget>) -> Rc<std::cell::RefCell<Vec<usize>>> {
+    let clicks = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = clicks.clone();
+    tabs.edit(|t: &mut TabWidget| {
+        t.set_on_tab_middle_click(move |index, _| log.borrow_mut().push(index));
+    });
+    clicks
+}
+
+#[test]
+fn middle_click_on_a_tab_fires_the_callback() {
+    let ui = Ui::new();
+    let (tabs, _) = three_tabs(&ui);
+    let clicks = middle_clicks(&tabs);
+    let c = tab_rect_of(&tabs, 2);
+
+    middle_press(&ui, c.center());
+    middle_release(&ui, c.center());
+
+    assert_eq!(*clicks.borrow(), [2]);
+    assert_eq!(selected_of(&tabs), 0, "a middle click does not select");
+}
+
+#[test]
+fn middle_click_released_on_another_tab_is_ignored() {
+    let ui = Ui::new();
+    let (tabs, _) = three_tabs(&ui);
+    let clicks = middle_clicks(&tabs);
+
+    middle_press(&ui, tab_rect_of(&tabs, 0).center());
+    middle_release(&ui, tab_rect_of(&tabs, 1).center());
+    middle_press(&ui, tab_rect_of(&tabs, 0).center());
+    middle_release(&ui, Point::new(590.0, 290.0));
+
+    assert!(clicks.borrow().is_empty());
+}
+
+#[test]
+fn middle_click_outside_the_tabs_is_ignored() {
+    let ui = Ui::new();
+    let (tabs, _) = three_tabs(&ui);
+    let clicks = middle_clicks(&tabs);
+    let page = Point::new(300.0, 200.0);
+
+    middle_press(&ui, page);
+    middle_release(&ui, page);
+
+    assert!(clicks.borrow().is_empty());
+}
+
+#[test]
+fn middle_click_can_close_a_tab_via_defer() {
+    let ui = Ui::new();
+    let (tabs, pages) = three_tabs(&ui);
+    tabs.edit(|t: &mut TabWidget| {
+        t.set_on_tab_middle_click(|index, ctx| {
+            let tabs = ctx.handle();
+            ctx.ui().defer(move |_| {
+                tabs.cast::<TabWidget>().expect("tab widget").remove_tab(index);
+            });
+        });
+    });
+    let b = tab_rect_of(&tabs, 1);
+
+    middle_press(&ui, b.center());
+    middle_release(&ui, b.center());
+
+    assert_eq!(titles_of(&tabs), ["A", "C"]);
+    assert!(!pages[1].is_valid());
+}

@@ -49,7 +49,7 @@ pub use painter::Painter;
 pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextOrientation, TextRasterizer};
 pub use theme::{
     BaseTheme, CheckState, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabOrientation,
-    TabSpec, Theme,
+    TabClose, TabSpec, Theme,
 };
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;

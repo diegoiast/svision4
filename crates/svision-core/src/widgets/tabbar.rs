@@ -5,6 +5,7 @@ use crate::{
     impl_widget_any,
     theme::TabOrientation,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
+    theme::TabClose,
     Color, Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D, TabSpec, Ui,
 };
 
@@ -18,6 +19,29 @@ const TAB_PADDING_Y: f32 = 6.0;
 const TAB_PADDING_X: f32 = 16.0;
 /// Smallest width of a tab.
 const TAB_MIN_WIDTH: f32 = 72.0;
+/// Side of a tab's close button.
+const CLOSE_SIZE: f32 = 14.0;
+/// Space between a tab's label and its close button.
+const CLOSE_GAP: f32 = 6.0;
+/// Extra room around the close button that still counts as a hit.
+const CLOSE_HIT_SLOP: f32 = 2.0;
+
+/// Per-tab state besides the title, parallel to `TabBar::titles`.
+#[derive(Clone, Copy, Debug)]
+struct TabExtra {
+    background: Option<Color>,
+    /// Whether this tab shows a close button when the bar is closable.
+    closable: bool,
+}
+
+impl Default for TabExtra {
+    fn default() -> Self {
+        Self {
+            background: None,
+            closable: true,
+        }
+    }
+}
 
 type TabChangeHandler = Box<dyn FnMut(usize, &mut EventCtx)>;
 
@@ -31,10 +55,13 @@ type TabChangeHandler = Box<dyn FnMut(usize, &mut EventCtx)>;
 /// between pages; [`TabWidget`](crate::TabWidget) bundles both.
 pub struct TabBar {
     titles: Vec<String>,
-    /// Per-tab background, parallel to `titles`.
-    backgrounds: Vec<Option<Color>>,
+    extras: Vec<TabExtra>,
     selected: usize,
     hovered: Option<usize>,
+    /// Tab whose close button is under the pointer.
+    hovered_close: Option<usize>,
+    /// Whether tabs show close buttons.
+    closable: bool,
     font_size: Option<f32>,
     orientation: TabOrientation,
     on_change: Option<TabChangeHandler>,
@@ -59,10 +86,12 @@ impl TabBar {
             .map(|title| title.as_ref().to_string())
             .collect();
         Self {
-            backgrounds: vec![None; titles.len()],
+            extras: vec![TabExtra::default(); titles.len()],
             titles,
             selected: 0,
             hovered: None,
+            hovered_close: None,
+            closable: false,
             font_size: None,
             orientation: TabOrientation::North,
             on_change: None,
@@ -78,7 +107,7 @@ impl TabBar {
     /// Appends a tab and returns the bar.
     pub fn add_tab(mut self, title: impl Into<String>) -> Self {
         self.titles.push(title.into());
-        self.backgrounds.push(None);
+        self.extras.push(TabExtra::default());
         self
     }
 
@@ -97,7 +126,8 @@ impl TabBar {
             .into_iter()
             .map(|title| title.as_ref().to_string())
             .collect();
-        self.backgrounds.resize(self.titles.len(), None);
+        self.extras.resize(self.titles.len(), TabExtra::default());
+        self.hovered_close = None;
         if self.selected >= self.titles.len() {
             self.selected = self.titles.len().saturating_sub(1);
         }
@@ -151,14 +181,15 @@ impl TabBar {
         }
         let title = self.titles.remove(from);
         self.titles.insert(to, title);
-        let background = self.backgrounds.remove(from);
-        self.backgrounds.insert(to, background);
+        let extra = self.extras.remove(from);
+        self.extras.insert(to, extra);
         if from < self.measured.len() && to < self.measured.len() {
             let size = self.measured.remove(from);
             self.measured.insert(to, size);
         }
         self.selected = moved_index(self.selected, from, to);
         self.hovered = self.hovered.map(|index| moved_index(index, from, to));
+        self.hovered_close = None;
         if let Some((index, offset)) = self.drag {
             self.drag = Some((moved_index(index, from, to), offset));
         }
@@ -177,7 +208,7 @@ impl TabBar {
         let index = index.min(self.titles.len());
         let was_empty = self.titles.is_empty();
         self.titles.insert(index, title.into());
-        self.backgrounds.insert(index, None);
+        self.extras.insert(index, TabExtra::default());
         // Measured sizes are refreshed at the next layout.
         self.measured.clear();
         self.tab_rects.clear();
@@ -185,6 +216,7 @@ impl TabBar {
             self.selected += 1;
         }
         self.hovered = None;
+        self.hovered_close = None;
         self.drag = None;
         index
     }
@@ -197,7 +229,7 @@ impl TabBar {
             return false;
         }
         self.titles.remove(index);
-        self.backgrounds.remove(index);
+        self.extras.remove(index);
         self.measured.clear();
         self.tab_rects.clear();
         if index < self.selected {
@@ -205,25 +237,118 @@ impl TabBar {
         }
         self.selected = self.selected.min(self.titles.len().saturating_sub(1));
         self.hovered = None;
+        self.hovered_close = None;
         self.drag = None;
         true
     }
 
     /// The background color of a tab, if it has its own.
     pub fn tab_background(&self, index: usize) -> Option<Color> {
-        self.backgrounds.get(index).copied().flatten()
+        self.extras.get(index).and_then(|extra| extra.background)
     }
 
     /// Gives a tab its own background color, or back the theme's with `None`.
     /// Returns `false` if there is no such tab.
     pub fn set_tab_background(&mut self, index: usize, color: Option<Color>) -> bool {
-        match self.backgrounds.get_mut(index) {
-            Some(slot) => {
-                *slot = color;
+        match self.extras.get_mut(index) {
+            Some(extra) => {
+                extra.background = color;
                 true
             }
             None => false,
         }
+    }
+
+    /// Whether tabs show a close button. Off by default. Clicking it does
+    /// not close anything by itself; [`TabWidget`](crate::TabWidget) acts on
+    /// it.
+    pub fn closable(mut self, closable: bool) -> Self {
+        self.set_closable(closable);
+        self
+    }
+
+    pub fn set_closable(&mut self, closable: bool) {
+        self.closable = closable;
+        self.hovered_close = None;
+        self.tab_rects.clear();
+    }
+
+    pub fn is_closable(&self) -> bool {
+        self.closable
+    }
+
+    /// Lets one tab opt out of (or back into) its close button, for when the
+    /// bar is closable. Returns `false` if there is no such tab.
+    pub fn set_tab_closable(&mut self, index: usize, closable: bool) -> bool {
+        match self.extras.get_mut(index) {
+            Some(extra) => {
+                extra.closable = closable;
+                self.hovered_close = None;
+                self.tab_rects.clear();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Whether a tab shows a close button: the bar is closable and the tab
+    /// did not opt out.
+    pub fn is_tab_closable(&self, index: usize) -> bool {
+        self.closable && self.extras.get(index).is_some_and(|extra| extra.closable)
+    }
+
+    /// Room a tab's close button takes along its label.
+    fn close_extra(&self, index: usize) -> f32 {
+        if self.is_tab_closable(index) {
+            CLOSE_SIZE + CLOSE_GAP
+        } else {
+            0.0
+        }
+    }
+
+    /// The close button of a tab, if it has one and has been laid out.
+    ///
+    /// It sits at the end of the label: right of it for horizontal text, at
+    /// the top of a West tab (its text reads upwards) and at the bottom of an
+    /// East tab.
+    pub fn close_rect(&self, index: usize) -> Option<Rect> {
+        if !self.is_tab_closable(index) {
+            return None;
+        }
+        let rect = *self.tab_rects.get(index)?;
+        let text = self.measured.get(index).copied().unwrap_or(Size::ZERO);
+        let (x, y) = match self.orientation {
+            TabOrientation::North | TabOrientation::South => (
+                rect.x + self.tab_padding_h + text.width + CLOSE_GAP,
+                rect.y + (rect.height - CLOSE_SIZE) / 2.0,
+            ),
+            TabOrientation::West => (
+                rect.x + (rect.width - CLOSE_SIZE) / 2.0,
+                rect.y + self.tab_padding_h,
+            ),
+            TabOrientation::East => (
+                rect.x + (rect.width - CLOSE_SIZE) / 2.0,
+                rect.bottom() - self.tab_padding_h - CLOSE_SIZE,
+            ),
+            TabOrientation::WestVertical | TabOrientation::EastVertical => (
+                rect.right() - self.tab_padding_h - CLOSE_SIZE,
+                rect.y + (rect.height - CLOSE_SIZE) / 2.0,
+            ),
+        };
+        Some(Rect::new(x, y, CLOSE_SIZE, CLOSE_SIZE))
+    }
+
+    /// The tab whose close button is at `position`.
+    pub fn close_index_at(&self, position: Point) -> Option<usize> {
+        let index = self.tab_index_at(position)?;
+        let rect = self.close_rect(index)?;
+        let hit = Rect::new(
+            rect.x - CLOSE_HIT_SLOP,
+            rect.y - CLOSE_HIT_SLOP,
+            rect.width + CLOSE_HIT_SLOP * 2.0,
+            rect.height + CLOSE_HIT_SLOP * 2.0,
+        );
+        hit.contains(position).then_some(index)
     }
 
     /// Callback fired when the user selects another tab.
@@ -289,40 +414,25 @@ impl TabBar {
     /// by leading/trailing widgets).
     pub(crate) fn layout_tabs_in(&mut self, bounds: Rect, fill_cross: bool) {
         self.tab_rects.clear();
-        if self.orientation.is_rotated() {
-            let thickness = if fill_cross {
-                bounds.width
-            } else {
-                self.vertical_strip_thickness().min(bounds.width)
-            };
-            let mut y = bounds.y - self.scroll_offset;
-            for size in &self.measured {
-                let height = size.width + self.tab_padding_h * 2.0;
-                self.tab_rects
-                    .push(Rect::new(bounds.x, y, thickness, height));
-                y += height;
-            }
-        } else if self.orientation.is_vertical() {
-            let thickness = if fill_cross {
-                bounds.width
-            } else {
-                self.side_strip_thickness().min(bounds.width)
-            };
-            let mut y = bounds.y - self.scroll_offset;
-            for size in &self.measured {
-                let height = (size.height + self.tab_padding_v * 2.0).max(TAB_HEIGHT);
-                self.tab_rects
-                    .push(Rect::new(bounds.x, y, thickness, height));
-                y += height;
-            }
+        let vertical = self.orientation.is_vertical();
+        let thickness = if !vertical {
+            bounds.height
+        } else if fill_cross {
+            bounds.width
+        } else if self.orientation.is_rotated() {
+            self.vertical_strip_thickness().min(bounds.width)
         } else {
-            let mut x = bounds.x - self.scroll_offset;
-            for size in &self.measured {
-                let width = (size.width + self.tab_padding_h * 2.0).max(TAB_MIN_WIDTH);
-                self.tab_rects
-                    .push(Rect::new(x, bounds.y, width, bounds.height));
-                x += width;
-            }
+            self.side_strip_thickness().min(bounds.width)
+        };
+        let mut pos = if vertical { bounds.y } else { bounds.x } - self.scroll_offset;
+        for index in 0..self.measured.len() {
+            let size = self.tab_main_size(index);
+            self.tab_rects.push(if vertical {
+                Rect::new(bounds.x, pos, thickness, size)
+            } else {
+                Rect::new(pos, bounds.y, size, thickness)
+            });
+            pos += size;
         }
         if let Some((index, offset)) = self.drag {
             let vertical = self.orientation.is_vertical();
@@ -351,20 +461,26 @@ impl TabBar {
     }
 
     fn side_strip_thickness(&self) -> f32 {
+        // Horizontal text across a side strip: the close button widens it.
         self.measured
             .iter()
-            .map(|size| (size.width + self.tab_padding_h * 2.0).max(TAB_MIN_WIDTH))
+            .enumerate()
+            .map(|(index, size)| {
+                (size.width + self.tab_padding_h * 2.0 + self.close_extra(index))
+                    .max(TAB_MIN_WIDTH)
+            })
             .fold(TAB_MIN_WIDTH, f32::max)
     }
 
+    /// Length of a tab along the strip.
     pub fn tab_main_size(&self, index: usize) -> f32 {
         let Some(size) = self.measured.get(index) else { return TAB_HEIGHT; };
         if self.orientation.is_rotated() {
-            size.width + self.tab_padding_h * 2.0
+            size.width + self.tab_padding_h * 2.0 + self.close_extra(index)
         } else if self.orientation.is_vertical() {
             (size.height + self.tab_padding_v * 2.0).max(TAB_HEIGHT)
         } else {
-            (size.width + self.tab_padding_h * 2.0).max(TAB_MIN_WIDTH)
+            (size.width + self.tab_padding_h * 2.0 + self.close_extra(index)).max(TAB_MIN_WIDTH)
         }
     }
 
@@ -374,27 +490,13 @@ impl TabBar {
 
     /// Strip size based on already-measured titles.
     pub fn measured_strip_size(&self) -> Size {
+        let length = self.total_tabs_main_size().max(TAB_HEIGHT);
         if self.orientation.is_rotated() {
-            let height: f32 = self
-                .measured
-                .iter()
-                .map(|s| s.width + self.tab_padding_h * 2.0)
-                .sum();
-            Size::new(self.vertical_strip_thickness(), height.max(TAB_HEIGHT))
+            Size::new(self.vertical_strip_thickness(), length)
         } else if self.orientation.is_vertical() {
-            let height: f32 = self
-                .measured
-                .iter()
-                .map(|s| (s.height + self.tab_padding_v * 2.0).max(TAB_HEIGHT))
-                .sum();
-            Size::new(self.side_strip_thickness(), height.max(TAB_HEIGHT))
+            Size::new(self.side_strip_thickness(), length)
         } else {
-            let width: f32 = self
-                .measured
-                .iter()
-                .map(|s| (s.width + self.tab_padding_h * 2.0).max(TAB_MIN_WIDTH))
-                .sum();
-            Size::new(width, TAB_HEIGHT)
+            Size::new(self.total_tabs_main_size(), TAB_HEIGHT)
         }
     }
 
@@ -439,28 +541,7 @@ impl Widget for TabBar {
 
     fn measure(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         self.measure_titles(&ctx.ui);
-        if self.orientation.is_rotated() {
-            let height: f32 = self
-                .measured
-                .iter()
-                .map(|size| size.width + self.tab_padding_h * 2.0)
-                .sum();
-            Size::new(self.vertical_strip_thickness(), height.max(TAB_HEIGHT))
-        } else if self.orientation.is_vertical() {
-            let height: f32 = self
-                .measured
-                .iter()
-                .map(|size| (size.height + self.tab_padding_v * 2.0).max(TAB_HEIGHT))
-                .sum();
-            Size::new(self.side_strip_thickness(), height.max(TAB_HEIGHT))
-        } else {
-            let width: f32 = self
-                .measured
-                .iter()
-                .map(|size| (size.width + self.tab_padding_h * 2.0).max(TAB_MIN_WIDTH))
-                .sum();
-            Size::new(width, TAB_HEIGHT)
-        }
+        self.measured_strip_size()
     }
 
     fn arrange(&mut self, ctx: &mut crate::widget::ArrangeCtx, bounds: Rect) {
@@ -510,6 +591,10 @@ impl Widget for TabBar {
                 size: self.measured.get(index).copied().unwrap_or(Size::ZERO),
                 rect,
                 background: self.tab_background(index),
+                close: self.close_rect(index).map(|rect| TabClose {
+                    rect,
+                    hovered: self.hovered_close == Some(index),
+                }),
             })
         };
         // A dragged tab is drawn last, on top of the tabs it slides over.
@@ -557,7 +642,11 @@ impl Widget for TabBar {
                 button: MouseButton::Left,
             } if ctx.bounds.contains(*position) => {
                 ctx.request_focus();
-                if let Some(index) = self.tab_index_at(*position) {
+                // A press on a close button is a close request, not a
+                // selection; the owner (TabWidget) acts on it.
+                if self.close_index_at(*position).is_none()
+                    && let Some(index) = self.tab_index_at(*position)
+                {
                     self.select(index, ctx);
                 }
                 true
@@ -568,8 +657,14 @@ impl Widget for TabBar {
                 } else {
                     None
                 };
-                if hovered != self.hovered {
+                let hovered_close = if ctx.bounds.contains(*position) {
+                    self.close_index_at(*position)
+                } else {
+                    None
+                };
+                if hovered != self.hovered || hovered_close != self.hovered_close {
                     self.hovered = hovered;
+                    self.hovered_close = hovered_close;
                     ctx.invalidate();
                 }
                 false

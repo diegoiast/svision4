@@ -50,7 +50,7 @@ fn build(ui: &Ui) {
                 "Layout (missing)",
             ])
             .orientation(TabOrientation::WestVertical)
-            .on_tab_moved(|from, to, _ctx| eprintln!("[demo] tab moved {from} -> {to}"))
+            .movable(false)
             .trailing(
                 Checkbox::new("Layout debug").on_change(move |state, _ctx| {
                     let on = matches!(state, CheckState::Checked);
@@ -285,13 +285,36 @@ fn add_side_tab(tabs: &TypedWidgetHandle<TabWidget>, name: &str, n: usize, bg: C
     tabs.children().len() - 1
 }
 
-/// "+" adds a tab and selects it, "x" closes the selected tab.
+/// Closable tabs (also by middle click); "+" adds a tab and selects it, "x"
+/// closes the selected tab.
 ///
 /// The buttons live inside the tab widget, which is busy handling the click,
 /// so the change is deferred until the event is done.
 fn add_close_buttons(widget: TabWidget, name: &'static str, bg: fn(usize) -> Color) -> TabWidget {
     let next = Rc::new(Cell::new(6usize));
     widget
+        .closable(true)
+        .on_tab_close(move |index, _ctx| {
+            eprintln!("[demo] {name}: closing tab {index}");
+            true
+        })
+        .on_tab_middle_click(move |index, ctx| {
+            // Follow the page, not the index, in case the tabs change first.
+            let tabs = ctx.handle();
+            let Some(page) = tabs.children().get(index).map(|page| page.id()) else {
+                return;
+            };
+            ctx.ui().defer(move |_| {
+                let Some(tabs) = tabs.cast::<TabWidget>() else {
+                    return;
+                };
+                if let Some(index) = tabs.children().iter().position(|child| child.id() == page)
+                    && tabs.remove_tab(index)
+                {
+                    eprintln!("[demo] {name}: middle-click closed tab {index}");
+                }
+            });
+        })
         .leading(Button::new("+").flat(true).on_click(move |ctx| {
             let tabs = ctx.handle();
             let next = next.clone();

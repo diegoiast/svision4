@@ -191,6 +191,17 @@ pub struct TabSpec<'a> {
     pub rect: Rect,
     /// The tab's own background color, replacing the theme's.
     pub background: Option<Color>,
+    /// The tab's close button, if it has one.
+    pub close: Option<TabClose>,
+}
+
+/// The close button of a tab, as drawn by [`Theme::draw_tab_close`].
+#[derive(Clone, Copy, Debug)]
+pub struct TabClose {
+    /// Where the button is, in the same coordinates as the tab.
+    pub rect: Rect,
+    /// Whether the pointer is over it.
+    pub hovered: bool,
 }
 
 /// Visual state of a checkbox.
@@ -515,6 +526,32 @@ pub trait Theme {
         }
     }
 
+    /// Draws a tab's close button: a light "x", turning white on a red tile
+    /// while hovered.
+    fn draw_tab_close(&self, rasterizer: &mut dyn TextRasterizer, close: &TabClose) {
+        let rect = close.rect;
+        let color = if close.hovered {
+            rasterizer.fill_round_rect(rect, 4.0, Color::rgb(229, 51, 51));
+            Color::WHITE
+        } else {
+            self.text_muted()
+        };
+        let center = rect.center();
+        let arm = rect.width * 0.3;
+        rasterizer.draw_line(
+            Point::new(center.x - arm, center.y - arm),
+            Point::new(center.x + arm, center.y + arm),
+            color,
+            1.5,
+        );
+        rasterizer.draw_line(
+            Point::new(center.x + arm, center.y - arm),
+            Point::new(center.x - arm, center.y + arm),
+            color,
+            1.5,
+        );
+    }
+
     /// Background of one tab. A tab with its own color keeps it whether
     /// selected or not (the label, indicator or bevel still show the
     /// selection); hovering blends it towards the hover color.
@@ -557,6 +594,9 @@ pub trait Theme {
         rasterizer.fill_rect(rect, bg);
 
         self.draw_tab_label(rasterizer, rect, tab, is_selected, is_hovered, font, bold, orientation);
+        if let Some(close) = &tab.close {
+            self.draw_tab_close(rasterizer, close);
+        }
 
         if is_selected {
             if let Some(indicator_weight) = self.tab_indicator_weight() {
