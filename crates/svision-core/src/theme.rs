@@ -75,6 +75,8 @@ pub struct ButtonSpec<'a> {
     pub pressed: bool,
     pub checked: bool,
     pub primary: bool,
+    /// No background or frame until hovered, pressed or checked.
+    pub flat: bool,
 }
 
 /// A single-line text input, as drawn by [`Theme::draw_input`].
@@ -708,18 +710,37 @@ pub trait Theme {
             self.surface()
         };
 
-        rasterizer.fill_round_rect(rect, self.radius(), background);
-        let frame_kind = if spec.primary {
-            FrameKind::Default
+        if spec.flat {
+            // Only interaction shows the button: hover and press tint it, a
+            // checked toggle keeps its accent. No frame.
+            let tint = if !spec.enabled {
+                None
+            } else if spec.checked {
+                Some(background)
+            } else if spec.pressed {
+                Some(self.surface_pressed())
+            } else if spec.hovered {
+                Some(self.surface_hover())
+            } else {
+                None
+            };
+            if let Some(tint) = tint {
+                rasterizer.fill_round_rect(rect, self.radius(), tint);
+            }
         } else {
-            FrameKind::Normal
-        };
-        self.draw_frame(
-            rasterizer as &mut dyn Painter,
-            rect,
-            frame_kind,
-            spec.focused,
-        );
+            rasterizer.fill_round_rect(rect, self.radius(), background);
+            let frame_kind = if spec.primary {
+                FrameKind::Default
+            } else {
+                FrameKind::Normal
+            };
+            self.draw_frame(
+                rasterizer as &mut dyn Painter,
+                rect,
+                frame_kind,
+                spec.focused,
+            );
+        }
 
         let text_color = if !spec.enabled {
             self.text_muted()

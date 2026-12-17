@@ -276,9 +276,12 @@ fn add_side_tab(tabs: &TypedWidgetHandle<TabWidget>, name: &str, n: usize, bg: C
         format!("{name} {n}"),
         Column::new().padding(12.0).spacing(4.0).background(bg),
     );
-    tabs.handle()
-        .ui()
-        .add_child(&page, Label::new(format!("{name} tab {n} content")));
+    tabs.handle().ui().add_child(
+        &page,
+        Label::new(format!("{name} tab {n} content"))
+            .align(TextAlign::Center)
+            .with_size_policy(SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Expanding)),
+    );
     tabs.children().len() - 1
 }
 
@@ -289,7 +292,7 @@ fn add_side_tab(tabs: &TypedWidgetHandle<TabWidget>, name: &str, n: usize, bg: C
 fn add_close_buttons(widget: TabWidget, name: &'static str, bg: fn(usize) -> Color) -> TabWidget {
     let next = Rc::new(Cell::new(6usize));
     widget
-        .leading(Button::new("+").on_click(move |ctx| {
+        .leading(Button::new("+").flat(true).on_click(move |ctx| {
             let tabs = ctx.handle();
             let next = next.clone();
             ctx.ui().defer(move |_| {
@@ -303,7 +306,7 @@ fn add_close_buttons(widget: TabWidget, name: &'static str, bg: fn(usize) -> Col
                 eprintln!("[demo] {name}: added tab {n}");
             });
         }))
-        .trailing(Button::new("x").on_click(move |ctx| {
+        .trailing(Button::new("x").flat(true).on_click(move |ctx| {
             let tabs = ctx.handle();
             ctx.ui().defer(move |_| {
                 let Some(tabs) = tabs.cast::<TabWidget>() else {

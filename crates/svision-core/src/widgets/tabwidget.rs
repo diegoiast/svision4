@@ -1070,6 +1070,7 @@ impl Widget for TabWidget {
                     pressed: enabled && state.is_pressed(),
                     checked: false,
                     primary: false,
+                    flat: false,
                 };
                 theme.draw_button(r, rect, &spec);
             };

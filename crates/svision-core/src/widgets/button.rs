@@ -19,6 +19,7 @@ pub struct Button {
     min_width: f32,
     padding: Insets,
     primary: bool,
+    flat: bool,
     toggle: bool,
     checked: bool,
     auto_repeat: bool,
@@ -40,6 +41,7 @@ impl Button {
             min_width: 0.0,
             padding: Insets::symmetric(18.0, 10.0),
             primary: false,
+            flat: false,
             toggle: false,
             checked: false,
             auto_repeat: false,
@@ -56,6 +58,21 @@ impl Button {
     pub fn primary(mut self) -> Self {
         self.primary = true;
         self
+    }
+
+    /// A flat button has no background or frame until it is hovered,
+    /// pressed or (as a toggle) checked. Suits toolbars and tab strips.
+    pub fn flat(mut self, flat: bool) -> Self {
+        self.flat = flat;
+        self
+    }
+
+    pub fn set_flat(&mut self, flat: bool) {
+        self.flat = flat;
+    }
+
+    pub fn is_flat(&self) -> bool {
+        self.flat
     }
 
     pub fn toggle(mut self, toggle: bool) -> Self {
@@ -254,6 +271,7 @@ impl Widget for Button {
             pressed: ctx.state.is_pressed(),
             checked: if self.toggle { self.checked } else { false },
             primary: self.primary,
+            flat: self.flat,
         };
         theme.draw_button(&mut *ctx.rasterizer, ctx.bounds, &spec);
     }

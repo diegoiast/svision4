@@ -2506,3 +2506,127 @@ fn set_tab_title_renames_one_tab_and_relayouts_it() {
     let c = tabs.with(|t: &TabWidget| t.tab_rect(2)).expect("tab C");
     assert_eq!(c.x, wide.right(), "the next tab moves over");
 }
+
+// ---- Centred labels ----
+
+#[test]
+fn expanding_label_fills_its_page_and_centres_its_text() {
+    #[derive(Default)]
+    struct TextRecorder {
+        texts: Vec<(String, Point)>,
+    }
+    impl Painter for TextRecorder {
+        fn begin_frame(&mut self, _size: Size) {}
+        fn clear(&mut self, _color: Color) {}
+        fn fill_rect(&mut self, _rect: Rect, _color: Color) {}
+        fn stroke_rect(&mut self, _rect: Rect, _color: Color, _width: f32) {}
+        fn fill_round_rect(&mut self, _rect: Rect, _radius: f32, _color: Color) {}
+        fn stroke_round_rect(&mut self, _rect: Rect, _radius: f32, _color: Color, _width: f32) {}
+        fn fill_ellipse(&mut self, _rect: Rect, _color: Color) {}
+        fn draw_line(&mut self, _from: Point, _to: Point, _color: Color, _width: f32) {}
+        fn push_clip(&mut self, _rect: Rect) {}
+        fn pop_clip(&mut self) {}
+    }
+    impl TextRasterizer for TextRecorder {
+        fn draw_text(&mut self, text: &str, origin: Point, _font: &FontSpec, _color: Color) {
+            self.texts.push((text.to_string(), origin));
+        }
+    }
+
+    let ui = Ui::new();
+    ui.set_size(Size::new(400.0, 300.0));
+    let page = ui.set_root(Column::new().padding(0.0).spacing(0.0));
+    let label = ui.add_child(
+        &page,
+        Label::new("centred")
+            .align(TextAlign::Center)
+            .with_size_policy(SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Expanding)),
+    );
+    ui.layout();
+    assert_eq!(label.bounds(), Rect::new(0.0, 0.0, 400.0, 300.0), "the label fills the page");
+
+    let mut recorder = TextRecorder::default();
+    ui.paint(&mut recorder);
+    let (_, origin) = recorder
+        .texts
+        .iter()
+        .find(|(text, _)| text == "centred")
+        .expect("label text drawn");
+    // A short line in a 400x300 page: the text starts a bit left of and
+    // above the centre, by half its size.
+    assert!(origin.x > 140.0 && origin.x < 200.0, "centred across, x={}", origin.x);
+    assert!(origin.y > 120.0 && origin.y < 150.0, "centred down, y={}", origin.y);
+}
+
+#[test]
+fn labels_keep_their_text_size_by_default() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(400.0, 300.0));
+    let page = ui.set_root(Column::new().padding(0.0).spacing(0.0));
+    let label = ui.add_child(&page, Label::new("plain"));
+    ui.layout();
+    assert!(label.bounds().height < 50.0, "a plain label does not grow");
+}
+
+// ---- Flat buttons ----
+
+fn button_fills(ui: &Ui, button: &WidgetHandle) -> usize {
+    let mut recorder = FillRecorder::default();
+    ui.paint(&mut recorder);
+    let bounds = button.bounds();
+    recorder
+        .fills
+        .iter()
+        .filter(|(rect, _)| *rect == bounds)
+        .count()
+}
+
+fn single_button(ui: &Ui, button: Button) -> WidgetHandle {
+    ui.set_size(Size::new(300.0, 200.0));
+    let root = ui.set_root(Column::new().padding(10.0));
+    let handle = ui.add_child(&root, button);
+    ui.layout();
+    handle
+}
+
+#[test]
+fn flat_button_has_no_background_until_hovered() {
+    let ui = Ui::new();
+    let button = single_button(&ui, Button::new("x").flat(true));
+    assert_eq!(button_fills(&ui, &button), 0, "idle flat button draws no background");
+
+    move_to(&ui, button.bounds().center());
+    assert!(button_fills(&ui, &button) > 0, "hovering shows it");
+
+    move_to(&ui, Point::new(290.0, 190.0));
+    assert_eq!(button_fills(&ui, &button), 0, "and leaving hides it again");
+}
+
+#[test]
+fn normal_button_always_has_a_background() {
+    let ui = Ui::new();
+    let button = single_button(&ui, Button::new("x"));
+    assert!(button_fills(&ui, &button) > 0);
+}
+
+#[test]
+fn checked_flat_toggle_shows_its_state() {
+    let ui = Ui::new();
+    let button = single_button(&ui, Button::new("x").flat(true).toggle(true));
+    click(&ui, button.bounds().center());
+    move_to(&ui, Point::new(290.0, 190.0));
+    assert!(button_fills(&ui, &button) > 0, "a checked toggle stays visible");
+}
+
+#[test]
+fn flat_button_still_clicks() {
+    let ui = Ui::new();
+    let clicks = Rc::new(Cell::new(0));
+    let count = clicks.clone();
+    let button = single_button(
+        &ui,
+        Button::new("x").flat(true).on_click(move |_| count.set(count.get() + 1)),
+    );
+    click(&ui, button.bounds().center());
+    assert_eq!(clicks.get(), 1);
+}

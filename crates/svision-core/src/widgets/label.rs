@@ -18,6 +18,7 @@ pub struct Label {
     muted: bool,
     align: TextAlign,
     measured: Size,
+    size_policy: SizePolicy2D,
 }
 
 impl Label {
@@ -30,6 +31,7 @@ impl Label {
             muted: false,
             align: TextAlign::Left,
             measured: Size::ZERO,
+            size_policy: SizePolicy2D::new(SizePolicy::Fixed, SizePolicy::Fixed),
         }
     }
 
@@ -61,6 +63,19 @@ impl Label {
         self
     }
 
+    /// Sets how the label grows in its parent layout. By default it is
+    /// exactly as big as its text. With [`SizePolicy::Expanding`] it takes
+    /// the free space, and its text is placed in that space: vertically
+    /// centred, horizontally by [`Label::align`].
+    pub fn with_size_policy(mut self, policy: SizePolicy2D) -> Self {
+        self.size_policy = policy;
+        self
+    }
+
+    pub fn set_size_policy(&mut self, policy: SizePolicy2D) {
+        self.size_policy = policy;
+    }
+
     pub fn align(mut self, align: TextAlign) -> Self {
         self.align = align;
         self
@@ -73,7 +88,7 @@ impl Label {
 
 impl Widget for Label {
     fn size_policy(&self) -> SizePolicy2D {
-        SizePolicy2D::new(SizePolicy::Fixed, SizePolicy::Fixed)
+        self.size_policy
     }
 
     fn measure(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
