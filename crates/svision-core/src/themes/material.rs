@@ -9,7 +9,7 @@ use crate::{
     },
 };
 
-/// Material light palette (ported from svision3 MaterialTheme).
+/// Material light palette.
 pub const LIGHT_PALETTE: Palette = Palette {
     background: Color::hex(0xFFFBFE),
     surface: Color::hex(0xFFFFFF),
@@ -32,7 +32,7 @@ pub const LIGHT_PALETTE: Palette = Palette {
     tab_selected_background: Color::hex(0xFFFFFF),
 };
 
-/// Material dark palette (ported from svision3 MaterialTheme).
+/// Material dark palette.
 pub const DARK_PALETTE: Palette = Palette {
     background: Color::hex(0x1C1B1F),
     surface: Color::hex(0x1C1B1F),
@@ -77,6 +77,10 @@ impl Theme for MaterialTheme {
     fn draw_frame(&self, painter: &mut dyn Painter, rect: Rect, _kind: FrameKind, focused: bool) {
         let color = if focused { self.focus() } else { self.palette().frame };
         painter.stroke_round_rect(rect, self.radius(), color, 1.0);
+    }
+
+    fn tab_indicator_weight(&self) -> Option<f32> {
+        Some(2.0)
     }
 
     fn draw_panel(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {

@@ -9,7 +9,7 @@ use crate::{
     },
 };
 
-/// KDE Plasma 6 light palette (ported from svision3 Plasma6Theme).
+/// KDE Plasma 6 light palette.
 pub const LIGHT_PALETTE: Palette = Palette {
     background: Color::hex(0xDEE0E2),
     surface: Color::hex(0xFCFCFC),
@@ -32,7 +32,7 @@ pub const LIGHT_PALETTE: Palette = Palette {
     tab_selected_background: Color::hex(0xDEE0E2),
 };
 
-/// KDE Plasma 6 dark palette (ported from svision3 Plasma6Theme).
+/// KDE Plasma 6 dark palette.
 pub const DARK_PALETTE: Palette = Palette {
     background: Color::hex(0x202326),
     surface: Color::hex(0x1B1E20),
@@ -77,6 +77,10 @@ impl Theme for PlasmaTheme {
     fn draw_frame(&self, painter: &mut dyn Painter, rect: Rect, _kind: FrameKind, focused: bool) {
         let color = if focused { self.focus() } else { self.palette().frame };
         painter.stroke_round_rect(rect, self.radius(), color, 1.0);
+    }
+
+    fn tab_indicator_weight(&self) -> Option<f32> {
+        Some(-2.0)
     }
 
     fn draw_panel(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {

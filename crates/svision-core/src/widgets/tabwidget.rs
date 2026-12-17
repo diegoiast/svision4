@@ -233,8 +233,7 @@ impl Widget for TabWidget {
             Size::new(ctx.bounds.width, TAB_HEIGHT)
         };
         let content = self.content_rect(ctx.bounds, strip_size);
-        // C++ tab widget does not paint a separate content panel; content sits on
-        // the window background.
+        // Tab content sits on the window background; it has no separate panel.
         theme.draw_container_background(ctx.rasterizer, content, theme.tab_content_background());
 
         let strip = self.strip_rect(ctx.bounds, strip_size);

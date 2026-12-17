@@ -33,6 +33,8 @@ pub struct TabBar {
     on_change: Option<TabChangeHandler>,
     measured: Vec<Size>,
     tab_rects: Vec<Rect>,
+    tab_padding_h: f32,
+    tab_padding_v: f32,
 }
 
 impl TabBar {
@@ -54,6 +56,8 @@ impl TabBar {
             on_change: None,
             measured: Vec::new(),
             tab_rects: Vec::new(),
+            tab_padding_h: TAB_PADDING_X,
+            tab_padding_v: TAB_PADDING_Y,
         }
     }
 
@@ -135,6 +139,8 @@ impl TabBar {
     /// Measures the tab titles against the current theme.
     pub(crate) fn measure_titles(&mut self, ui: &Ui) {
         let font = self.font(ui.theme().font_size());
+        self.tab_padding_h = ui.theme().tab_padding_h();
+        self.tab_padding_v = ui.theme().tab_padding_v();
         self.measured = self
             .titles
             .iter()
@@ -149,7 +155,7 @@ impl TabBar {
             let thickness = self.vertical_strip_thickness();
             let mut y = bounds.y;
             for size in &self.measured {
-                let height = size.width + TAB_PADDING_X * 2.0;
+                let height = size.width + self.tab_padding_h * 2.0;
                 self.tab_rects.push(Rect::new(bounds.x, y, thickness, height));
                 y += height;
             }
@@ -157,14 +163,14 @@ impl TabBar {
             let thickness = self.side_strip_thickness();
             let mut y = bounds.y;
             for size in &self.measured {
-                let height = (size.height + TAB_PADDING_Y * 2.0).max(TAB_HEIGHT);
+                let height = (size.height + self.tab_padding_v * 2.0).max(TAB_HEIGHT);
                 self.tab_rects.push(Rect::new(bounds.x, y, thickness, height));
                 y += height;
             }
         } else {
             let mut x = bounds.x;
             for size in &self.measured {
-                let width = (size.width + TAB_PADDING_X * 2.0).max(TAB_MIN_WIDTH);
+                let width = (size.width + self.tab_padding_h * 2.0).max(TAB_MIN_WIDTH);
                 self.tab_rects.push(Rect::new(x, bounds.y, width, bounds.height));
                 x += width;
             }
@@ -180,15 +186,15 @@ impl TabBar {
         let line_height = self
             .measured
             .first()
-            .map(|size| size.height - TAB_PADDING_Y * 2.0)
-            .unwrap_or(TAB_HEIGHT - TAB_PADDING_Y * 2.0);
-        (line_height + TAB_PADDING_Y * 2.0).max(TAB_HEIGHT)
+            .map(|size| size.height - self.tab_padding_v * 2.0)
+            .unwrap_or(TAB_HEIGHT - self.tab_padding_v * 2.0);
+        (line_height + self.tab_padding_v * 2.0).max(TAB_HEIGHT)
     }
 
     fn side_strip_thickness(&self) -> f32 {
         self.measured
             .iter()
-            .map(|size| (size.width + TAB_PADDING_X * 2.0).max(TAB_MIN_WIDTH))
+            .map(|size| (size.width + self.tab_padding_h * 2.0).max(TAB_MIN_WIDTH))
             .fold(TAB_MIN_WIDTH, f32::max)
     }
 
@@ -198,21 +204,21 @@ impl TabBar {
             let height: f32 = self
                 .measured
                 .iter()
-                .map(|s| s.width + TAB_PADDING_X * 2.0)
+                .map(|s| s.width + self.tab_padding_h * 2.0)
                 .sum();
             Size::new(self.vertical_strip_thickness(), height.max(TAB_HEIGHT))
         } else if self.orientation.is_vertical() {
             let height: f32 = self
                 .measured
                 .iter()
-                .map(|s| (s.height + TAB_PADDING_Y * 2.0).max(TAB_HEIGHT))
+                .map(|s| (s.height + self.tab_padding_v * 2.0).max(TAB_HEIGHT))
                 .sum();
             Size::new(self.side_strip_thickness(), height.max(TAB_HEIGHT))
         } else {
             let width: f32 = self
                 .measured
                 .iter()
-                .map(|s| (s.width + TAB_PADDING_X * 2.0).max(TAB_MIN_WIDTH))
+                .map(|s| (s.width + self.tab_padding_h * 2.0).max(TAB_MIN_WIDTH))
                 .sum();
             Size::new(width, TAB_HEIGHT)
         }
@@ -251,21 +257,21 @@ impl Widget for TabBar {
             let height: f32 = self
                 .measured
                 .iter()
-                .map(|size| size.width + TAB_PADDING_X * 2.0)
+                .map(|size| size.width + self.tab_padding_h * 2.0)
                 .sum();
             Size::new(self.vertical_strip_thickness(), height.max(TAB_HEIGHT))
         } else if self.orientation.is_vertical() {
             let height: f32 = self
                 .measured
                 .iter()
-                .map(|size| (size.height + TAB_PADDING_Y * 2.0).max(TAB_HEIGHT))
+                .map(|size| (size.height + self.tab_padding_v * 2.0).max(TAB_HEIGHT))
                 .sum();
             Size::new(self.side_strip_thickness(), height.max(TAB_HEIGHT))
         } else {
             let width: f32 = self
                 .measured
                 .iter()
-                .map(|size| (size.width + TAB_PADDING_X * 2.0).max(TAB_MIN_WIDTH))
+                .map(|size| (size.width + self.tab_padding_h * 2.0).max(TAB_MIN_WIDTH))
                 .sum();
             Size::new(width, TAB_HEIGHT)
         }

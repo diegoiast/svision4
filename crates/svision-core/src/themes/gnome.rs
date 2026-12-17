@@ -3,12 +3,13 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        draw_dotted_rect, BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, Theme,
+        draw_dotted_rect, BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec,
+        TabOrientation, TabSpec, Theme,
     },
-    Color, FontSpec, Point, Rect,
+    Color, FontSpec, Point, Rect, TAB_HEIGHT,
 };
 
-/// GNOME/Adwaita light palette (ported from svision3 GnomeTheme).
+/// GNOME/Adwaita light palette.
 pub const LIGHT_PALETTE: Palette = Palette {
     background: Color::hex(0xFFFFFF),
     surface: Color::hex(0xEBEBED),
@@ -31,7 +32,7 @@ pub const LIGHT_PALETTE: Palette = Palette {
     tab_selected_background: Color::hex(0xD8D8DB),
 };
 
-/// GNOME/Adwaita dark palette (ported from svision3 GnomeTheme).
+/// GNOME/Adwaita dark palette.
 pub const DARK_PALETTE: Palette = Palette {
     background: Color::hex(0x2E3436),
     surface: Color::hex(0x3B3B3B),
@@ -89,6 +90,59 @@ impl Theme for GnomeTheme {
     }
     fn radius(&self) -> f32 {
         self.base.radius()
+    }
+
+    fn tab_padding_v(&self) -> f32 {
+        12.0
+    }
+
+    // GNOME tabs are inset, fully rounded pills with no selection bar.
+    fn draw_tab_item(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        tab: &TabSpec<'_>,
+        is_selected: bool,
+        is_hovered: bool,
+        font: &FontSpec,
+        bold: &FontSpec,
+        orientation: TabOrientation,
+    ) {
+        let rect = if orientation.is_vertical() {
+            Rect::new(rect.x, rect.y, rect.width.max(TAB_HEIGHT), rect.height)
+        } else {
+            rect
+        };
+
+        let padding = 4.0;
+        let rect = Rect::new(
+            rect.x + padding,
+            rect.y + padding,
+            (rect.width - padding * 2.0).max(0.0),
+            (rect.height - padding * 2.0).max(0.0),
+        );
+
+        let bg = if is_selected {
+            if is_hovered {
+                Color::lerp(self.tab_selected_background(), self.surface_hover(), 0.5)
+            } else {
+                self.tab_selected_background()
+            }
+        } else if is_hovered {
+            self.surface_hover()
+        } else {
+            self.tab_background()
+        };
+
+        // Fully rounded: the active or hovered tab becomes a pill.
+        if is_selected || is_hovered {
+            rasterizer.fill_round_rect(rect, self.radius(), bg);
+        } else {
+            rasterizer.fill_rect(rect, bg);
+        }
+
+        self.draw_tab_label(rasterizer, rect, tab, is_selected, is_hovered, font, bold, orientation);
+        // GNOME draws no selection indicator bar.
     }
 
     fn draw_frame(&self, painter: &mut dyn Painter, rect: Rect, _kind: FrameKind, focused: bool) {

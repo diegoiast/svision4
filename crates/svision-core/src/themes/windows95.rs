@@ -3,7 +3,7 @@ use crate::{
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
-    theme::{BaseTheme, FrameKind, Palette, RadioButtonSpec, Theme},
+    theme::{BaseTheme, FrameKind, Palette, RadioButtonSpec, TabOrientation, TabSpec, Theme},
 };
 
 /// The Windows 95 light palette: silver surfaces, hard edges, navy accent.
@@ -90,6 +90,64 @@ impl Windows95Theme {
     pub const fn base(&self) -> &BaseTheme {
         &self.base
     }
+
+    fn draw_tab_bevel(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        is_selected: bool,
+        orientation: TabOrientation,
+    ) {
+        let p = self.palette();
+        let tl_outer = p.frame_highlight;
+        let tl_inner = Color::lerp(p.frame_highlight, p.background, 0.3);
+        let br_inner = p.frame_shadow;
+        let br_outer = p.frame_shadow;
+
+        let mut draw_top = true;
+        let mut draw_bottom = true;
+        let mut draw_left = true;
+        let mut draw_right = true;
+        if is_selected {
+            match orientation {
+                TabOrientation::North => draw_bottom = false,
+                TabOrientation::South => draw_top = false,
+                TabOrientation::West | TabOrientation::WestVertical => draw_right = false,
+                TabOrientation::East | TabOrientation::EastVertical => draw_left = false,
+            }
+        }
+
+        let x = rect.x;
+        let y = rect.y;
+        let w = rect.width;
+        let h = rect.height;
+
+        let tx1 = if draw_left { x } else { x + 1.0 };
+        let tx2 = if draw_right { x + w - 1.0 } else { x + w - 2.0 };
+        let bx1 = if draw_left { x } else { x + 1.0 };
+        let bx2 = if draw_right { x + w - 1.0 } else { x + w - 2.0 };
+        let ly1 = if draw_top { y } else { y + 1.0 };
+        let ly2 = if draw_bottom { y + h - 1.0 } else { y + h - 2.0 };
+        let ry1 = if draw_top { y } else { y + 1.0 };
+        let ry2 = if draw_bottom { y + h - 1.0 } else { y + h - 2.0 };
+
+        if draw_top {
+            rasterizer.draw_line(Point::new(tx1, y), Point::new(tx2, y), tl_outer, 1.0);
+            rasterizer.draw_line(Point::new(tx1 + 1.0, y + 1.0), Point::new(tx2 - 1.0, y + 1.0), tl_inner, 1.0);
+        }
+        if draw_left {
+            rasterizer.draw_line(Point::new(x, ly1), Point::new(x, ly2), tl_outer, 1.0);
+            rasterizer.draw_line(Point::new(x + 1.0, ly1 + 1.0), Point::new(x + 1.0, ly2 - 1.0), tl_inner, 1.0);
+        }
+        if draw_bottom {
+            rasterizer.draw_line(Point::new(bx1, y + h - 1.0), Point::new(bx2, y + h - 1.0), br_outer, 1.0);
+            rasterizer.draw_line(Point::new(bx1 + 1.0, y + h - 2.0), Point::new(bx2 - 1.0, y + h - 2.0), br_inner, 1.0);
+        }
+        if draw_right {
+            rasterizer.draw_line(Point::new(x + w - 1.0, ry1), Point::new(x + w - 1.0, ry2), br_outer, 1.0);
+            rasterizer.draw_line(Point::new(x + w - 2.0, ry1 + 1.0), Point::new(x + w - 2.0, ry2 - 1.0), br_inner, 1.0);
+        }
+    }
 }
 
 impl Theme for Windows95Theme {
@@ -169,6 +227,57 @@ impl Theme for Windows95Theme {
     fn draw_panel(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
         // Classic panels have square corners.
         rasterizer.fill_rect(rect, self.surface());
+    }
+
+    /// Classic tabs: inactive tabs are inset so the selected one looks raised,
+    /// and every tab carries a 3D bevel with the edge facing the content hidden
+    /// on the selected tab.
+    fn draw_tabs(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        tabs: &[TabSpec<'_>],
+        selected: usize,
+        hovered: Option<usize>,
+        font: &FontSpec,
+        orientation: TabOrientation,
+    ) {
+        let bold = FontSpec::new(font.size).bold(true);
+        for (index, tab) in tabs.iter().enumerate() {
+            let is_selected = index == selected;
+            let is_hovered = hovered == Some(index);
+
+            let mut rect = tab.rect;
+            if !is_selected {
+                match orientation {
+                    TabOrientation::North => {
+                        rect.y += 4.0;
+                        rect.height -= 4.0;
+                    }
+                    TabOrientation::South => {
+                        rect.height -= 4.0;
+                    }
+                    TabOrientation::West | TabOrientation::WestVertical => {
+                        rect.x += 4.0;
+                        rect.width -= 4.0;
+                    }
+                    TabOrientation::East | TabOrientation::EastVertical => {
+                        rect.width -= 4.0;
+                    }
+                }
+            }
+
+            self.draw_tab_item(
+                rasterizer,
+                rect,
+                tab,
+                is_selected,
+                is_hovered,
+                font,
+                &bold,
+                orientation,
+            );
+            self.draw_tab_bevel(rasterizer, rect, is_selected, orientation);
+        }
     }
 
     fn draw_radio_button(

@@ -9,7 +9,7 @@ use crate::{
     },
 };
 
-/// macOS light palette (ported from svision3 MacOSTheme).
+/// macOS light palette.
 pub const LIGHT_PALETTE: Palette = Palette {
     background: Color::hex(0xF2F2F7),
     surface: Color::hex(0xFFFFFF),
@@ -32,7 +32,7 @@ pub const LIGHT_PALETTE: Palette = Palette {
     tab_selected_background: Color::hex(0xFFFFFF),
 };
 
-/// macOS dark palette (ported from svision3 MacOSTheme).
+/// macOS dark palette.
 pub const DARK_PALETTE: Palette = Palette {
     background: Color::hex(0x1E1E1E),
     surface: Color::hex(0x2C2C2E),
@@ -88,6 +88,10 @@ impl Theme for MacOSTheme {
     fn draw_frame(&self, painter: &mut dyn Painter, rect: Rect, _kind: FrameKind, focused: bool) {
         let color = if focused { self.focus() } else { self.palette().frame };
         painter.stroke_round_rect(rect, self.radius(), color, 1.0);
+    }
+
+    fn tab_indicator_weight(&self) -> Option<f32> {
+        None
     }
 
     fn draw_panel(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {

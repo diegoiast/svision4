@@ -1,3 +1,6 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com
+// SPDX-License-Identifier: MIT
+
 use crate::{Color, FontSpec, Point, Rect, Size, TextOrientation, TAB_HEIGHT};
 
 use crate::button_state::ButtonState;
@@ -237,8 +240,8 @@ pub struct RadioButtonSpec<'a> {
 
 /// Shared theme infrastructure used by concrete themes.
 ///
-/// This is the Rust equivalent of svision3's `BaseTheme`: it holds the common
-/// state (palette + base metrics) that every concrete theme needs, while the
+/// It holds the common state (palette + base metrics) that every concrete
+/// theme needs, while the
 /// [`Theme`] trait remains the abstract interface used by widgets.
 ///
 /// Concrete themes embed a `BaseTheme` and delegate common accessors to it,
@@ -313,7 +316,7 @@ pub trait Theme {
         );
         let pressed = matches!(interaction, ButtonState::ClickedInside);
 
-        // Match svision3 BaseTheme::draw_checkbox.
+        // Shared checkbox layout used by all themes.
         let side = rect.height.min(18.0).max(14.0);
         let box_y = rect.y + (rect.height - side) / 2.0;
         let box_rect = Rect::new(rect.x, box_y, side, side);
@@ -383,6 +386,25 @@ pub trait Theme {
         spec: &RadioButtonSpec<'_>,
     );
 
+    /// Horizontal padding inside a tab header.
+    fn tab_padding_h(&self) -> f32 {
+        16.0
+    }
+
+    /// Vertical padding inside a tab header.
+    fn tab_padding_v(&self) -> f32 {
+        6.0
+    }
+
+    /// Selection indicator weight for the active tab.
+    ///
+    /// `Some(w)` with `w > 0.0` draws a bar on the edge facing the content,
+    /// `Some(w)` with `w < 0.0` draws a bar on the outer edge, and `None` or
+    /// `Some(0.0)` draws no indicator.
+    fn tab_indicator_weight(&self) -> Option<f32> {
+        None
+    }
+
     /// Background color for inactive tab headers / tab strip.
     fn tab_background(&self) -> Color {
         self.palette().tab_background
@@ -409,129 +431,162 @@ pub trait Theme {
         orientation: TabOrientation,
     ) {
         let bold = FontSpec::new(font.size).bold(true);
-        // C++/BaseTheme uses a signed indicator weight: +inner, -outer.
-        // Plasma uses -2, most other themes use +2 or no indicator.
-        let indicator_weight: f32 = -2.0;
-        let on_inner = indicator_weight > 0.0;
-
         for (index, tab) in tabs.iter().enumerate() {
             let is_selected = index == selected;
             let is_hovered = hovered == Some(index);
-            let rect = if orientation.is_vertical() {
-                Rect::new(
-                    tab.rect.x,
-                    tab.rect.y,
-                    tab.rect.width.max(TAB_HEIGHT),
-                    tab.rect.height,
-                )
-            } else {
-                tab.rect
-            };
+            self.draw_tab_item(
+                rasterizer,
+                tab.rect,
+                tab,
+                is_selected,
+                is_hovered,
+                font,
+                &bold,
+                orientation,
+            );
+        }
+    }
 
-            let bg = if is_selected {
-                if is_hovered {
-                    Color::lerp(self.tab_selected_background(), self.surface_hover(), 0.5)
-                } else {
-                    self.tab_selected_background()
-                }
-            } else if is_hovered {
-                self.surface_hover()
-            } else {
-                self.tab_background()
-            };
-            rasterizer.fill_rect(rect, bg);
-
-            let label_font = if is_selected { &bold } else { font };
-            let color = if is_selected || is_hovered {
-                self.text()
-            } else {
-                self.text_muted()
-            };
-            match orientation {
-                TabOrientation::North
-                | TabOrientation::South
-                | TabOrientation::WestVertical
-                | TabOrientation::EastVertical => {
-                    let origin =
-                        Point::new(rect.x + 8.0, rect.y + (rect.height - tab.size.height) / 2.0);
-                    rasterizer.draw_text(tab.title, origin, label_font, color);
-                }
-                TabOrientation::West | TabOrientation::East => {
-                    // Match C++ BaseTheme::draw_tab: West starts near the bottom
-                    // and advances upward, East starts near the top and advances
-                    // downward. The x anchor includes the font ascent so glyphs
-                    // are centred across the narrow strip.
-                    let text_padding = 16.0;
-                    let ascent = font.size * 0.8;
-                    let line_height = tab.size.height;
-                    let baseline = match orientation {
-                        TabOrientation::West => Point::new(
-                            rect.x + (rect.width - line_height) / 2.0 + ascent,
-                            rect.bottom() - text_padding,
-                        ),
-                        TabOrientation::East => Point::new(
-                            rect.x + (rect.width + line_height) / 2.0 - ascent,
-                            rect.y + text_padding,
-                        ),
-                        _ => unreachable!(),
-                    };
-                    let text_orientation = if orientation == TabOrientation::West {
-                        TextOrientation::VerticalCCW
-                    } else {
-                        TextOrientation::VerticalCW
-                    };
-                    rasterizer.draw_text_oriented(
-                        tab.title,
-                        baseline,
-                        label_font,
-                        color,
-                        text_orientation,
-                    );
-                }
+    /// Draws the label of a single tab, aligned for its orientation.
+    fn draw_tab_label(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        tab: &TabSpec<'_>,
+        is_selected: bool,
+        is_hovered: bool,
+        font: &FontSpec,
+        bold: &FontSpec,
+        orientation: TabOrientation,
+    ) {
+        let label_font = if is_selected { bold } else { font };
+        let color = if is_selected || is_hovered {
+            self.text()
+        } else {
+            self.text_muted()
+        };
+        match orientation {
+            TabOrientation::North
+            | TabOrientation::South
+            | TabOrientation::WestVertical
+            | TabOrientation::EastVertical => {
+                let origin = Point::new(
+                    rect.x + self.tab_padding_h(),
+                    rect.y + (rect.height - tab.size.height) / 2.0,
+                );
+                rasterizer.draw_text(tab.title, origin, label_font, color);
             }
+            TabOrientation::West | TabOrientation::East => {
+                // West labels start near the bottom and advance upward;
+                // East labels start near the top and advance downward. The
+                // x anchor includes the font ascent so glyphs are centred
+                // across the narrow strip.
+                let text_padding = self.tab_padding_h();
+                let ascent = font.size * 0.8;
+                let line_height = tab.size.height;
+                let baseline = match orientation {
+                    TabOrientation::West => Point::new(
+                        rect.x + (rect.width - line_height) / 2.0 + ascent,
+                        rect.bottom() - text_padding,
+                    ),
+                    TabOrientation::East => Point::new(
+                        rect.x + (rect.width + line_height) / 2.0 - ascent,
+                        rect.y + text_padding,
+                    ),
+                    _ => unreachable!(),
+                };
+                let text_orientation = if orientation == TabOrientation::West {
+                    TextOrientation::VerticalCCW
+                } else {
+                    TextOrientation::VerticalCW
+                };
+                rasterizer.draw_text_oriented(
+                    tab.title,
+                    baseline,
+                    label_font,
+                    color,
+                    text_orientation,
+                );
+            }
+        }
+    }
 
-            if is_selected {
-                let iw = indicator_weight.abs();
-                let bar: Rect;
-                // For side tabs the marker spans the whole tab height/width,
-                // and +weight means inner edge (content side), -weight outer.
-                match orientation {
-                    TabOrientation::North => {
-                        bar = Rect::new(
+    /// Draws a single tab header: background, label, and selection indicator.
+    ///
+    /// This is the shared implementation used by the modern themes. A theme
+    /// with a distinct tab look (such as the classic beveled one) overrides
+    /// [`Theme::draw_tabs`] instead of this method.
+    fn draw_tab_item(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        tab: &TabSpec<'_>,
+        is_selected: bool,
+        is_hovered: bool,
+        font: &FontSpec,
+        bold: &FontSpec,
+        orientation: TabOrientation,
+    ) {
+        let rect = if orientation.is_vertical() {
+            Rect::new(rect.x, rect.y, rect.width.max(TAB_HEIGHT), rect.height)
+        } else {
+            rect
+        };
+
+        let bg = if is_selected {
+            if is_hovered {
+                Color::lerp(self.tab_selected_background(), self.surface_hover(), 0.5)
+            } else {
+                self.tab_selected_background()
+            }
+        } else if is_hovered {
+            self.surface_hover()
+        } else {
+            self.tab_background()
+        };
+        rasterizer.fill_rect(rect, bg);
+
+        self.draw_tab_label(rasterizer, rect, tab, is_selected, is_hovered, font, bold, orientation);
+
+        if is_selected {
+            if let Some(indicator_weight) = self.tab_indicator_weight() {
+                if indicator_weight != 0.0 {
+                    let on_inner = indicator_weight > 0.0;
+                    let iw = indicator_weight.abs();
+                    let bar: Rect = match orientation {
+                        TabOrientation::North => Rect::new(
                             rect.x + 4.0,
                             if on_inner { rect.bottom() - iw } else { rect.y },
                             (rect.width - 8.0).max(0.0),
                             iw,
-                        );
-                    }
-                    TabOrientation::South => {
-                        bar = Rect::new(
+                        ),
+                        TabOrientation::South => Rect::new(
                             rect.x + 4.0,
                             if on_inner { rect.y } else { rect.bottom() - iw },
                             (rect.width - 8.0).max(0.0),
                             iw,
-                        );
-                    }
-                    TabOrientation::West | TabOrientation::WestVertical => {
-                        // West strip sits on the left; outer edge is its right side.
-                        bar = Rect::new(
-                            if on_inner { rect.x } else { rect.right() - iw },
-                            rect.y + 4.0,
-                            iw,
-                            (rect.height - 8.0).max(0.0),
-                        );
-                    }
-                    TabOrientation::East | TabOrientation::EastVertical => {
-                        // East strip sits on the right; outer edge is its left side.
-                        bar = Rect::new(
-                            if on_inner { rect.right() - iw } else { rect.x },
-                            rect.y + 4.0,
-                            iw,
-                            (rect.height - 8.0).max(0.0),
-                        );
-                    }
+                        ),
+                        TabOrientation::West | TabOrientation::WestVertical => {
+                            // West strip sits on the left; outer edge is its right side.
+                            Rect::new(
+                                if on_inner { rect.right() - iw } else { rect.x },
+                                rect.y + 4.0,
+                                iw,
+                                (rect.height - 8.0).max(0.0),
+                            )
+                        }
+                        TabOrientation::East | TabOrientation::EastVertical => {
+                            // East strip sits on the right; outer edge is its left side.
+                            Rect::new(
+                                if on_inner { rect.x } else { rect.right() - iw },
+                                rect.y + 4.0,
+                                iw,
+                                (rect.height - 8.0).max(0.0),
+                            )
+                        }
+                    };
+                    rasterizer.fill_rect(bar, self.accent());
                 }
-                rasterizer.fill_rect(bar, self.accent());
             }
         }
     }
