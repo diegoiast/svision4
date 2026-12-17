@@ -187,6 +187,8 @@ pub struct TabSpec<'a> {
     pub size: Size,
     /// The rectangle the tab occupies in the strip.
     pub rect: Rect,
+    /// The tab's own background color, replacing the theme's.
+    pub background: Option<Color>,
 }
 
 /// Visual state of a checkbox.
@@ -511,6 +513,22 @@ pub trait Theme {
         }
     }
 
+    /// Background of one tab. A tab with its own color keeps it whether
+    /// selected or not (the label, indicator or bevel still show the
+    /// selection); hovering blends it towards the hover color.
+    fn tab_item_background(&self, tab: &TabSpec<'_>, is_selected: bool, is_hovered: bool) -> Color {
+        match (tab.background, is_selected, is_hovered) {
+            (Some(color), _, false) => color,
+            (Some(color), _, true) => Color::lerp(color, self.surface_hover(), 0.3),
+            (None, true, false) => self.tab_selected_background(),
+            (None, true, true) => {
+                Color::lerp(self.tab_selected_background(), self.surface_hover(), 0.5)
+            }
+            (None, false, true) => self.surface_hover(),
+            (None, false, false) => self.tab_background(),
+        }
+    }
+
     /// Draws a single tab header: background, label, and selection indicator.
     ///
     /// This is the shared implementation used by the modern themes. A theme
@@ -533,17 +551,7 @@ pub trait Theme {
             rect
         };
 
-        let bg = if is_selected {
-            if is_hovered {
-                Color::lerp(self.tab_selected_background(), self.surface_hover(), 0.5)
-            } else {
-                self.tab_selected_background()
-            }
-        } else if is_hovered {
-            self.surface_hover()
-        } else {
-            self.tab_background()
-        };
+        let bg = self.tab_item_background(tab, is_selected, is_hovered);
         rasterizer.fill_rect(rect, bg);
 
         self.draw_tab_label(rasterizer, rect, tab, is_selected, is_hovered, font, bold, orientation);

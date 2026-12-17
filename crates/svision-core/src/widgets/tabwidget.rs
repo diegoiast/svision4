@@ -5,8 +5,8 @@ use crate::{
     impl_widget_any,
     widget::{ArrangeCtx, MeasureCtx, PaintCtx, Widget},
     widgets::{Stack, TabBar, TabOrientation, TAB_HEIGHT},
-    ButtonState, Event, EventCtx, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
-    TypedWidgetHandle, WidgetState, DRAG_THRESHOLD,
+    ButtonState, Color, Event, EventCtx, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
+    TypedWidgetHandle, WidgetHandle, WidgetState, DRAG_THRESHOLD,
 };
 
 type TabChangeHandler = Box<dyn FnMut(usize, &mut EventCtx)>;
@@ -23,7 +23,6 @@ struct TabDrag {
     active: bool,
 }
 
-// FIXME: add support for colored buttons
 // FIXME: add support for alt+{0-9}
 // FIXME: add support for icons
 // FIXME: add support for tooltips
@@ -111,6 +110,23 @@ impl TabWidget {
         }
     }
 
+    /// Gives the tab at `index` its own background color.
+    pub fn with_tab_background(mut self, index: usize, color: Color) -> Self {
+        self.tab_bar.set_tab_background(index, Some(color));
+        self
+    }
+
+    /// Gives a tab its own background color, or back the theme's with `None`.
+    /// Returns `false` if there is no such tab.
+    pub fn set_tab_background(&mut self, index: usize, color: Option<Color>) -> bool {
+        self.tab_bar.set_tab_background(index, color)
+    }
+
+    /// The background color of a tab, if it has its own.
+    pub fn tab_background(&self, index: usize) -> Option<Color> {
+        self.tab_bar.tab_background(index)
+    }
+
     /// The tab titles.
     pub fn titles(&self) -> &[String] {
         self.tab_bar.titles()
@@ -125,6 +141,16 @@ impl TabWidget {
         self.tab_bar.set_titles(titles);
         self.stack.set_current(self.tab_bar.selected());
         self.ensure_selected_visible = true;
+    }
+
+    /// The title of one tab.
+    pub fn tab_title(&self, index: usize) -> Option<&str> {
+        self.tab_bar.tab_title(index)
+    }
+
+    /// Renames one tab. Returns `false` if there is no such tab.
+    pub fn set_tab_title(&mut self, index: usize, title: impl Into<String>) -> bool {
+        self.tab_bar.set_tab_title(index, title)
     }
 
     /// Index of the selected tab.
@@ -187,6 +213,23 @@ impl TabWidget {
         self.on_move = Some(Box::new(callback));
     }
 
+    fn insert_tab_title(&mut self, index: usize, title: &str) -> usize {
+        let index = self.tab_bar.insert_tab(index, title);
+        self.stack.set_current(self.tab_bar.selected());
+        self.drag = None;
+        index
+    }
+
+    fn remove_tab_title(&mut self, index: usize) -> bool {
+        if !self.tab_bar.remove_tab(index) {
+            return false;
+        }
+        self.stack.set_current(self.tab_bar.selected());
+        self.ensure_selected_visible = true;
+        self.drag = None;
+        true
+    }
+
     /// Moves the title and keeps the stack on the selected tab. The pages are
     /// children in the widget tree and are moved by the caller.
     fn move_tab_title(&mut self, from: usize, to: usize) -> bool {
@@ -234,12 +277,18 @@ impl TabWidget {
     }
 
     /// Sets a widget displayed before the tabs in the tab strip.
+    ///
+    /// Its callbacks get the tab widget's [`EventCtx`]: `ctx.handle()` is the
+    /// tab widget. To change the tabs from there (e.g. a "+" button adding
+    /// one), use [`Ui::defer`](crate::Ui::defer), since the tab widget is busy
+    /// handling the event.
     pub fn leading<W: Widget + 'static>(mut self, widget: W) -> Self {
         self.leading_widget = Some(Box::new(widget));
         self
     }
 
-    /// Sets a widget displayed after the tabs in the tab strip.
+    /// Sets a widget displayed after the tabs in the tab strip. See
+    /// [`TabWidget::leading`] for changing the tabs from its callbacks.
     pub fn trailing<W: Widget + 'static>(mut self, widget: W) -> Self {
         self.trailing_widget = Some(Box::new(widget));
         self
@@ -1178,6 +1227,46 @@ impl Widget for TabWidget {
 }
 
 impl TypedWidgetHandle<TabWidget> {
+    /// Appends a tab with `page` as its content and returns the page.
+    pub fn add_tab<W: Widget>(&self, title: impl AsRef<str>, page: W) -> WidgetHandle {
+        let index = self.children().len();
+        self.insert_tab(index, title, page)
+    }
+
+    /// Inserts a tab at `index` (clamped to the number of tabs) with `page`
+    /// as its content and returns the page. The selected tab stays selected.
+    pub fn insert_tab<W: Widget>(
+        &self,
+        index: usize,
+        title: impl AsRef<str>,
+        page: W,
+    ) -> WidgetHandle {
+        let pages = self.children().len();
+        let index = index.min(pages);
+        self.edit(|tabs: &mut TabWidget| tabs.insert_tab_title(index, title.as_ref()));
+        let handle = self.handle();
+        let ui = handle.ui();
+        let page = ui.add_child(&handle, page);
+        ui.move_child(&handle, pages, index);
+        self.invalidate();
+        page
+    }
+
+    /// Removes the tab at `index` and its page. When it was selected, the tab
+    /// taking its place is selected. Does not fire the change callback.
+    /// Returns `false` if there is no such tab.
+    pub fn remove_tab(&self, index: usize) -> bool {
+        let Some(page) = self.children().get(index).cloned() else {
+            return false;
+        };
+        if !self.edit(|tabs: &mut TabWidget| tabs.remove_tab_title(index)) {
+            return false;
+        }
+        page.remove();
+        self.invalidate();
+        true
+    }
+
     /// Moves the tab at `from`, with its page, to `to`, shifting the tabs in
     /// between. The selected tab stays selected. Does not fire the move
     /// callback. Returns `false` if either index is out of range.

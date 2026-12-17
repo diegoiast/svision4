@@ -2192,3 +2192,317 @@ fn vertical_tabs_reorder_along_y() {
 
     assert_eq!(titles_of(&tabs), ["B", "A", "C"]);
 }
+
+// ---- Tab background colors ----
+
+const TAB_RED: Color = Color::rgb(220, 50, 50);
+
+/// Records every filled rectangle (plain or rounded) and its color.
+#[derive(Default)]
+struct FillRecorder {
+    fills: Vec<(Rect, Color)>,
+}
+
+impl Painter for FillRecorder {
+    fn begin_frame(&mut self, _size: Size) {}
+    fn clear(&mut self, _color: Color) {}
+    fn fill_rect(&mut self, rect: Rect, color: Color) {
+        self.fills.push((rect, color));
+    }
+    fn stroke_rect(&mut self, _rect: Rect, _color: Color, _width: f32) {}
+    fn fill_round_rect(&mut self, rect: Rect, _radius: f32, color: Color) {
+        self.fills.push((rect, color));
+    }
+    fn stroke_round_rect(&mut self, _rect: Rect, _radius: f32, _color: Color, _width: f32) {}
+    fn fill_ellipse(&mut self, _rect: Rect, _color: Color) {}
+    fn draw_line(&mut self, _from: Point, _to: Point, _color: Color, _width: f32) {}
+    fn push_clip(&mut self, _rect: Rect) {}
+    fn pop_clip(&mut self) {}
+}
+
+impl TextRasterizer for FillRecorder {
+    fn draw_text(&mut self, _text: &str, _origin: Point, _font: &FontSpec, _color: Color) {}
+}
+
+fn colored_tabs(ui: &Ui, orientation: TabOrientation) -> TypedWidgetHandle<TabWidget> {
+    ui.set_size(Size::new(600.0, 400.0));
+    let tabs = ui
+        .set_root(
+            TabWidget::new(["One", "Two", "Three"])
+                .orientation(orientation)
+                .with_tab_background(1, TAB_RED),
+        )
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    for title in ["One", "Two", "Three"] {
+        ui.add_child(&tabs.handle(), Label::new(title));
+    }
+    ui.layout();
+    tabs
+}
+
+fn red_fills_inside(ui: &Ui, area: Rect) -> usize {
+    let mut recorder = FillRecorder::default();
+    ui.paint(&mut recorder);
+    recorder
+        .fills
+        .iter()
+        // Themes may inset or bevel a tab, so only the centre must be inside.
+        .filter(|(rect, color)| *color == TAB_RED && area.contains(rect.center()))
+        .count()
+}
+
+#[test]
+fn tab_background_is_painted_in_every_theme() {
+    let themes: Vec<(&str, Rc<dyn Theme>)> = vec![
+        ("plasma", Rc::new(PlasmaTheme::light())),
+        ("gnome", Rc::new(GnomeTheme::light())),
+        ("macos", Rc::new(MacOSTheme::light())),
+        ("material", Rc::new(MaterialTheme::light())),
+        ("windows11", Rc::new(Windows11Theme::light())),
+        ("windows95", Rc::new(Windows95Theme::light())),
+    ];
+    for (name, theme) in themes {
+        for orientation in [TabOrientation::West, TabOrientation::East, TabOrientation::North] {
+            let ui = Ui::new();
+            ui.set_theme(theme.clone());
+            let tabs = colored_tabs(&ui, orientation);
+            let two = tabs.with(|t: &TabWidget| t.tab_rect(1)).expect("tab 1");
+            let one = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab 0");
+            assert!(
+                red_fills_inside(&ui, two) > 0,
+                "{name} {orientation:?}: the second tab must be red"
+            );
+            assert_eq!(
+                red_fills_inside(&ui, one),
+                0,
+                "{name} {orientation:?}: other tabs keep the theme color"
+            );
+        }
+    }
+}
+
+#[test]
+fn selected_tab_keeps_its_background() {
+    let ui = Ui::new();
+    let tabs = colored_tabs(&ui, TabOrientation::West);
+    tabs.edit(|t: &mut TabWidget| t.set_selected(1));
+    ui.layout();
+    let two = tabs.with(|t: &TabWidget| t.tab_rect(1)).expect("tab 1");
+    assert!(red_fills_inside(&ui, two) > 0);
+}
+
+#[test]
+fn tab_background_moves_with_its_tab() {
+    let ui = Ui::new();
+    let tabs = colored_tabs(&ui, TabOrientation::North);
+    assert!(tabs.move_tab(1, 2));
+    tabs.with(|t: &TabWidget| {
+        assert_eq!(t.tab_background(1), None);
+        assert_eq!(t.tab_background(2), Some(TAB_RED));
+    });
+}
+
+#[test]
+fn tab_background_can_be_cleared_and_rejects_missing_tabs() {
+    let ui = Ui::new();
+    let tabs = colored_tabs(&ui, TabOrientation::North);
+    tabs.edit(|t: &mut TabWidget| {
+        assert!(t.set_tab_background(1, None));
+        assert!(!t.set_tab_background(3, Some(TAB_RED)));
+    });
+    tabs.with(|t: &TabWidget| assert_eq!(t.tab_background(1), None));
+    let two = tabs.with(|t: &TabWidget| t.tab_rect(1)).expect("tab 1");
+    assert_eq!(red_fills_inside(&ui, two), 0);
+}
+
+// ---- Adding and closing tabs ----
+
+fn three_tabs(ui: &Ui) -> (TypedWidgetHandle<TabWidget>, Vec<WidgetHandle>) {
+    ui.set_size(Size::new(600.0, 300.0));
+    let tabs = ui
+        .set_root(TabWidget::new(["A", "B", "C"]))
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    let pages = ["A", "B", "C"]
+        .iter()
+        .map(|title| ui.add_child(&tabs.handle(), Label::new(*title)))
+        .collect();
+    ui.layout();
+    (tabs, pages)
+}
+
+fn selected_of(tabs: &TypedWidgetHandle<TabWidget>) -> usize {
+    tabs.with(|t: &TabWidget| t.selected())
+}
+
+#[test]
+fn add_tab_appends_title_and_page() {
+    let ui = Ui::new();
+    let (tabs, pages) = three_tabs(&ui);
+    tabs.edit(|t: &mut TabWidget| t.set_selected(1));
+
+    let page = tabs.add_tab("D", Label::new("D"));
+    assert_eq!(titles_of(&tabs), ["A", "B", "C", "D"]);
+    assert_eq!(
+        page_ids(&tabs),
+        [pages[0].id(), pages[1].id(), pages[2].id(), page.id()]
+    );
+    assert_eq!(selected_of(&tabs), 1, "adding does not change the selection");
+}
+
+#[test]
+fn insert_tab_keeps_the_selected_tab_selected() {
+    let ui = Ui::new();
+    let (tabs, pages) = three_tabs(&ui);
+    tabs.edit(|t: &mut TabWidget| t.set_selected(1));
+
+    let page = tabs.insert_tab(0, "Z", Label::new("Z"));
+    assert_eq!(titles_of(&tabs), ["Z", "A", "B", "C"]);
+    assert_eq!(page_ids(&tabs)[0], page.id());
+    assert_eq!(page_ids(&tabs)[2], pages[1].id());
+    assert_eq!(selected_of(&tabs), 2, "B stays selected");
+}
+
+#[test]
+fn add_tab_to_an_empty_tab_widget_selects_it() {
+    let ui = Ui::new();
+    let tabs = ui
+        .set_root(TabWidget::new(Vec::<String>::new()))
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    tabs.add_tab("Only", Label::new("only"));
+    ui.layout();
+    assert_eq!(titles_of(&tabs), ["Only"]);
+    assert_eq!(selected_of(&tabs), 0);
+    assert!(tabs.with(|t: &TabWidget| t.tab_rect(0)).is_some(), "the tab is laid out");
+}
+
+#[test]
+fn remove_tab_removes_title_and_page() {
+    let ui = Ui::new();
+    let (tabs, pages) = three_tabs(&ui);
+    tabs.edit(|t: &mut TabWidget| t.set_selected(2));
+
+    assert!(tabs.remove_tab(0));
+    assert_eq!(titles_of(&tabs), ["B", "C"]);
+    assert_eq!(page_ids(&tabs), [pages[1].id(), pages[2].id()]);
+    assert!(!pages[0].is_valid(), "the page is gone from the tree");
+    assert_eq!(selected_of(&tabs), 1, "C stays selected");
+}
+
+#[test]
+fn removing_the_selected_tab_selects_its_neighbour() {
+    let ui = Ui::new();
+    let (tabs, _) = three_tabs(&ui);
+    tabs.edit(|t: &mut TabWidget| t.set_selected(1));
+    assert!(tabs.remove_tab(1));
+    assert_eq!(titles_of(&tabs), ["A", "C"]);
+    assert_eq!(selected_of(&tabs), 1, "C takes B's place");
+
+    assert!(tabs.remove_tab(1));
+    assert_eq!(titles_of(&tabs), ["A"]);
+    assert_eq!(selected_of(&tabs), 0, "the last tab went, the new last is selected");
+
+    assert!(tabs.remove_tab(0));
+    assert!(titles_of(&tabs).is_empty());
+    ui.layout();
+    assert!(!tabs.remove_tab(0));
+}
+
+#[test]
+fn remove_tab_rejects_a_missing_tab() {
+    let ui = Ui::new();
+    let (tabs, _) = three_tabs(&ui);
+    assert!(!tabs.remove_tab(3));
+    assert_eq!(titles_of(&tabs), ["A", "B", "C"]);
+}
+
+#[test]
+fn leading_and_trailing_buttons_add_and_close_tabs_via_defer() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(600.0, 300.0));
+    let tabs = ui
+        .set_root(
+            TabWidget::new(Vec::<String>::new())
+                .leading(Button::new("+").on_click(|ctx| {
+                    let tabs = ctx.handle();
+                    ctx.ui().defer(move |_| {
+                        let tabs = tabs.cast::<TabWidget>().expect("tab widget");
+                        let n = tabs.children().len();
+                        tabs.add_tab(format!("Tab {n}"), Label::new("page"));
+                        tabs.edit(|t: &mut TabWidget| t.set_selected(n));
+                    });
+                }))
+                .trailing(Button::new("x").on_click(|ctx| {
+                    let tabs = ctx.handle();
+                    ctx.ui().defer(move |_| {
+                        let tabs = tabs.cast::<TabWidget>().expect("tab widget");
+                        let selected = tabs.with(|t: &TabWidget| t.selected());
+                        tabs.remove_tab(selected);
+                    });
+                })),
+        )
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    tabs.add_tab("Tab 0", Label::new("page"));
+    ui.layout();
+
+    let first = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab 0");
+    let plus = Point::new(first.x / 2.0, first.center().y);
+    let close = Point::new(tabs.bounds().right() - 4.0, first.center().y);
+
+    click(&ui, plus);
+    ui.layout();
+    click(&ui, plus);
+    ui.layout();
+    assert_eq!(titles_of(&tabs), ["Tab 0", "Tab 1", "Tab 2"]);
+    assert_eq!(selected_of(&tabs), 2, "the new tab is selected");
+
+    click(&ui, close);
+    ui.layout();
+    assert_eq!(titles_of(&tabs), ["Tab 0", "Tab 1"]);
+    assert_eq!(tabs.children().len(), 2);
+}
+
+#[test]
+fn deferred_work_runs_after_the_event() {
+    let ui = Ui::new();
+    let (tabs, _) = three_tabs(&ui);
+    let order = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = order.clone();
+    tabs.edit(|t: &mut TabWidget| {
+        t.set_trailing(Button::new("x").on_click(move |ctx| {
+            let log2 = log.clone();
+            ctx.ui().defer(move |_| log2.borrow_mut().push("deferred"));
+            log.borrow_mut().push("click");
+        }));
+    });
+    ui.layout();
+    let first = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab 0");
+    click(&ui, Point::new(tabs.bounds().right() - 4.0, first.center().y));
+    assert_eq!(*order.borrow(), ["click", "deferred"]);
+}
+
+#[test]
+fn set_tab_title_renames_one_tab_and_relayouts_it() {
+    let ui = Ui::new();
+    let (tabs, _) = three_tabs(&ui);
+    let narrow = tabs.with(|t: &TabWidget| t.tab_rect(1)).expect("tab B");
+
+    tabs.edit(|t: &mut TabWidget| {
+        assert!(t.set_tab_title(1, "A much longer title for B"));
+        assert!(!t.set_tab_title(3, "missing"));
+    });
+    assert_eq!(titles_of(&tabs), ["A", "A much longer title for B", "C"]);
+    tabs.with(|t: &TabWidget| {
+        assert_eq!(t.tab_title(1), Some("A much longer title for B"));
+        assert_eq!(t.tab_title(3), None);
+    });
+
+    ui.layout();
+    let wide = tabs.with(|t: &TabWidget| t.tab_rect(1)).expect("tab B");
+    assert!(wide.width > narrow.width, "the tab is measured again");
+    let c = tabs.with(|t: &TabWidget| t.tab_rect(2)).expect("tab C");
+    assert_eq!(c.x, wide.right(), "the next tab moves over");
+}

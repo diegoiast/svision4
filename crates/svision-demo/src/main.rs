@@ -250,83 +250,145 @@ fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {
     placeholder(ui, &tab, "IconGrid");
 }
 
+/// Page colour for the side tabs: five shades, then they repeat.
+fn shade(i: usize) -> f32 {
+    1.0 - (((i - 1) % 5 + 1) as f32) * 0.1
+}
+
+fn south_bg(i: usize) -> Color {
+    let c = (shade(i) * 255.0) as u8;
+    Color::rgb(255, c, c)
+}
+
+fn west_bg(i: usize) -> Color {
+    let c = (shade(i) * 255.0) as u8;
+    Color::rgb(c, 255, c)
+}
+
+fn east_bg(i: usize) -> Color {
+    let c = (shade(i) * 255.0) as u8;
+    Color::rgb(c, c, 255)
+}
+
+/// Appends a "`name` `n`" tab with a coloured page; returns its index.
+fn add_side_tab(tabs: &TypedWidgetHandle<TabWidget>, name: &str, n: usize, bg: Color) -> usize {
+    let page = tabs.add_tab(
+        format!("{name} {n}"),
+        Column::new().padding(12.0).spacing(4.0).background(bg),
+    );
+    tabs.handle()
+        .ui()
+        .add_child(&page, Label::new(format!("{name} tab {n} content")));
+    tabs.children().len() - 1
+}
+
+/// "+" adds a tab and selects it, "x" closes the selected tab.
+///
+/// The buttons live inside the tab widget, which is busy handling the click,
+/// so the change is deferred until the event is done.
+fn add_close_buttons(widget: TabWidget, name: &'static str, bg: fn(usize) -> Color) -> TabWidget {
+    let next = Rc::new(Cell::new(6usize));
+    widget
+        .leading(Button::new("+").on_click(move |ctx| {
+            let tabs = ctx.handle();
+            let next = next.clone();
+            ctx.ui().defer(move |_| {
+                let Some(tabs) = tabs.cast::<TabWidget>() else {
+                    return;
+                };
+                let n = next.get();
+                next.set(n + 1);
+                let index = add_side_tab(&tabs, name, n, bg(n));
+                tabs.edit(|t: &mut TabWidget| t.set_selected(index));
+                eprintln!("[demo] {name}: added tab {n}");
+            });
+        }))
+        .trailing(Button::new("x").on_click(move |ctx| {
+            let tabs = ctx.handle();
+            ctx.ui().defer(move |_| {
+                let Some(tabs) = tabs.cast::<TabWidget>() else {
+                    return;
+                };
+                let index = tabs.with(|t: &TabWidget| t.selected());
+                let title = tabs.with(|t: &TabWidget| t.titles().get(index).cloned());
+                if tabs.remove_tab(index) {
+                    eprintln!("[demo] {name}: closed {}", title.unwrap_or_default());
+                }
+            });
+        }))
+}
+
 fn build_tab_styles_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(0.0).padding(0.0).margin(0.0));
-
-    let page_bg = |i: usize| -> Color {
-        let shade = 1.0 - (i as f32) * 0.1;
-        Color::rgb(255, (shade * 255.0) as u8, (shade * 255.0) as u8)
-    };
-    let west_bg = |i: usize| -> Color {
-        let shade = 1.0 - (i as f32) * 0.1;
-        Color::rgb((shade * 255.0) as u8, 255, (shade * 255.0) as u8)
-    };
-    let east_bg = |i: usize| -> Color {
-        let shade = 1.0 - (i as f32) * 0.1;
-        Color::rgb((shade * 255.0) as u8, (shade * 255.0) as u8, 255)
-    };
+    let red = Color::rgb(220, 50, 50);
 
     // West + East side by side
     let side = ui.add_child(&tab, Row::new().spacing(0.0).padding(0.0).margin(0.0));
     let west = ui
         .add_child(
             &side,
-            TabWidget::new(["West 1", "West 2", "West 3", "West 4", "West 5"])
-                .orientation(TabOrientation::West)
-                .leading(Button::new("+").on_click(|_| eprintln!("[demo] west tab leading + clicked")))
-                .trailing(Button::new("x").on_click(|_| eprintln!("[demo] west tab trailing x clicked"))),
+            add_close_buttons(
+                TabWidget::new(Vec::<String>::new()).orientation(TabOrientation::West),
+                "West",
+                west_bg,
+            ),
         )
         .cast::<TabWidget>()
         .expect("tab widget");
     for i in 1..=5 {
-        let page = ui.add_child(
-            &west.handle(),
-            Column::new().padding(12.0).spacing(4.0).background(west_bg(i)),
-        );
-        ui.add_child(&page, Label::new(format!("West tab {i} content")));
+        add_side_tab(&west, "West", i, west_bg(i));
     }
+    west.edit(|t: &mut TabWidget| {
+        t.set_tab_background(1, Some(red));
+        t.set_tab_title(1, "red tab");
+    });
 
     let east = ui
         .add_child(
             &side,
-            TabWidget::new(["East 1", "East 2", "East 3", "East 4", "East 5"])
-                .orientation(TabOrientation::East)
-                .leading(Button::new("+").on_click(|_| eprintln!("[demo] east tab leading + clicked")))
-                .trailing(Button::new("x").on_click(|_| eprintln!("[demo] east tab trailing x clicked"))),
+            add_close_buttons(
+                TabWidget::new(Vec::<String>::new()).orientation(TabOrientation::East),
+                "East",
+                east_bg,
+            ),
         )
         .cast::<TabWidget>()
         .expect("tab widget");
     for i in 1..=5 {
-        let page = ui.add_child(
-            &east.handle(),
-            Column::new().padding(12.0).spacing(4.0).background(east_bg(i)),
-        );
-        ui.add_child(&page, Label::new(format!("East tab {i} content")));
+        add_side_tab(&east, "East", i, east_bg(i));
     }
+    east.edit(|t: &mut TabWidget| {
+        t.set_tab_background(1, Some(red));
+        t.set_tab_title(1, "red tab");
+    });
 
     // South
     let south = ui
         .add_child(
             &tab,
-            TabWidget::new(["South 1", "South 2", "South 3", "South 4", "South 5"])
-                .orientation(TabOrientation::South)
-                // Like svision3: only the West/East row expands; South keeps
-                // its preferred height.
-                .with_size_policy(SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Preferred))
-                .leading(Button::new("+").on_click(|_| eprintln!("[demo] south tab leading + clicked")))
-                .trailing(Button::new("x").on_click(|_| eprintln!("[demo] south tab trailing x clicked"))),
+            add_close_buttons(
+                TabWidget::new(Vec::<String>::new())
+                    .orientation(TabOrientation::South)
+                    // Like svision3: only the West/East row expands; South
+                    // keeps its preferred height.
+                    .with_size_policy(SizePolicy2D::new(
+                        SizePolicy::Expanding,
+                        SizePolicy::Preferred,
+                    )),
+                "South",
+                south_bg,
+            ),
         )
         .cast::<TabWidget>()
         .expect("tab widget");
     for i in 1..=5 {
-        let page = ui.add_child(
-            &south.handle(),
-            Column::new().padding(12.0).spacing(4.0).background(page_bg(i)),
-        );
-        ui.add_child(&page, Label::new(format!("South tab {i} content")));
+        add_side_tab(&south, "South", i, south_bg(i));
     }
 
-    ui.add_child(&tab, Label::new("West/East/South tabs show leading (+) and trailing (x) buttons.").muted());
+    ui.add_child(
+        &tab,
+        Label::new("West/East/South: + adds a tab, x closes the selected one.").muted(),
+    );
 }
 
 fn build_views_tab(ui: &Ui, tabs: &WidgetHandle) {

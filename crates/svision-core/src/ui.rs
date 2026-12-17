@@ -47,6 +47,8 @@ pub(crate) struct UiInner {
     focus: Option<WidgetId>,
     window_active: bool,
     layout_debug: bool,
+    /// Work queued with [`Ui::defer`], run when the current event is done.
+    deferred: Vec<Box<dyn FnOnce(&Ui)>>,
 }
 
 /// The retained widget tree.
@@ -91,6 +93,7 @@ impl Ui {
                 focus: None,
                 window_active: true,
                 layout_debug: false,
+                deferred: Vec::new(),
             })),
         }
     }
@@ -654,16 +657,43 @@ impl Ui {
         }
     }
 
+    /// Runs `f` once the event being dispatched has been fully delivered.
+    ///
+    /// While a widget handles an event it is taken out of the tree, so a
+    /// callback cannot edit that widget (or its parents) through a handle.
+    /// Deferring the change runs it right after, with the tree whole again.
+    /// Outside event dispatch, `f` runs at the end of the next one.
+    pub fn defer(&self, f: impl FnOnce(&Ui) + 'static) {
+        self.inner.borrow_mut().deferred.push(Box::new(f));
+    }
+
+    fn run_deferred(&self) {
+        loop {
+            let queued = std::mem::take(&mut self.inner.borrow_mut().deferred);
+            if queued.is_empty() {
+                return;
+            }
+            for f in queued {
+                f(self);
+            }
+        }
+    }
+
     /// Routes a platform-independent event through the retained tree.
     pub fn dispatch(&self, event: Event) {
-        match &event {
+        self.dispatch_event(&event);
+        self.run_deferred();
+    }
+
+    fn dispatch_event(&self, event: &Event) {
+        match event {
             Event::CursorMoved { position } => {
                 let hit = self.hit_test(*position);
                 self.change_hover(hit);
                 // While a button is held, the widget that took the press keeps
                 // getting the moves, even outside its bounds (drags).
                 if let Some(target) = self.capture().or(hit) {
-                    self.deliver_chain(target, &event);
+                    self.deliver_chain(target, event);
                 }
             }
             Event::MouseDown { position, .. } => {
@@ -685,7 +715,7 @@ impl Ui {
                 }
                 let hit = self.hit_test(*position);
                 self.change_hover(hit);
-                let target = hit.and_then(|hit| self.deliver_chain(hit, &event));
+                let target = hit.and_then(|hit| self.deliver_chain(hit, event));
                 if let Some(target) = target {
                     self.press_interaction(target);
                     self.set_capture(Some(target));
@@ -699,7 +729,7 @@ impl Ui {
                 self.change_hover(hit);
                 let target = self.capture().or(hit);
                 if let Some(target) = target {
-                    self.deliver_chain(target, &event);
+                    self.deliver_chain(target, event);
                     self.release_interaction(target);
                 }
                 self.set_capture(None);
@@ -709,7 +739,7 @@ impl Ui {
             }
             Event::MouseWheel { position, .. } => {
                 if let Some(hit) = self.hit_test(*position) {
-                    self.deliver_chain(hit, &event);
+                    self.deliver_chain(hit, event);
                 }
             }
             Event::KeyDown { key, modifiers } => {
@@ -721,12 +751,12 @@ impl Ui {
                     };
                     self.set_focus(next.map(|handle| handle.id()));
                 } else if let Some(focus) = self.focused() {
-                    self.deliver_chain(focus, &event);
+                    self.deliver_chain(focus, event);
                 }
             }
             Event::KeyUp { .. } | Event::TextInput(_) => {
                 if let Some(focus) = self.focused() {
-                    self.deliver_chain(focus, &event);
+                    self.deliver_chain(focus, event);
                 }
             }
             Event::FocusGained => self.set_window_active(true),

@@ -164,6 +164,11 @@ pub struct EventCtx {
 }
 
 impl EventCtx {
+    /// The widget tree the event is being delivered in.
+    pub fn ui(&self) -> &Ui {
+        &self.ui
+    }
+
     pub fn id(&self) -> WidgetId {
         self.id
     }

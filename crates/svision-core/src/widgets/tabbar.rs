@@ -5,7 +5,7 @@ use crate::{
     impl_widget_any,
     theme::TabOrientation,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
-    Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D, TabSpec, Ui,
+    Color, Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D, TabSpec, Ui,
 };
 
 // FIXME: hardcoded values, move to the theme
@@ -31,6 +31,8 @@ type TabChangeHandler = Box<dyn FnMut(usize, &mut EventCtx)>;
 /// between pages; [`TabWidget`](crate::TabWidget) bundles both.
 pub struct TabBar {
     titles: Vec<String>,
+    /// Per-tab background, parallel to `titles`.
+    backgrounds: Vec<Option<Color>>,
     selected: usize,
     hovered: Option<usize>,
     font_size: Option<f32>,
@@ -52,11 +54,13 @@ impl TabBar {
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
     {
+        let titles: Vec<String> = titles
+            .into_iter()
+            .map(|title| title.as_ref().to_string())
+            .collect();
         Self {
-            titles: titles
-                .into_iter()
-                .map(|title| title.as_ref().to_string())
-                .collect(),
+            backgrounds: vec![None; titles.len()],
+            titles,
             selected: 0,
             hovered: None,
             font_size: None,
@@ -74,6 +78,7 @@ impl TabBar {
     /// Appends a tab and returns the bar.
     pub fn add_tab(mut self, title: impl Into<String>) -> Self {
         self.titles.push(title.into());
+        self.backgrounds.push(None);
         self
     }
 
@@ -92,11 +97,29 @@ impl TabBar {
             .into_iter()
             .map(|title| title.as_ref().to_string())
             .collect();
+        self.backgrounds.resize(self.titles.len(), None);
         if self.selected >= self.titles.len() {
             self.selected = self.titles.len().saturating_sub(1);
         }
         self.measured.clear();
         self.tab_rects.clear();
+    }
+
+    /// The title of one tab.
+    pub fn tab_title(&self, index: usize) -> Option<&str> {
+        self.titles.get(index).map(String::as_str)
+    }
+
+    /// Renames one tab. Returns `false` if there is no such tab.
+    pub fn set_tab_title(&mut self, index: usize, title: impl Into<String>) -> bool {
+        let Some(slot) = self.titles.get_mut(index) else {
+            return false;
+        };
+        *slot = title.into();
+        // The new title is measured at the next layout.
+        self.measured.clear();
+        self.tab_rects.clear();
+        true
     }
 
     /// Index of the selected tab.
@@ -128,6 +151,8 @@ impl TabBar {
         }
         let title = self.titles.remove(from);
         self.titles.insert(to, title);
+        let background = self.backgrounds.remove(from);
+        self.backgrounds.insert(to, background);
         if from < self.measured.len() && to < self.measured.len() {
             let size = self.measured.remove(from);
             self.measured.insert(to, size);
@@ -144,6 +169,61 @@ impl TabBar {
     /// it. Takes effect at the next tab layout.
     pub(crate) fn set_drag(&mut self, drag: Option<(usize, f32)>) {
         self.drag = drag;
+    }
+
+    /// Inserts a tab at `index` (clamped to the number of tabs). The selected
+    /// tab stays selected. Returns the index the tab got.
+    pub fn insert_tab(&mut self, index: usize, title: impl Into<String>) -> usize {
+        let index = index.min(self.titles.len());
+        let was_empty = self.titles.is_empty();
+        self.titles.insert(index, title.into());
+        self.backgrounds.insert(index, None);
+        // Measured sizes are refreshed at the next layout.
+        self.measured.clear();
+        self.tab_rects.clear();
+        if !was_empty && index <= self.selected {
+            self.selected += 1;
+        }
+        self.hovered = None;
+        self.drag = None;
+        index
+    }
+
+    /// Removes the tab at `index`. When it was selected, the tab that takes
+    /// its place (or the new last one) is selected. Returns `false` if there
+    /// is no such tab.
+    pub fn remove_tab(&mut self, index: usize) -> bool {
+        if index >= self.titles.len() {
+            return false;
+        }
+        self.titles.remove(index);
+        self.backgrounds.remove(index);
+        self.measured.clear();
+        self.tab_rects.clear();
+        if index < self.selected {
+            self.selected -= 1;
+        }
+        self.selected = self.selected.min(self.titles.len().saturating_sub(1));
+        self.hovered = None;
+        self.drag = None;
+        true
+    }
+
+    /// The background color of a tab, if it has its own.
+    pub fn tab_background(&self, index: usize) -> Option<Color> {
+        self.backgrounds.get(index).copied().flatten()
+    }
+
+    /// Gives a tab its own background color, or back the theme's with `None`.
+    /// Returns `false` if there is no such tab.
+    pub fn set_tab_background(&mut self, index: usize, color: Option<Color>) -> bool {
+        match self.backgrounds.get_mut(index) {
+            Some(slot) => {
+                *slot = color;
+                true
+            }
+            None => false,
+        }
     }
 
     /// Callback fired when the user selects another tab.
@@ -429,6 +509,7 @@ impl Widget for TabBar {
                 title,
                 size: self.measured.get(index).copied().unwrap_or(Size::ZERO),
                 rect,
+                background: self.tab_background(index),
             })
         };
         // A dragged tab is drawn last, on top of the tabs it slides over.

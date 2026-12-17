@@ -125,17 +125,7 @@ impl Theme for GnomeTheme {
             (rect.height - padding * 2.0).max(0.0),
         );
 
-        let bg = if is_selected {
-            if is_hovered {
-                Color::lerp(self.tab_selected_background(), self.surface_hover(), 0.5)
-            } else {
-                self.tab_selected_background()
-            }
-        } else if is_hovered {
-            self.surface_hover()
-        } else {
-            self.tab_background()
-        };
+        let bg = self.tab_item_background(tab, is_selected, is_hovered);
 
         // Fully rounded: the active or hovered tab becomes a pill.
         if is_selected || is_hovered {
