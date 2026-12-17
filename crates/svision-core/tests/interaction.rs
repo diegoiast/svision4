@@ -1,7 +1,11 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use svision_core::prelude::*;
 
@@ -2894,4 +2898,214 @@ fn middle_click_can_close_a_tab_via_defer() {
 
     assert_eq!(titles_of(&tabs), ["A", "C"]);
     assert!(!pages[1].is_valid());
+}
+
+// ---- Progress bar ----
+
+#[test]
+fn progress_bar_clamps_its_value() {
+    let mut bar = ProgressBar::new();
+    assert_eq!(bar.current_value(), 0.0);
+    assert!(bar.set_value(0.5));
+    assert_eq!(bar.current_value(), 0.5);
+    assert!(!bar.set_value(0.5), "same value is no change");
+    bar.set_value(-0.5);
+    assert_eq!(bar.current_value(), 0.0);
+    bar.set_value(1.5);
+    assert_eq!(bar.current_value(), 1.0);
+    bar.set_value(f32::NAN);
+    assert_eq!(bar.current_value(), 0.0);
+    assert_eq!(ProgressBar::new().value(2.0).current_value(), 1.0);
+}
+
+#[test]
+fn progress_bar_is_not_focusable() {
+    assert!(!ProgressBar::new().focusable());
+}
+
+/// A 104px wide bar (100px inside Windows95's 2px bevel) in a padded column.
+fn single_progress_bar(ui: &Ui, value: f32) -> TypedWidgetHandle<ProgressBar> {
+    ui.set_size(Size::new(124.0, 100.0));
+    let root = ui.set_root(Column::new().padding(10.0));
+    let bar = ui
+        .add_child(&root, ProgressBar::new().value(value))
+        .cast::<ProgressBar>()
+        .expect("progress bar");
+    ui.layout();
+    bar
+}
+
+#[test]
+fn progress_bar_fills_the_width_at_the_theme_height() {
+    let ui = Ui::new();
+    let bar = single_progress_bar(&ui, 0.3);
+    assert_eq!(bar.bounds().width, 104.0);
+    assert_eq!(bar.bounds().height, ui.theme().progress_bar_height());
+
+    let ui = Ui::new();
+    ui.set_theme(Rc::new(Windows95Theme::light()));
+    let bar = single_progress_bar(&ui, 0.3);
+    assert_eq!(bar.bounds().height, 20.0, "Windows95 bars are taller");
+}
+
+fn accent_fills(ui: &Ui, color: Color) -> Vec<Rect> {
+    let mut recorder = FillRecorder::default();
+    ui.paint(&mut recorder);
+    recorder
+        .fills
+        .into_iter()
+        .filter(|(_, c)| *c == color)
+        .map(|(rect, _)| rect)
+        .collect()
+}
+
+#[test]
+fn progress_bar_fills_its_value() {
+    let ui = Ui::new();
+    let bar = single_progress_bar(&ui, 0.25);
+    let accent = ui.theme().accent();
+    let bounds = bar.bounds();
+
+    let fills = accent_fills(&ui, accent);
+    assert_eq!(fills.len(), 1);
+    assert_eq!(fills[0], Rect::new(bounds.x, bounds.y, 26.0, bounds.height));
+
+    bar.edit(|b: &mut ProgressBar| b.set_value(0.0));
+    assert!(accent_fills(&ui, accent).is_empty(), "nothing done, nothing filled");
+}
+
+#[test]
+fn disabled_progress_bar_is_not_drawn_in_the_accent_color() {
+    let ui = Ui::new();
+    let bar = single_progress_bar(&ui, 0.5);
+    bar.set_enabled(false);
+    assert!(accent_fills(&ui, ui.theme().accent()).is_empty());
+    assert!(!accent_fills(&ui, ui.theme().text_muted()).is_empty());
+}
+
+#[test]
+fn windows95_progress_bar_draws_whole_blocks() {
+    let ui = Ui::new();
+    ui.set_theme(Rc::new(Windows95Theme::light()));
+    let bar = single_progress_bar(&ui, 0.5);
+    let accent = ui.theme().accent();
+
+    // 50px done in 8px blocks with 2px gaps: blocks end at 8, 18, .. 48.
+    let blocks = accent_fills(&ui, accent);
+    assert_eq!(blocks.len(), 5);
+    assert!(blocks.iter().all(|b| b.width == 8.0));
+
+    bar.edit(|b: &mut ProgressBar| b.set_value(1.0));
+    assert_eq!(accent_fills(&ui, accent).len(), 10, "a full bar");
+    bar.edit(|b: &mut ProgressBar| b.set_value(0.0));
+    assert!(accent_fills(&ui, accent).is_empty());
+}
+
+// ---- Timers ----
+
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+
+fn counting_timer(ui: &Ui, start: Instant, every: u64, repeats: bool) -> (TimerId, Rc<Cell<u32>>) {
+    let fired = Rc::new(Cell::new(0));
+    let count = fired.clone();
+    let id = ui.start_timer_at(start, ms(every), repeats, move |_| count.set(count.get() + 1));
+    (id, fired)
+}
+
+#[test]
+fn one_shot_timer_fires_once_when_due() {
+    let ui = Ui::new();
+    let t0 = Instant::now();
+    let (id, fired) = counting_timer(&ui, t0, 100, false);
+
+    assert_eq!(ui.process_timers(t0 + ms(99)), Some(t0 + ms(100)));
+    assert_eq!(fired.get(), 0, "not yet");
+    assert_eq!(ui.process_timers(t0 + ms(100)), None, "nothing left");
+    assert_eq!(fired.get(), 1);
+    ui.process_timers(t0 + ms(500));
+    assert_eq!(fired.get(), 1, "only once");
+    assert!(!ui.is_timer_active(id));
+}
+
+#[test]
+fn repeating_timer_fires_every_interval() {
+    let ui = Ui::new();
+    let t0 = Instant::now();
+    let (id, fired) = counting_timer(&ui, t0, 100, true);
+
+    for tick in 1..=3 {
+        let next = ui.process_timers(t0 + ms(100 * tick));
+        assert_eq!(next, Some(t0 + ms(100 * (tick + 1))));
+    }
+    assert_eq!(fired.get(), 3);
+    assert!(ui.is_timer_active(id));
+}
+
+#[test]
+fn late_repeating_timer_skips_missed_ticks() {
+    let ui = Ui::new();
+    let t0 = Instant::now();
+    let (_, fired) = counting_timer(&ui, t0, 100, true);
+
+    let late = t0 + ms(1050);
+    assert_eq!(ui.process_timers(late), Some(late + ms(100)));
+    assert_eq!(fired.get(), 1, "one tick, not ten");
+}
+
+#[test]
+fn stopped_timer_does_not_fire() {
+    let ui = Ui::new();
+    let t0 = Instant::now();
+    let (id, fired) = counting_timer(&ui, t0, 100, true);
+
+    assert!(ui.stop_timer(id));
+    assert!(!ui.stop_timer(id), "already stopped");
+    assert_eq!(ui.process_timers(t0 + ms(300)), None);
+    assert_eq!(fired.get(), 0);
+}
+
+#[test]
+fn timer_callback_can_stop_itself() {
+    let ui = Ui::new();
+    let t0 = Instant::now();
+    let fired = Rc::new(Cell::new(0));
+    let own_id = Rc::new(Cell::new(None));
+    let (count, id_slot) = (fired.clone(), own_id.clone());
+    let id = ui.start_timer_at(t0, ms(100), true, move |ui| {
+        count.set(count.get() + 1);
+        if count.get() == 2 {
+            ui.stop_timer(id_slot.get().expect("id set"));
+        }
+    });
+    own_id.set(Some(id));
+
+    for tick in 1..=5 {
+        ui.process_timers(t0 + ms(100 * tick));
+    }
+    assert_eq!(fired.get(), 2);
+    assert!(!ui.is_timer_active(id));
+}
+
+#[test]
+fn timer_can_drive_a_progress_bar() {
+    let ui = Ui::new();
+    let bar = single_progress_bar(&ui, 0.0);
+    ui.take_dirty();
+    let t0 = Instant::now();
+    let handle = bar.clone();
+    ui.start_timer_at(t0, ms(50), true, move |_| {
+        handle.edit(|b: &mut ProgressBar| {
+            let next = b.current_value() + 0.1;
+            b.set_value(next);
+        });
+    });
+
+    for tick in 1..=4 {
+        ui.process_timers(t0 + ms(50 * tick));
+    }
+    assert!((bar.with(|b: &ProgressBar| b.current_value()) - 0.4).abs() < 1e-5);
+    assert!(ui.take_dirty(), "the change asks for a repaint");
 }

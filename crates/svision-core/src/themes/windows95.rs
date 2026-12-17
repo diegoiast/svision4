@@ -5,7 +5,10 @@ use crate::{
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
-    theme::{BaseTheme, FrameKind, Palette, RadioButtonSpec, TabOrientation, TabSpec, Theme},
+    theme::{
+        BaseTheme, FrameKind, Palette, ProgressBarSpec, RadioButtonSpec, TabOrientation, TabSpec,
+        Theme,
+    },
     Color, FontSpec, Point, Rect,
 };
 
@@ -194,6 +197,50 @@ impl Windows95Theme {
 impl Theme for Windows95Theme {
     fn palette(&self) -> Palette {
         self.base.palette()
+    }
+
+    fn progress_bar_height(&self) -> f32 {
+        20.0
+    }
+
+    /// Classic progress bar: a sunken well filled with separate blocks.
+    fn draw_progress_bar(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &ProgressBarSpec,
+    ) {
+        const BLOCK: f32 = 8.0;
+        const GAP: f32 = 2.0;
+        let p = self.palette();
+        rasterizer.fill_rect(rect, p.background);
+
+        // Sunken: dark top/left edges, light bottom/right.
+        let (left, top, right, bottom) = (rect.x, rect.y, rect.right() - 1.0, rect.bottom() - 1.0);
+        rasterizer.draw_line(Point::new(left, top), Point::new(right, top), p.frame_shadow, 1.0);
+        rasterizer.draw_line(Point::new(left, top), Point::new(left, bottom), p.frame_shadow, 1.0);
+        rasterizer.draw_line(
+            Point::new(left, bottom),
+            Point::new(right, bottom),
+            p.frame_highlight,
+            1.0,
+        );
+        rasterizer.draw_line(
+            Point::new(right, top),
+            Point::new(right, bottom),
+            p.frame_highlight,
+            1.0,
+        );
+
+        let inner = rect.inset_all(2.0);
+        let done = inner.width * spec.value.clamp(0.0, 1.0);
+        let color = if spec.enabled { p.accent } else { p.text_muted };
+        // Only whole blocks: a block shows once the value reaches its end.
+        let mut x = inner.x;
+        while x + BLOCK <= inner.x + done + 0.01 {
+            rasterizer.fill_rect(Rect::new(x, inner.y, BLOCK, inner.height), color);
+            x += BLOCK + GAP;
+        }
     }
 
     fn radius(&self) -> f32 {

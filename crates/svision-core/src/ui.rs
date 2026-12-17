@@ -1,7 +1,14 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use std::{cell::RefCell, collections::HashMap, fmt, marker::PhantomData, rc::Rc, time::Instant};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    fmt,
+    marker::PhantomData,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use crate::{
     button_state::ButtonStateHandler,
@@ -20,6 +27,21 @@ impl fmt::Display for WidgetId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "WidgetId({})", self.0)
     }
+}
+
+/// Identifies a timer started with [`Ui::start_timer`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TimerId(u64);
+
+type TimerCallback = Box<dyn FnMut(&Ui)>;
+
+struct Timer {
+    id: TimerId,
+    due: Instant,
+    interval: Duration,
+    repeats: bool,
+    /// Taken out while the callback runs, so it can use the `Ui`.
+    callback: Option<TimerCallback>,
 }
 
 #[derive(Clone, Debug)]
@@ -49,6 +71,8 @@ pub(crate) struct UiInner {
     layout_debug: bool,
     /// Work queued with [`Ui::defer`], run when the current event is done.
     deferred: Vec<Box<dyn FnOnce(&Ui)>>,
+    timers: Vec<Timer>,
+    next_timer_id: u64,
 }
 
 /// The retained widget tree.
@@ -94,6 +118,8 @@ impl Ui {
                 window_active: true,
                 layout_debug: false,
                 deferred: Vec::new(),
+                timers: Vec::new(),
+                next_timer_id: 1,
             })),
         }
     }
@@ -655,6 +681,106 @@ impl Ui {
                 stack.push(*child);
             }
         }
+    }
+
+    /// Calls `callback` after `interval`, then every `interval` if `repeats`.
+    ///
+    /// Timers run on the UI thread, from [`Ui::process_timers`], which the
+    /// host calls (the winit host does so on its own). A repeating timer
+    /// that falls behind skips the missed ticks instead of firing them in a
+    /// burst. The callback may start and stop timers, its own included.
+    pub fn start_timer(
+        &self,
+        interval: Duration,
+        repeats: bool,
+        callback: impl FnMut(&Ui) + 'static,
+    ) -> TimerId {
+        self.start_timer_at(Instant::now(), interval, repeats, callback)
+    }
+
+    /// Like [`Ui::start_timer`], counting from `now` instead of the clock.
+    pub fn start_timer_at(
+        &self,
+        now: Instant,
+        interval: Duration,
+        repeats: bool,
+        callback: impl FnMut(&Ui) + 'static,
+    ) -> TimerId {
+        let interval = interval.max(Duration::from_millis(1));
+        let mut inner = self.inner.borrow_mut();
+        let id = TimerId(inner.next_timer_id);
+        inner.next_timer_id += 1;
+        inner.timers.push(Timer {
+            id,
+            due: now + interval,
+            interval,
+            repeats,
+            callback: Some(Box::new(callback)),
+        });
+        id
+    }
+
+    /// Stops a timer. Returns `false` if it already finished or was stopped.
+    pub fn stop_timer(&self, id: TimerId) -> bool {
+        let mut inner = self.inner.borrow_mut();
+        let before = inner.timers.len();
+        inner.timers.retain(|timer| timer.id != id);
+        inner.timers.len() != before
+    }
+
+    /// Whether a timer is still scheduled.
+    pub fn is_timer_active(&self, id: TimerId) -> bool {
+        self.inner.borrow().timers.iter().any(|timer| timer.id == id)
+    }
+
+    /// Runs the timers due at `now` and returns when the next one is due.
+    /// Called by the host; each timer fires at most once per call.
+    pub fn process_timers(&self, now: Instant) -> Option<Instant> {
+        let due: Vec<TimerId> = self
+            .inner
+            .borrow()
+            .timers
+            .iter()
+            .filter(|timer| timer.due <= now)
+            .map(|timer| timer.id)
+            .collect();
+        for id in due {
+            let callback = {
+                let mut inner = self.inner.borrow_mut();
+                inner
+                    .timers
+                    .iter_mut()
+                    .find(|timer| timer.id == id)
+                    .and_then(|timer| timer.callback.take())
+            };
+            // Stopped by an earlier callback in this round.
+            let Some(mut callback) = callback else {
+                continue;
+            };
+            callback(self);
+            let mut inner = self.inner.borrow_mut();
+            let Some(index) = inner.timers.iter().position(|timer| timer.id == id) else {
+                // The callback stopped its own timer.
+                continue;
+            };
+            let timer = &mut inner.timers[index];
+            if timer.repeats {
+                timer.callback = Some(callback);
+                timer.due += timer.interval;
+                if timer.due <= now {
+                    timer.due = now + timer.interval;
+                }
+            } else {
+                inner.timers.remove(index);
+            }
+        }
+        self.run_deferred();
+        self.next_timer_due()
+    }
+
+    /// When the next timer is due, if any.
+    pub fn next_timer_due(&self) -> Option<Instant> {
+        self.inner.borrow().timers.iter().map(|timer| timer.due).min()
     }
 
     /// Runs `f` once the event being dispatched has been fully delivered.

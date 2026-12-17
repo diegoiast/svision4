@@ -195,6 +195,14 @@ pub struct TabSpec<'a> {
     pub close: Option<TabClose>,
 }
 
+/// A progress bar, as drawn by [`Theme::draw_progress_bar`].
+#[derive(Clone, Copy, Debug)]
+pub struct ProgressBarSpec {
+    /// How far along, in `0.0..=1.0`.
+    pub value: f32,
+    pub enabled: bool,
+}
+
 /// The close button of a tab, as drawn by [`Theme::draw_tab_close`].
 #[derive(Clone, Copy, Debug)]
 pub struct TabClose {
@@ -839,6 +847,35 @@ pub trait Theme {
                 1.0,
             );
         }
+    }
+
+    /// Height of a progress bar.
+    fn progress_bar_height(&self) -> f32 {
+        6.0
+    }
+
+    /// Draws a progress bar: a rounded track with the done part filled in
+    /// the accent color.
+    fn draw_progress_bar(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &ProgressBarSpec,
+    ) {
+        let radius = self.radius().min(rect.height / 2.0);
+        rasterizer.fill_round_rect(rect, radius, self.surface_pressed());
+        let width = rect.width * spec.value.clamp(0.0, 1.0);
+        if width <= 0.0 {
+            return;
+        }
+        let fill = if spec.enabled {
+            self.accent()
+        } else {
+            self.text_muted()
+        };
+        // Keep a sliver of progress round instead of a squashed pill.
+        let radius = radius.min(width / 2.0);
+        rasterizer.fill_round_rect(Rect::new(rect.x, rect.y, width, rect.height), radius, fill);
     }
 
     /// Draws a text label.

@@ -10,7 +10,7 @@ use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     event::{ElementState, Ime, MouseButton as WinitMouseButton, WindowEvent},
-    event_loop::{ActiveEventLoop, EventLoop},
+    event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{Key as WinitKey, ModifiersState, NamedKey},
     window::{Window, WindowId},
 };
@@ -309,6 +309,20 @@ where
             eprintln!("svision: failed to initialize: {error}");
             event_loop.exit();
         }
+    }
+
+    /// Runs due timers once the pending events are handled, then sleeps
+    /// until the next one is due.
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(ui) = &self.ui else {
+            return;
+        };
+        let next = ui.process_timers(std::time::Instant::now());
+        self.request_redraw_if_dirty();
+        event_loop.set_control_flow(match next {
+            Some(deadline) => ControlFlow::WaitUntil(deadline),
+            None => ControlFlow::Wait,
+        });
     }
 
     fn window_event(

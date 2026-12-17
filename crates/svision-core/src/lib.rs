@@ -48,8 +48,8 @@ pub use geometry::{Insets, Point, Rect, Size};
 pub use painter::Painter;
 pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextOrientation, TextRasterizer};
 pub use theme::{
-    BaseTheme, CheckState, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabOrientation,
-    TabClose, TabSpec, Theme,
+    BaseTheme, CheckState, CheckboxSpec, FrameKind, Palette, ProgressBarSpec, RadioButtonSpec,
+    TabOrientation, TabClose, TabSpec, Theme,
 };
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;
@@ -58,13 +58,14 @@ pub use themes::plasma::PlasmaTheme;
 pub use themes::windows11::Windows11Theme;
 pub use themes::windows95::Windows95Theme;
 pub use themes::Style;
-pub use ui::{TypedWidgetHandle, Ui, WidgetHandle, WidgetId};
+pub use ui::{TimerId, TypedWidgetHandle, Ui, WidgetHandle, WidgetId};
 pub use widget::{
     ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget, WidgetState,
 };
 pub use widgets::{
     checkbox, radiobutton, Align, Button, Checkbox, Column, ComboBox, CrossAlign, HBoxLayout,
-    Input, Label, ListView, Orientation, RadioButton, RadioButtonGroup, Row, ScrollBar, Spacer,
+    Input, Label, ListView, Orientation, ProgressBar, RadioButton, RadioButtonGroup, Row,
+    ScrollBar, Spacer,
     Stack, TabBar, TabWidget, TextAlign, VBoxLayout, TAB_HEIGHT,
 };
 
@@ -92,10 +93,11 @@ pub mod prelude {
         ButtonState, ButtonStateHandler, CheckState, Checkbox, Color, Column, ComboBox, CrossAlign,
         Event, EventCtx, FontSpec, FrameKind, GnomeTheme, GraphicsBackend, HBoxLayout, Input,
         Insets, Key, Label, ListView, MacOSTheme, MaterialTheme, MeasureCtx, Modifiers,
-        MouseButton, Orientation, PaintCtx, Painter, Palette, PlasmaTheme, Point, RadioButton,
+        MouseButton, Orientation, PaintCtx, Painter, Palette, PlasmaTheme, Point, ProgressBar, RadioButton,
         RadioButtonGroup, Rect, Row, ScrollBar, Size, SizePolicy, SizePolicy2D, Spacer, Stack,
         Style, TabBar, TabOrientation, TabWidget, TextAlign, TextEngine, TextOrientation,
-        TextRasterizer, Theme, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle, WidgetId,
+        TextRasterizer, Theme, TimerId, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle,
+        WidgetId,
         WidgetState, Windows11Theme, Windows95Theme, DRAG_THRESHOLD, TAB_HEIGHT,
     };
 }

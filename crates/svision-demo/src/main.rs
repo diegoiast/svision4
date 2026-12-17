@@ -1,4 +1,4 @@
-use std::{cell::Cell, error::Error, rc::Rc};
+use std::{cell::Cell, error::Error, rc::Rc, time::Duration};
 
 use svision_backend_softbuffer::SoftbufferBackend;
 use svision_core::prelude::*;
@@ -143,7 +143,19 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle) {
     ui.add_child(&scheme, RadioButton::new("Light").id("light").selected(true));
     ui.add_child(&scheme, RadioButton::new("Dark").id("dark"));
 
-    placeholder(ui, &tab, "ProgressBar");
+    ui.add_child(&tab, Label::new("Progress (driven by a timer)").muted());
+    let progress = ui
+        .add_child(&tab, ProgressBar::new())
+        .cast::<ProgressBar>()
+        .expect("progress bar");
+    // 1% every 50ms: full in five seconds, then it starts over.
+    let bar = progress.clone();
+    ui.start_timer(Duration::from_millis(50), true, move |_| {
+        bar.edit(|bar: &mut ProgressBar| {
+            let next = bar.current_value() + 0.01;
+            bar.set_value(if next > 1.0 { 0.0 } else { next });
+        });
+    });
 
     let repeat_row = ui.add_child(&tab, Row::new().spacing(8.0));
     let count = Rc::new(Cell::new(0));

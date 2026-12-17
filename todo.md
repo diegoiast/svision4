@@ -26,6 +26,9 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 18. [ ] Multi-window support.
 19. [ ] Image loading / image abstraction.
 20. [ ] Text shaping/BiDi support.
+21. [ ] Export to JSON
+22. [ ] Previrew JSON
+23. [ ] Debug UI using JSON data
 
 ## Layouts
 
@@ -53,7 +56,7 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 10. [x] `TabWidget`.
 11. [ ] `TextEdit` (multiline).
 12. [ ] `RichLabel`.
-13. [ ] `ProgressBar`.
+13. [x] `ProgressBar`.
 14. [ ] `Slider`.
 15. [ ] `SpinBox`.
 16. [ ] `ImageWidget`.
@@ -130,11 +133,11 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 
 ### TabBar / TabWidget
 
-1. [ ] Closable tabs.
-2. [ ] Movable/reorderable tabs.
-3. [ ] Overflow scroll + prev/next buttons.
+1. [x] Closable tabs.
+2. [x] Movable/reorderable tabs.
+3. [x] Overflow scroll + prev/next buttons.
 4. [x] Tab orientation (North/South/East/West) for `TabBar`/`TabWidget` (West/East use vertical side strips with rotated vertical text).
-5. [ ] Leading/trailing tab-bar widgets.
+5. [x] Leading/trailing tab-bar widgets.
 6. [ ] Per-tab tooltips.
 7. [ ] Collapsible/collapsed mode.
 8. [ ] Focus behavior options (focus-on-click / focus-content-on-change).
