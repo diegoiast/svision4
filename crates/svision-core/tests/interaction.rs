@@ -1,3 +1,6 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use std::{cell::Cell, rc::Rc};
 
 use svision_core::prelude::*;
@@ -1238,7 +1241,9 @@ fn tab_bar_selects_the_clicked_tab() {
 
     assert_eq!(bar.with(|bar: &TabBar| bar.selected()), 0);
 
-    let second = bar.with(|bar: &TabBar| bar.tab_rect(1)).expect("second tab");
+    let second = bar
+        .with(|bar: &TabBar| bar.tab_rect(1))
+        .expect("second tab");
     click(&ui, second.center());
 
     assert_eq!(bar.with(|bar: &TabBar| bar.selected()), 1);
@@ -1287,7 +1292,9 @@ fn tab_widget_switches_pages_when_a_tab_is_clicked() {
     assert!(!albums.is_visible());
     assert_eq!(tabs.with(|tabs: &TabWidget| tabs.selected()), 0);
 
-    let second_tab = tabs.with(|tabs: &TabWidget| tabs.tab_rect(1)).expect("second tab");
+    let second_tab = tabs
+        .with(|tabs: &TabWidget| tabs.tab_rect(1))
+        .expect("second tab");
     click(&ui, second_tab.center());
 
     assert_eq!(tabs.with(|tabs: &TabWidget| tabs.selected()), 1);
@@ -1316,7 +1323,9 @@ fn tab_widget_reports_tab_changes() {
     ui.add_child(&tabs.handle(), Label::new("albums page"));
     ui.layout();
 
-    let second_tab = tabs.with(|tabs: &TabWidget| tabs.tab_rect(1)).expect("second tab");
+    let second_tab = tabs
+        .with(|tabs: &TabWidget| tabs.tab_rect(1))
+        .expect("second tab");
     click(&ui, second_tab.center());
 
     assert_eq!(selected.get(), 1);
@@ -1334,7 +1343,9 @@ fn tab_widget_with_more_tabs_than_pages_stays_consistent() {
     let only = ui.add_child(&tabs.handle(), Label::new("only page"));
     ui.layout();
 
-    let third = tabs.with(|tabs: &TabWidget| tabs.tab_rect(2)).expect("third tab");
+    let third = tabs
+        .with(|tabs: &TabWidget| tabs.tab_rect(2))
+        .expect("third tab");
     click(&ui, third.center());
     ui.layout();
 
@@ -1506,9 +1517,11 @@ fn disabled_checkbox_ignores_clicks() {
     let checkbox = ui
         .add_child(
             &root,
-            Checkbox::new("Light theme").selected(true).on_click(move |_ctx| {
-                toggled_cb.set(toggled_cb.get() + 1);
-            }),
+            Checkbox::new("Light theme")
+                .selected(true)
+                .on_click(move |_ctx| {
+                    toggled_cb.set(toggled_cb.get() + 1);
+                }),
         )
         .cast::<Checkbox>()
         .expect("checkbox");

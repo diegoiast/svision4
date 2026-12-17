@@ -1,3 +1,6 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 //! GDI+ presentation backend for Windows.
 //!
 //! This backend draws directly into the window's device context with GDI+.
@@ -15,29 +18,29 @@ use svision_core::{
 use svision_raster_soft::FontdueTextEngine;
 use svision_winit::WinitBackend;
 use windows::{
+    core::HSTRING,
     Win32::{
         Foundation::HWND,
         Graphics::{
-            Gdi::{GetDC, HDC, ReleaseDC},
+            Gdi::{GetDC, ReleaseDC, HDC},
             GdiPlus::{
                 CombineModeIntersect, FillModeAlternate, FontStyleRegular, GdipAddPathArc,
                 GdipAddPathLine, GdipClosePathFigure, GdipCreateFont, GdipCreateFontFamilyFromName,
-                GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1,
-                GdipCreateSolidFill, GdipCreateStringFormat, GdipDeleteBrush, GdipDeleteFont,
-                GdipDeleteFontFamily, GdipDeleteMatrix, GdipDeletePath, GdipDeletePen,
-                GdipDeleteStringFormat, GdipDrawLine, GdipDrawPath, GdipDrawRectangle,
-                GdipDrawString, GdipFillEllipse, GdipFillPath, GdipFillRectangle,
-                GdipGetWorldTransform, GdipGraphicsClear, GdipRestoreGraphics, GdipRotateWorldTransform,
-                GdipSaveGraphics, GdipSetClipRectI, GdipSetSmoothingMode, GdipSetStringFormatFlags,
-                GdipSetTextRenderingHint, GdipSetWorldTransform, GdipTranslateWorldTransform,
-                GdiplusStartup, GdiplusStartupInput, GpBrush, GpFont, GpFontFamily, GpGraphics,
-                GpPath, GpPen, GpSolidFill, GpStringFormat, Matrix, MatrixOrderAppend,
-                Ok as GdipOk, RectF, SmoothingModeAntiAlias, StringAlignmentNear,
-                StringFormatFlagsNoWrap, TextRenderingHintAntiAliasGridFit, UnitPixel,
+                GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill,
+                GdipCreateStringFormat, GdipDeleteBrush, GdipDeleteFont, GdipDeleteFontFamily,
+                GdipDeleteMatrix, GdipDeletePath, GdipDeletePen, GdipDeleteStringFormat,
+                GdipDrawLine, GdipDrawPath, GdipDrawRectangle, GdipDrawString, GdipFillEllipse,
+                GdipFillPath, GdipFillRectangle, GdipGetWorldTransform, GdipGraphicsClear,
+                GdipRestoreGraphics, GdipRotateWorldTransform, GdipSaveGraphics, GdipSetClipRectI,
+                GdipSetSmoothingMode, GdipSetStringFormatFlags, GdipSetTextRenderingHint,
+                GdipSetWorldTransform, GdipTranslateWorldTransform, GdiplusStartup,
+                GdiplusStartupInput, GpBrush, GpFont, GpFontFamily, GpGraphics, GpPath, GpPen,
+                GpSolidFill, GpStringFormat, Matrix, MatrixOrderAppend, Ok as GdipOk, RectF,
+                SmoothingModeAntiAlias, StringAlignmentNear, StringFormatFlagsNoWrap,
+                TextRenderingHintAntiAliasGridFit, UnitPixel,
             },
         },
     },
-    core::HSTRING,
 };
 use winit::{
     raw_window_handle::{HasWindowHandle, RawWindowHandle},

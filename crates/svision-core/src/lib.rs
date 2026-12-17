@@ -1,4 +1,7 @@
-//! `svision-core` is a small retained-mode GUI framework.
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com
+// SPDX-License-Identifier: MIT
+
+//! `svision-core` is a retained-mode GUI framework.
 //!
 //! The crate is deliberately platform and rasterizer agnostic:
 //!
@@ -45,7 +48,8 @@ pub use geometry::{Insets, Point, Rect, Size};
 pub use painter::Painter;
 pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextOrientation, TextRasterizer};
 pub use theme::{
-    BaseTheme, CheckState, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabOrientation, TabSpec, Theme,
+    BaseTheme, CheckState, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, TabOrientation,
+    TabSpec, Theme,
 };
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;
@@ -59,9 +63,9 @@ pub use widget::{
     ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget, WidgetState,
 };
 pub use widgets::{
-    Align, Button, Checkbox, Column, ComboBox, CrossAlign, HBoxLayout, Input, Label, ListView,
-    Orientation, RadioButton, RadioButtonGroup, Row, ScrollBar, Spacer, Stack, TAB_HEIGHT, TabBar,
-    TabWidget, TextAlign, VBoxLayout, checkbox, radiobutton,
+    checkbox, radiobutton, Align, Button, Checkbox, Column, ComboBox, CrossAlign, HBoxLayout,
+    Input, Label, ListView, Orientation, RadioButton, RadioButtonGroup, Row, ScrollBar, Spacer,
+    Stack, TabBar, TabWidget, TextAlign, VBoxLayout, TAB_HEIGHT,
 };
 
 /// Implements the `Any` escape hatches required by [`Widget`].
@@ -71,11 +75,11 @@ pub use widgets::{
 #[macro_export]
 macro_rules! impl_widget_any {
     () => {
-        fn as_any(&self) -> &dyn ::std::any::Any {
+        fn as_any(&self) -> &dyn::std::any::Any {
             self
         }
 
-        fn as_any_mut(&mut self) -> &mut dyn ::std::any::Any {
+        fn as_any_mut(&mut self) -> &mut dyn::std::any::Any {
             self
         }
     };
@@ -84,14 +88,14 @@ macro_rules! impl_widget_any {
 /// Common imports.
 pub mod prelude {
     pub use crate::{
-        themes, Align, ArrangeCtx, BaseTheme, Button, ButtonState, ButtonStateHandler, Checkbox,
-        Color, Column, ComboBox, CrossAlign, Event, EventCtx, FontSpec, FrameKind,
-        GraphicsBackend, HBoxLayout, Input, Insets, Key, Label, ListView, MeasureCtx, Modifiers,
-        MouseButton, Orientation, PaintCtx, Painter, Palette, Point, RadioButton,
+        checkbox, impl_widget_any, radiobutton, themes, Align, ArrangeCtx, BaseTheme, Button,
+        ButtonState, ButtonStateHandler, CheckState, Checkbox, Color, Column, ComboBox, CrossAlign,
+        Event, EventCtx, FontSpec, FrameKind, GnomeTheme, GraphicsBackend, HBoxLayout, Input,
+        Insets, Key, Label, ListView, MacOSTheme, MaterialTheme, MeasureCtx, Modifiers,
+        MouseButton, Orientation, PaintCtx, Painter, Palette, PlasmaTheme, Point, RadioButton,
         RadioButtonGroup, Rect, Row, ScrollBar, Size, SizePolicy, SizePolicy2D, Spacer, Stack,
-        Style, TAB_HEIGHT, TabBar, TabOrientation, TabWidget, TextAlign, TextEngine, TextOrientation, TextRasterizer, Theme, CheckState,
-        TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle, WidgetId, WidgetState,
-        GnomeTheme, MacOSTheme, MaterialTheme, PlasmaTheme, Windows11Theme, Windows95Theme,
-        checkbox, impl_widget_any, radiobutton,
+        Style, TabBar, TabOrientation, TabWidget, TextAlign, TextEngine, TextOrientation,
+        TextRasterizer, Theme, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle, WidgetId,
+        WidgetState, Windows11Theme, Windows95Theme, TAB_HEIGHT,
     };
 }

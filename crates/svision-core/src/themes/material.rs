@@ -1,12 +1,12 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use crate::{
-    Color, FontSpec, Point, Rect,
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
-    theme::{
-        BaseTheme, FrameKind, Palette, RadioButtonSpec, Theme,
-        draw_dotted_rect,
-    },
+    theme::{draw_dotted_rect, BaseTheme, FrameKind, Palette, RadioButtonSpec, Theme},
+    Color, FontSpec, Point, Rect,
 };
 
 /// Material light palette.
@@ -64,18 +64,40 @@ pub struct MaterialTheme {
 }
 
 impl MaterialTheme {
-    pub fn light() -> Self { Self { base: BaseTheme::new(LIGHT_PALETTE, RADIUS) } }
-    pub fn dark() -> Self { Self { base: BaseTheme::new(DARK_PALETTE, RADIUS) } }
-    pub fn with_palette(palette: Palette) -> Self { Self { base: BaseTheme::new(palette, RADIUS) } }
-    pub const fn base(&self) -> &BaseTheme { &self.base }
+    pub fn light() -> Self {
+        Self {
+            base: BaseTheme::new(LIGHT_PALETTE, RADIUS),
+        }
+    }
+    pub fn dark() -> Self {
+        Self {
+            base: BaseTheme::new(DARK_PALETTE, RADIUS),
+        }
+    }
+    pub fn with_palette(palette: Palette) -> Self {
+        Self {
+            base: BaseTheme::new(palette, RADIUS),
+        }
+    }
+    pub const fn base(&self) -> &BaseTheme {
+        &self.base
+    }
 }
 
 impl Theme for MaterialTheme {
-    fn palette(&self) -> Palette { self.base.palette() }
-    fn radius(&self) -> f32 { self.base.radius() }
+    fn palette(&self) -> Palette {
+        self.base.palette()
+    }
+    fn radius(&self) -> f32 {
+        self.base.radius()
+    }
 
     fn draw_frame(&self, painter: &mut dyn Painter, rect: Rect, _kind: FrameKind, focused: bool) {
-        let color = if focused { self.focus() } else { self.palette().frame };
+        let color = if focused {
+            self.focus()
+        } else {
+            self.palette().frame
+        };
         painter.stroke_round_rect(rect, self.radius(), color, 1.0);
     }
 
@@ -87,25 +109,72 @@ impl Theme for MaterialTheme {
         rasterizer.fill_round_rect(rect, self.radius(), self.surface());
     }
 
-    fn draw_radio_button(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &RadioButtonSpec<'_>) {
-        let RadioButtonSpec { label, label_size, checked, enabled, interaction, focused } = *spec;
+    fn draw_radio_button(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &RadioButtonSpec<'_>,
+    ) {
+        let RadioButtonSpec {
+            label,
+            label_size,
+            checked,
+            enabled,
+            interaction,
+            focused,
+        } = *spec;
         let gap = 8.0;
         let side = rect.height.min(rect.width).min(24.0);
         let outer = Rect::new(rect.x, rect.y + (rect.height - side) / 2.0, side, side);
         let pad = side * 0.30;
-        let inner = Rect::new(rect.x + pad, rect.y + (rect.height - side) / 2.0 + pad, side - pad * 2.0, side - pad * 2.0);
-        let outer_color = if !enabled { self.border() } else if checked || matches!(interaction, ButtonState::Hovered | ButtonState::ClickedInside) { self.accent() } else { self.border() };
+        let inner = Rect::new(
+            rect.x + pad,
+            rect.y + (rect.height - side) / 2.0 + pad,
+            side - pad * 2.0,
+            side - pad * 2.0,
+        );
+        let outer_color = if !enabled {
+            self.border()
+        } else if checked
+            || matches!(
+                interaction,
+                ButtonState::Hovered | ButtonState::ClickedInside
+            )
+        {
+            self.accent()
+        } else {
+            self.border()
+        };
         rasterizer.fill_ellipse(outer, outer_color);
-        let inner_bg = if !enabled { self.surface() } else if checked { match interaction { ButtonState::ClickedInside => self.accent_pressed(), ButtonState::Hovered => self.accent_hover(), _ => self.accent() } } else { match interaction { ButtonState::ClickedInside => self.surface_pressed(), ButtonState::Hovered => self.surface_hover(), _ => self.surface() } };
+        let inner_bg = if !enabled {
+            self.surface()
+        } else if checked {
+            match interaction {
+                ButtonState::ClickedInside => self.accent_pressed(),
+                ButtonState::Hovered => self.accent_hover(),
+                _ => self.accent(),
+            }
+        } else {
+            match interaction {
+                ButtonState::ClickedInside => self.surface_pressed(),
+                ButtonState::Hovered => self.surface_hover(),
+                _ => self.surface(),
+            }
+        };
         rasterizer.fill_ellipse(inner, inner_bg);
         if !label.is_empty() {
             let font = FontSpec::new(self.font_size());
             let text_x = rect.x + side + gap;
             let text_y = rect.y + (rect.height - label_size.height) / 2.0;
-            let color = if enabled { self.text() } else { self.text_muted() };
+            let color = if enabled {
+                self.text()
+            } else {
+                self.text_muted()
+            };
             rasterizer.draw_text(label, Point::new(text_x, text_y), &font, color);
         }
-        if enabled && focused { draw_dotted_rect(rasterizer, rect, self.focus(), 1.0); }
+        if enabled && focused {
+            draw_dotted_rect(rasterizer, rect, self.focus(), 1.0);
+        }
     }
-
 }

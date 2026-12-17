@@ -1,11 +1,16 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use crate::{
-    Event, Key, MouseButton, Rect, Size, SizePolicy, SizePolicy2D, impl_widget_any,
+    impl_widget_any,
     theme::ScrollBarSpec,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
+    Event, Key, MouseButton, Rect, Size, SizePolicy, SizePolicy2D,
 };
 
 pub use crate::theme::Orientation;
 
+// FIXME: hardcoded values, move tp theme
 const DEFAULT_LENGTH: f32 = 100.0;
 const DEFAULT_THICKNESS: f32 = 16.0;
 const MIN_THUMB_SIZE: f32 = 20.0;

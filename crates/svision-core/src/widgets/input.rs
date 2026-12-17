@@ -1,10 +1,21 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use crate::{
-    Event, FontSpec, Key, MouseButton, Size, SizePolicy, SizePolicy2D, impl_widget_any,
+    impl_widget_any,
     theme::InputSpec,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
+    Event, FontSpec, Key, MouseButton, Size, SizePolicy, SizePolicy2D,
 };
 
 type TextChangeHandler = Box<dyn FnMut(&str, &mut EventCtx)>;
+
+// FIXME: add menu
+// FIXME: add undo support
+// FIXME: add password+peek
+// FIXME: add clear button
+// FIXME: add validators
+// FIXME: add selection support
 
 /// A single-line text input field.
 ///
@@ -217,7 +228,9 @@ impl Widget for Input {
         let cursor_x = if self.text.is_empty() {
             0.0
         } else {
-            ctx.ui.measure_text(&self.text[..self.cursor.min(self.text.len())], &font).width
+            ctx.ui
+                .measure_text(&self.text[..self.cursor.min(self.text.len())], &font)
+                .width
         };
 
         let spec = InputSpec {

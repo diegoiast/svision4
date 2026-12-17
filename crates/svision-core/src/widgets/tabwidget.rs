@@ -1,10 +1,21 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use crate::{
-    Event, EventCtx, Rect, Size, SizePolicy, SizePolicy2D, impl_widget_any,
+    impl_widget_any,
     widget::{ArrangeCtx, MeasureCtx, PaintCtx, Widget},
-    widgets::{Stack, TAB_HEIGHT, TabBar, TabOrientation},
+    widgets::{Stack, TabBar, TabOrientation, TAB_HEIGHT},
+    Event, EventCtx, Rect, Size, SizePolicy, SizePolicy2D,
 };
 
 type TabChangeHandler = Box<dyn FnMut(usize, &mut EventCtx)>;
+
+// FIXME: add support for colored buttons
+// FIXME: add support for alt+{0-9}
+// FIXME: add support for icons
+// FIXME: add support for reorder
+// FIXME: add support for tooltips
+// FIXME: add support for leading/trailing widgets
 
 /// A tabbed container: a tab bar on top and a stack of pages below.
 ///
@@ -114,12 +125,22 @@ impl TabWidget {
 
     fn strip_rect(&self, bounds: Rect, strip_size: Size) -> Rect {
         match self.orientation {
-            TabOrientation::North => Rect::new(bounds.x, bounds.y, bounds.width, strip_size.height.min(bounds.height)),
+            TabOrientation::North => Rect::new(
+                bounds.x,
+                bounds.y,
+                bounds.width,
+                strip_size.height.min(bounds.height),
+            ),
             TabOrientation::South => {
                 let h = strip_size.height.min(bounds.height);
                 Rect::new(bounds.x, bounds.bottom() - h, bounds.width, h)
             }
-            TabOrientation::West | TabOrientation::WestVertical => Rect::new(bounds.x, bounds.y, strip_size.width.min(bounds.width), bounds.height),
+            TabOrientation::West | TabOrientation::WestVertical => Rect::new(
+                bounds.x,
+                bounds.y,
+                strip_size.width.min(bounds.width),
+                bounds.height,
+            ),
             TabOrientation::East | TabOrientation::EastVertical => {
                 let w = strip_size.width.min(bounds.width);
                 Rect::new(bounds.right() - w, bounds.y, w, bounds.height)
@@ -131,19 +152,39 @@ impl TabWidget {
         match self.orientation {
             TabOrientation::North => {
                 let h = strip_size.height.min(bounds.height);
-                Rect::new(bounds.x, bounds.y + h, bounds.width, (bounds.height - h).max(0.0))
+                Rect::new(
+                    bounds.x,
+                    bounds.y + h,
+                    bounds.width,
+                    (bounds.height - h).max(0.0),
+                )
             }
             TabOrientation::South => {
                 let h = strip_size.height.min(bounds.height);
-                Rect::new(bounds.x, bounds.y, bounds.width, (bounds.height - h).max(0.0))
+                Rect::new(
+                    bounds.x,
+                    bounds.y,
+                    bounds.width,
+                    (bounds.height - h).max(0.0),
+                )
             }
             TabOrientation::West | TabOrientation::WestVertical => {
                 let w = strip_size.width.min(bounds.width);
-                Rect::new(bounds.x + w, bounds.y, (bounds.width - w).max(0.0), bounds.height)
+                Rect::new(
+                    bounds.x + w,
+                    bounds.y,
+                    (bounds.width - w).max(0.0),
+                    bounds.height,
+                )
             }
             TabOrientation::East | TabOrientation::EastVertical => {
                 let w = strip_size.width.min(bounds.width);
-                Rect::new(bounds.x, bounds.y, (bounds.width - w).max(0.0), bounds.height)
+                Rect::new(
+                    bounds.x,
+                    bounds.y,
+                    (bounds.width - w).max(0.0),
+                    bounds.height,
+                )
             }
         }
     }
@@ -171,26 +212,46 @@ impl Widget for TabWidget {
         let strip = self.tab_bar.measure(ctx, Size::ZERO);
         let content = self.stack.min_size(ctx, Size::ZERO);
         if self.orientation.is_vertical() {
-            Size::new(strip.width + content.width, strip.height.max(content.height))
+            Size::new(
+                strip.width + content.width,
+                strip.height.max(content.height),
+            )
         } else {
-            Size::new(strip.width.max(content.width), strip.height + content.height)
+            Size::new(
+                strip.width.max(content.width),
+                strip.height + content.height,
+            )
         }
     }
 
     fn measure(&mut self, ctx: &mut MeasureCtx, available: Size) -> Size {
         let strip = self.tab_bar.measure(ctx, available);
         let content_available = if self.orientation.is_vertical() {
-            let w = if available.width.is_finite() { (available.width - strip.width).max(0.0) } else { f32::INFINITY };
+            let w = if available.width.is_finite() {
+                (available.width - strip.width).max(0.0)
+            } else {
+                f32::INFINITY
+            };
             Size::new(w, available.height)
         } else {
-            let h = if available.height.is_finite() { (available.height - strip.height).max(0.0) } else { f32::INFINITY };
+            let h = if available.height.is_finite() {
+                (available.height - strip.height).max(0.0)
+            } else {
+                f32::INFINITY
+            };
             Size::new(available.width, h)
         };
         let content = self.stack.measure(ctx, content_available);
         if self.orientation.is_vertical() {
-            Size::new(strip.width + content.width, strip.height.max(content.height))
+            Size::new(
+                strip.width + content.width,
+                strip.height.max(content.height),
+            )
         } else {
-            Size::new(strip.width.max(content.width), strip.height + content.height)
+            Size::new(
+                strip.width.max(content.width),
+                strip.height + content.height,
+            )
         }
     }
 

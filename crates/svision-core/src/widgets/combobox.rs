@@ -1,10 +1,14 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use crate::{
-    Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
     impl_widget_any,
     theme::{ComboBoxHeaderSpec, ComboBoxItemSpec},
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
+    Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
 };
 
+// FIXME: hardcoded values, should move to the theme
 const HEADER_HEIGHT: f32 = 36.0;
 const ITEM_HEIGHT: f32 = 32.0;
 
@@ -227,6 +231,7 @@ impl Widget for ComboBox {
         let text = self
             .selected_text()
             .or(self.placeholder.as_deref())
+            // FIXME: i18n
             .unwrap_or("Select...");
         let text_size = ctx.measure_text(text, &font);
         let width = (text_size.width + 12.0 + 12.0 + 20.0).max(self.min_width);
@@ -253,6 +258,7 @@ impl Widget for ComboBox {
         let text = self
             .selected_text()
             .or(self.placeholder.as_deref())
+            // FIXME: i18n
             .unwrap_or("Select...");
         let header_spec = ComboBoxHeaderSpec {
             text,
@@ -324,6 +330,7 @@ impl Widget for ComboBox {
                     true
                 }
             }
+            // FIXME: add support to home, end, page-up/down. Control modifiers
             Event::KeyDown { key, .. } if ctx.state.focused => match key {
                 Key::Enter | Key::Space => {
                     if self.open {

@@ -1,3 +1,6 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 mod button;
 pub mod checkbox;
 mod column;
@@ -17,6 +20,7 @@ pub use button::Button;
 pub type HBoxLayout = Row;
 pub type VBoxLayout = Column;
 
+pub use crate::theme::TabOrientation;
 pub use checkbox::Checkbox;
 pub use column::Column;
 pub use combobox::ComboBox;
@@ -28,8 +32,7 @@ pub use row::Row;
 pub use scrollbar::{Orientation, ScrollBar};
 pub use spacer::Spacer;
 pub use stack::Stack;
-pub use tabbar::{TAB_HEIGHT, TabBar};
-pub use crate::theme::TabOrientation;
+pub use tabbar::{TabBar, TAB_HEIGHT};
 pub use tabwidget::TabWidget;
 
 /// Alignment along either axis.

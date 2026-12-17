@@ -1,3 +1,6 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com
+// SPDX-License-Identifier: MIT
+
 use crate::{Color, Point, Rect, Size};
 
 /// Pluggable drawing surface.

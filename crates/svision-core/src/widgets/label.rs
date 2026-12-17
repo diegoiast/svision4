@@ -1,6 +1,11 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use crate::{
-    Color, FontSpec, Size, SizePolicy, SizePolicy2D, TextAlign, impl_widget_any, theme::LabelSpec,
+    impl_widget_any,
+    theme::LabelSpec,
     widget::{MeasureCtx, PaintCtx, Widget},
+    Color, FontSpec, Size, SizePolicy, SizePolicy2D, TextAlign,
 };
 
 /// A non-interactive text label.
@@ -89,7 +94,8 @@ impl Widget for Label {
             muted: self.muted,
             align: self.align,
         };
-        ctx.theme.draw_label(&mut *ctx.rasterizer, ctx.bounds, &spec);
+        ctx.theme
+            .draw_label(&mut *ctx.rasterizer, ctx.bounds, &spec);
     }
 
     impl_widget_any!();

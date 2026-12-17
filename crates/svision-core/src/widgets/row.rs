@@ -1,7 +1,13 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use crate::{
-    Align, Color, Insets, Rect, Size, Theme, impl_widget_any,
+    impl_widget_any,
     widget::{ArrangeCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget},
+    Align, Color, Insets, Rect, Size, Theme,
 };
+
+// FIXME: is this a layout? should we move to a layout?
 
 pub struct Row {
     padding: Option<Insets>,
@@ -283,10 +289,12 @@ impl Widget for Row {
 
     fn paint(&self, ctx: &mut PaintCtx) {
         if let Some(color) = self.background {
-            ctx.theme.draw_container_background(&mut *ctx.rasterizer, ctx.bounds, color);
+            ctx.theme
+                .draw_container_background(&mut *ctx.rasterizer, ctx.bounds, color);
         }
         if self.debug && ctx.state.layout_debug {
-            ctx.theme.draw_layout_debug(&mut *ctx.rasterizer, ctx.bounds);
+            ctx.theme
+                .draw_layout_debug(&mut *ctx.rasterizer, ctx.bounds);
         }
     }
 

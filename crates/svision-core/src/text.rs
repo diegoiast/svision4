@@ -73,7 +73,7 @@ impl TextEngine for ApproxTextEngine {
 
 /// Orientation of rendered text.
 ///
-/// This mirrors the C++ painter's text orientations used by vertical tabs.
+/// Text orientations supported by the rasterizer for vertical tabs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextOrientation {
     #[default]

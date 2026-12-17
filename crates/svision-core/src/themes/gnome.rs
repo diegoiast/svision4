@@ -1,3 +1,6 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use crate::{
     button_state::ButtonState,
     painter::Painter,
@@ -141,7 +144,16 @@ impl Theme for GnomeTheme {
             rasterizer.fill_rect(rect, bg);
         }
 
-        self.draw_tab_label(rasterizer, rect, tab, is_selected, is_hovered, font, bold, orientation);
+        self.draw_tab_label(
+            rasterizer,
+            rect,
+            tab,
+            is_selected,
+            is_hovered,
+            font,
+            bold,
+            orientation,
+        );
         // GNOME draws no selection indicator bar.
     }
 
@@ -180,7 +192,11 @@ impl Theme for GnomeTheme {
         let radius = 5.0;
 
         let bg = if !enabled {
-            if checked { self.surface_pressed() } else { self.surface() }
+            if checked {
+                self.surface_pressed()
+            } else {
+                self.surface()
+            }
         } else if checked {
             match interaction {
                 ButtonState::ClickedInside => self.accent_pressed(),
@@ -199,7 +215,10 @@ impl Theme for GnomeTheme {
         let border_color = if !enabled {
             self.border()
         } else if checked
-            || matches!(interaction, ButtonState::Hovered | ButtonState::ClickedInside)
+            || matches!(
+                interaction,
+                ButtonState::Hovered | ButtonState::ClickedInside
+            )
         {
             self.accent()
         } else {
@@ -207,7 +226,11 @@ impl Theme for GnomeTheme {
         };
         rasterizer.stroke_round_rect(box_rect, radius, border_color, 1.0);
 
-        let mark_color = if enabled { self.accent_text() } else { self.text_muted() };
+        let mark_color = if enabled {
+            self.accent_text()
+        } else {
+            self.text_muted()
+        };
         if partial {
             let cy = box_rect.y + side / 2.0;
             rasterizer.draw_line(
@@ -237,11 +260,20 @@ impl Theme for GnomeTheme {
             let font = FontSpec::new(self.font_size());
             let text_x = rect.x + side + gap;
             let text_y = rect.y + (rect.height - label_size.height) / 2.0;
-            let color = if enabled { self.text() } else { self.text_muted() };
+            let color = if enabled {
+                self.text()
+            } else {
+                self.text_muted()
+            };
             rasterizer.draw_text(label, Point::new(text_x, text_y), &font, color);
         }
         if enabled && focused {
-            let ring = Rect::new(box_rect.x - 2.0, box_rect.y - 2.0, box_rect.width + 4.0, box_rect.height + 4.0);
+            let ring = Rect::new(
+                box_rect.x - 2.0,
+                box_rect.y - 2.0,
+                box_rect.width + 4.0,
+                box_rect.height + 4.0,
+            );
             rasterizer.stroke_round_rect(ring, radius + 2.0, self.focus(), 2.0);
         }
     }
@@ -314,5 +346,4 @@ impl Theme for GnomeTheme {
             draw_dotted_rect(rasterizer, rect, self.focus(), 1.0);
         }
     }
-
 }

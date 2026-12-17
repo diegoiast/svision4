@@ -1,9 +1,12 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use crate::{
-    Color, FontSpec, Point, Rect,
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
     theme::{BaseTheme, FrameKind, Palette, RadioButtonSpec, TabOrientation, TabSpec, Theme},
+    Color, FontSpec, Point, Rect,
 };
 
 /// The Windows 95 light palette: silver surfaces, hard edges, navy accent.
@@ -127,25 +130,63 @@ impl Windows95Theme {
         let bx1 = if draw_left { x } else { x + 1.0 };
         let bx2 = if draw_right { x + w - 1.0 } else { x + w - 2.0 };
         let ly1 = if draw_top { y } else { y + 1.0 };
-        let ly2 = if draw_bottom { y + h - 1.0 } else { y + h - 2.0 };
+        let ly2 = if draw_bottom {
+            y + h - 1.0
+        } else {
+            y + h - 2.0
+        };
         let ry1 = if draw_top { y } else { y + 1.0 };
-        let ry2 = if draw_bottom { y + h - 1.0 } else { y + h - 2.0 };
+        let ry2 = if draw_bottom {
+            y + h - 1.0
+        } else {
+            y + h - 2.0
+        };
 
         if draw_top {
             rasterizer.draw_line(Point::new(tx1, y), Point::new(tx2, y), tl_outer, 1.0);
-            rasterizer.draw_line(Point::new(tx1 + 1.0, y + 1.0), Point::new(tx2 - 1.0, y + 1.0), tl_inner, 1.0);
+            rasterizer.draw_line(
+                Point::new(tx1 + 1.0, y + 1.0),
+                Point::new(tx2 - 1.0, y + 1.0),
+                tl_inner,
+                1.0,
+            );
         }
         if draw_left {
             rasterizer.draw_line(Point::new(x, ly1), Point::new(x, ly2), tl_outer, 1.0);
-            rasterizer.draw_line(Point::new(x + 1.0, ly1 + 1.0), Point::new(x + 1.0, ly2 - 1.0), tl_inner, 1.0);
+            rasterizer.draw_line(
+                Point::new(x + 1.0, ly1 + 1.0),
+                Point::new(x + 1.0, ly2 - 1.0),
+                tl_inner,
+                1.0,
+            );
         }
         if draw_bottom {
-            rasterizer.draw_line(Point::new(bx1, y + h - 1.0), Point::new(bx2, y + h - 1.0), br_outer, 1.0);
-            rasterizer.draw_line(Point::new(bx1 + 1.0, y + h - 2.0), Point::new(bx2 - 1.0, y + h - 2.0), br_inner, 1.0);
+            rasterizer.draw_line(
+                Point::new(bx1, y + h - 1.0),
+                Point::new(bx2, y + h - 1.0),
+                br_outer,
+                1.0,
+            );
+            rasterizer.draw_line(
+                Point::new(bx1 + 1.0, y + h - 2.0),
+                Point::new(bx2 - 1.0, y + h - 2.0),
+                br_inner,
+                1.0,
+            );
         }
         if draw_right {
-            rasterizer.draw_line(Point::new(x + w - 1.0, ry1), Point::new(x + w - 1.0, ry2), br_outer, 1.0);
-            rasterizer.draw_line(Point::new(x + w - 2.0, ry1 + 1.0), Point::new(x + w - 2.0, ry2 - 1.0), br_inner, 1.0);
+            rasterizer.draw_line(
+                Point::new(x + w - 1.0, ry1),
+                Point::new(x + w - 1.0, ry2),
+                br_outer,
+                1.0,
+            );
+            rasterizer.draw_line(
+                Point::new(x + w - 2.0, ry1 + 1.0),
+                Point::new(x + w - 2.0, ry2 - 1.0),
+                br_inner,
+                1.0,
+            );
         }
     }
 }
@@ -164,13 +205,7 @@ impl Theme for Windows95Theme {
         Color::hex(0xffffff)
     }
 
-    fn draw_frame(
-        &self,
-        painter: &mut dyn Painter,
-        rect: Rect,
-        kind: FrameKind,
-        _focused: bool,
-    ) {
+    fn draw_frame(&self, painter: &mut dyn Painter, rect: Rect, kind: FrameKind, _focused: bool) {
         // Windows 95: raised border — top/left edges are light (highlight),
         // bottom/right edges are dark (shadow). Double frame for normal
         // buttons, triple frame for default buttons.
@@ -343,5 +378,4 @@ impl Theme for Windows95Theme {
         // Windows 95 does not use a dotted focus frame.
         let _ = focused;
     }
-
 }

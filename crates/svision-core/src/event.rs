@@ -1,5 +1,10 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use crate::Point;
 
+// FIXME: add support for forward, backward mouse buttons
+//
 /// Mouse buttons understood by the widget layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MouseButton {
@@ -30,6 +35,7 @@ pub enum Key {
     Other,
 }
 
+// FIXME: left/right control+shift keys support
 /// Modifier state at the time of an event.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modifiers {
@@ -39,6 +45,7 @@ pub struct Modifiers {
     pub meta: bool,
 }
 
+// FIXME: how would drag, or touch events work?
 /// Platform-independent input event.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {

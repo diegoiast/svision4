@@ -1,6 +1,12 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
+// FIXME: Should we move to layouts subdir?
+
 use crate::{
-    Size, SizePolicy, SizePolicy2D, impl_widget_any,
+    impl_widget_any,
     widget::{MeasureCtx, Widget},
+    Size, SizePolicy, SizePolicy2D,
 };
 
 /// An invisible, fixed-size gap.

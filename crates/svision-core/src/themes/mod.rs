@@ -1,3 +1,6 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 pub mod gnome;
 pub mod macos;
 pub mod material;
@@ -30,6 +33,9 @@ pub enum Style {
     Material,
 }
 
+// FIXME: This feels very hardcoded, all this module is smells like cannot
+// FIXME: be upgraded, added at runtime by consumers of this library.
+
 impl Style {
     /// All built-in styles.
     pub const ALL: [Style; 6] = [
@@ -56,12 +62,48 @@ impl Style {
     /// The default palette for this style in the requested appearance.
     pub fn palette(self, dark: bool) -> Palette {
         match self {
-            Style::Windows11 => if dark { windows11::DARK_PALETTE } else { windows11::LIGHT_PALETTE },
-            Style::Windows95 => if dark { windows95::DARK_PALETTE } else { windows95::LIGHT_PALETTE },
-            Style::Plasma => if dark { plasma::DARK_PALETTE } else { plasma::LIGHT_PALETTE },
-            Style::Gnome => if dark { gnome::DARK_PALETTE } else { gnome::LIGHT_PALETTE },
-            Style::MacOS => if dark { macos::DARK_PALETTE } else { macos::LIGHT_PALETTE },
-            Style::Material => if dark { material::DARK_PALETTE } else { material::LIGHT_PALETTE },
+            Style::Windows11 => {
+                if dark {
+                    windows11::DARK_PALETTE
+                } else {
+                    windows11::LIGHT_PALETTE
+                }
+            }
+            Style::Windows95 => {
+                if dark {
+                    windows95::DARK_PALETTE
+                } else {
+                    windows95::LIGHT_PALETTE
+                }
+            }
+            Style::Plasma => {
+                if dark {
+                    plasma::DARK_PALETTE
+                } else {
+                    plasma::LIGHT_PALETTE
+                }
+            }
+            Style::Gnome => {
+                if dark {
+                    gnome::DARK_PALETTE
+                } else {
+                    gnome::LIGHT_PALETTE
+                }
+            }
+            Style::MacOS => {
+                if dark {
+                    macos::DARK_PALETTE
+                } else {
+                    macos::LIGHT_PALETTE
+                }
+            }
+            Style::Material => {
+                if dark {
+                    material::DARK_PALETTE
+                } else {
+                    material::LIGHT_PALETTE
+                }
+            }
         }
     }
 
@@ -80,12 +122,48 @@ impl Style {
     /// The theme for this style in the requested appearance.
     pub fn theme(self, dark: bool) -> Rc<dyn Theme> {
         match self {
-            Style::Windows11 => if dark { Rc::new(windows11::Windows11Theme::dark()) } else { Rc::new(windows11::Windows11Theme::light()) },
-            Style::Windows95 => if dark { Rc::new(windows95::Windows95Theme::dark()) } else { Rc::new(windows95::Windows95Theme::light()) },
-            Style::Plasma => if dark { Rc::new(plasma::PlasmaTheme::dark()) } else { Rc::new(plasma::PlasmaTheme::light()) },
-            Style::Gnome => if dark { Rc::new(gnome::GnomeTheme::dark()) } else { Rc::new(gnome::GnomeTheme::light()) },
-            Style::MacOS => if dark { Rc::new(macos::MacOSTheme::dark()) } else { Rc::new(macos::MacOSTheme::light()) },
-            Style::Material => if dark { Rc::new(material::MaterialTheme::dark()) } else { Rc::new(material::MaterialTheme::light()) },
+            Style::Windows11 => {
+                if dark {
+                    Rc::new(windows11::Windows11Theme::dark())
+                } else {
+                    Rc::new(windows11::Windows11Theme::light())
+                }
+            }
+            Style::Windows95 => {
+                if dark {
+                    Rc::new(windows95::Windows95Theme::dark())
+                } else {
+                    Rc::new(windows95::Windows95Theme::light())
+                }
+            }
+            Style::Plasma => {
+                if dark {
+                    Rc::new(plasma::PlasmaTheme::dark())
+                } else {
+                    Rc::new(plasma::PlasmaTheme::light())
+                }
+            }
+            Style::Gnome => {
+                if dark {
+                    Rc::new(gnome::GnomeTheme::dark())
+                } else {
+                    Rc::new(gnome::GnomeTheme::light())
+                }
+            }
+            Style::MacOS => {
+                if dark {
+                    Rc::new(macos::MacOSTheme::dark())
+                } else {
+                    Rc::new(macos::MacOSTheme::light())
+                }
+            }
+            Style::Material => {
+                if dark {
+                    Rc::new(material::MaterialTheme::dark())
+                } else {
+                    Rc::new(material::MaterialTheme::light())
+                }
+            }
         }
     }
 }
@@ -94,4 +172,3 @@ impl Style {
 pub fn default_theme() -> Rc<dyn Theme> {
     Style::Plasma.theme(false)
 }
-

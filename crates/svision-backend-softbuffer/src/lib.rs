@@ -1,3 +1,6 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 //! softbuffer presentation backend.
 //!
 //! This pairs [`SoftRasterizer`](svision_raster_soft::SoftRasterizer) with

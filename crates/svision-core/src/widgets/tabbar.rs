@@ -1,9 +1,14 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use crate::{
-    Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D, TabSpec, Ui,
     impl_widget_any,
     theme::TabOrientation,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
+    Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D, TabSpec, Ui,
 };
+
+// FIXME: hardcoded values, move to the theme
 
 /// Height of a horizontal tab strip / width of a vertical tab strip.
 pub const TAB_HEIGHT: f32 = 34.0;
@@ -156,7 +161,8 @@ impl TabBar {
             let mut y = bounds.y;
             for size in &self.measured {
                 let height = size.width + self.tab_padding_h * 2.0;
-                self.tab_rects.push(Rect::new(bounds.x, y, thickness, height));
+                self.tab_rects
+                    .push(Rect::new(bounds.x, y, thickness, height));
                 y += height;
             }
         } else if self.orientation.is_vertical() {
@@ -164,14 +170,16 @@ impl TabBar {
             let mut y = bounds.y;
             for size in &self.measured {
                 let height = (size.height + self.tab_padding_v * 2.0).max(TAB_HEIGHT);
-                self.tab_rects.push(Rect::new(bounds.x, y, thickness, height));
+                self.tab_rects
+                    .push(Rect::new(bounds.x, y, thickness, height));
                 y += height;
             }
         } else {
             let mut x = bounds.x;
             for size in &self.measured {
                 let width = (size.width + self.tab_padding_h * 2.0).max(TAB_MIN_WIDTH);
-                self.tab_rects.push(Rect::new(x, bounds.y, width, bounds.height));
+                self.tab_rects
+                    .push(Rect::new(x, bounds.y, width, bounds.height));
                 x += width;
             }
         }
@@ -337,18 +345,31 @@ impl Widget for TabBar {
                 }
                 false
             }
+            // FIXME: alt+left/right? tab? need to think about tab navigation
             Event::KeyDown { key, .. } if ctx.state.focused => {
                 let last = self.titles.len().saturating_sub(1);
                 let vertical = self.orientation.is_vertical();
-                let (prev_key, next_key) = if vertical { (Key::Up, Key::Down) } else { (Key::Left, Key::Right) };
+                let (prev_key, next_key) = if vertical {
+                    (Key::Up, Key::Down)
+                } else {
+                    (Key::Left, Key::Right)
+                };
                 match key {
                     k if *k == prev_key => {
-                        let next = if self.selected == 0 { last } else { self.selected - 1 };
+                        let next = if self.selected == 0 {
+                            last
+                        } else {
+                            self.selected - 1
+                        };
                         self.select(next, ctx);
                         true
                     }
                     k if *k == next_key => {
-                        let next = if self.selected >= last { 0 } else { self.selected + 1 };
+                        let next = if self.selected >= last {
+                            0
+                        } else {
+                            self.selected + 1
+                        };
                         self.select(next, ctx);
                         true
                     }

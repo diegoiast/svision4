@@ -1,7 +1,11 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use crate::{
-    ButtonState, Event, FontSpec, Insets, Key, MouseButton, Size, SizePolicy, SizePolicy2D,
-    impl_widget_any, theme::ButtonSpec,
+    impl_widget_any,
+    theme::ButtonSpec,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
+    ButtonState, Event, FontSpec, Insets, Key, MouseButton, Size, SizePolicy, SizePolicy2D,
 };
 use std::time::{Duration, Instant};
 

@@ -1,13 +1,16 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use std::any::Any;
 use std::rc::Rc;
 
 use crate::{
-    FontSpec, Insets, Rect, Size,
     button_state::ButtonState,
     event::Event,
     text::TextRasterizer,
     theme::Theme,
     ui::{Ui, WidgetHandle, WidgetId},
+    FontSpec, Insets, Rect, Size,
 };
 
 /// Qt-inspired size policy for one dimension.

@@ -1,3 +1,7 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
+// TODO: do we need them to be float? Will this optimize sonething?
 /// Straight (non-premultiplied) RGBA color.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Color {

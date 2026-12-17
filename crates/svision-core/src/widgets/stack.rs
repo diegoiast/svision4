@@ -1,7 +1,10 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use crate::{
-    Align, Color, Insets, Rect, Size, SizePolicy, SizePolicy2D, Theme, WidgetHandle,
     impl_widget_any,
     widget::{ArrangeCtx, MeasureCtx, PaintCtx, Widget},
+    Align, Color, Insets, Rect, Size, SizePolicy, SizePolicy2D, Theme, WidgetHandle,
 };
 
 /// Overlays its children so that only one of them is visible at a time.
@@ -145,8 +148,7 @@ impl Widget for Stack {
         let mut width = 0.0f32;
         let mut height = 0.0f32;
         for child in ctx.children().to_vec() {
-            let child_size =
-                ctx.measure_child(child, Size::new(content_width, f32::INFINITY));
+            let child_size = ctx.measure_child(child, Size::new(content_width, f32::INFINITY));
             width = width.max(child_size.width);
             height = height.max(child_size.height);
         }
@@ -202,7 +204,8 @@ impl Widget for Stack {
 
     fn paint(&self, ctx: &mut PaintCtx) {
         if let Some(color) = self.background {
-            ctx.theme.draw_container_background(&mut *ctx.rasterizer, ctx.bounds, color);
+            ctx.theme
+                .draw_container_background(&mut *ctx.rasterizer, ctx.bounds, color);
         }
     }
 

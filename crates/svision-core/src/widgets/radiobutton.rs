@@ -1,8 +1,11 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use crate::{
-    Event, FontSpec, Key, MouseButton, Rect, Ui, WidgetHandle, WidgetId,
     geometry::Size,
     theme::RadioButtonSpec,
     widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget},
+    Event, FontSpec, Key, MouseButton, Rect, Ui, WidgetHandle, WidgetId,
 };
 
 /// A single radio button.

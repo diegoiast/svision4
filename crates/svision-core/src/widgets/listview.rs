@@ -1,17 +1,23 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
 use crate::{
-    Event, Key, MouseButton, Point, Rect, ScrollBar, Size, SizePolicy, SizePolicy2D,
     impl_widget_any,
     theme::ListItemSpec,
     widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
+    Event, Key, MouseButton, Point, Rect, ScrollBar, Size, SizePolicy, SizePolicy2D,
 };
 use std::cell::RefCell;
 use std::time::Instant;
 
+// FIXME: hardcoded values need to be on the theme
 const ITEM_HEIGHT: f32 = 32.0;
 const DEFAULT_HEIGHT: f32 = 120.0;
 const SCROLLBAR_WIDTH: f32 = 16.0;
 
 type SelectionHandler = Box<dyn FnMut(Option<usize>)>;
+
+// FIXME: can we add widgets?
 
 pub struct ListView {
     items: Vec<String>,
@@ -107,7 +113,10 @@ impl ListView {
                 .map(|(index, _)| index)
                 .collect()
         };
-        if self.selected.is_some_and(|index| index >= self.visible.len()) {
+        if self
+            .selected
+            .is_some_and(|index| index >= self.visible.len())
+        {
             self.selected = None;
         }
     }
