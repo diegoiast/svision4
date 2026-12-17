@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -3108,4 +3108,163 @@ fn timer_can_drive_a_progress_bar() {
     }
     assert!((bar.with(|b: &ProgressBar| b.current_value()) - 0.4).abs() < 1e-5);
     assert!(ui.take_dirty(), "the change asks for a repaint");
+}
+
+// ---- Slider ----
+
+#[test]
+fn slider_defaults_and_clamping() {
+    let mut slider = Slider::horizontal();
+    assert_eq!((slider.minimum(), slider.maximum()), (0.0, 100.0));
+    assert_eq!(slider.current_value(), 0.0);
+    assert!(slider.set_value(50.0));
+    assert!(!slider.set_value(50.0), "same value is no change");
+    slider.set_value(150.0);
+    assert_eq!(slider.current_value(), 100.0);
+    slider.set_value(-50.0);
+    assert_eq!(slider.current_value(), 0.0);
+    slider.set_value(f32::NAN);
+    assert_eq!(slider.current_value(), 0.0);
+
+    slider.set_range(10.0, 20.0);
+    assert_eq!(slider.current_value(), 10.0, "clamped into the new range");
+    slider.set_range(5.0, 1.0);
+    assert_eq!((slider.minimum(), slider.maximum()), (1.0, 5.0), "swapped");
+    assert_eq!(slider.current_value(), 5.0);
+}
+
+/// A slider in a padded column, plus the values its callback reported.
+fn single_slider(ui: &Ui, slider: Slider) -> (TypedWidgetHandle<Slider>, Rc<RefCell<Vec<f32>>>) {
+    ui.set_size(Size::new(220.0, 220.0));
+    // Start, not Stretch, so a vertical slider keeps its own width.
+    let root = ui.set_root(Column::new().padding(10.0).align(Align::Start));
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let log = changes.clone();
+    let slider = ui
+        .add_child(&root, slider.on_change(move |value, _| log.borrow_mut().push(value)))
+        .cast::<Slider>()
+        .expect("slider");
+    ui.layout();
+    (slider, changes)
+}
+
+fn slider_value(slider: &TypedWidgetHandle<Slider>) -> f32 {
+    slider.with(|s: &Slider| s.current_value())
+}
+
+#[test]
+fn slider_size_comes_from_the_theme() {
+    let ui = Ui::new();
+    let (slider, _) = single_slider(&ui, Slider::horizontal());
+    let metrics = ui.theme().slider_metrics();
+    assert_eq!(slider.bounds().height, metrics.thickness);
+    assert_eq!(slider.bounds().width, 200.0, "expands along its axis");
+
+    let ui = Ui::new();
+    let (slider, _) = single_slider(&ui, Slider::vertical());
+    assert_eq!(slider.bounds().width, metrics.thickness);
+
+    let ui = Ui::new();
+    ui.set_theme(Rc::new(Windows95Theme::light()));
+    let (slider, _) = single_slider(&ui, Slider::horizontal());
+    assert_eq!(slider.bounds().height, 24.0, "Windows95 trackbar");
+}
+
+#[test]
+fn slider_click_and_drag_set_the_value() {
+    let ui = Ui::new();
+    let (slider, changes) = single_slider(&ui, Slider::horizontal());
+    let b = slider.bounds();
+    let y = b.center().y;
+
+    press(&ui, b.center());
+    let middle = slider_value(&slider);
+    assert!((middle - 50.0).abs() < 0.5, "middle click is about 50, got {middle}");
+    assert_eq!(ui.focused(), Some(slider.id()), "clicking focuses");
+
+    // Dragging keeps working past the ends, clamped.
+    move_to(&ui, Point::new(b.right() + 50.0, y));
+    assert_eq!(slider_value(&slider), 100.0);
+    move_to(&ui, Point::new(b.x - 50.0, y));
+    assert_eq!(slider_value(&slider), 0.0);
+    release(&ui, Point::new(b.x - 50.0, y));
+
+    // After release, moving does nothing.
+    move_to(&ui, b.center());
+    assert_eq!(slider_value(&slider), 0.0);
+    assert_eq!(changes.borrow().as_slice(), &[middle, 100.0, 0.0]);
+}
+
+#[test]
+fn vertical_slider_grows_upwards() {
+    let ui = Ui::new();
+    let (slider, _) = single_slider(&ui, Slider::vertical());
+    let b = slider.bounds();
+    click(&ui, Point::new(b.center().x, b.y + 1.0));
+    assert_eq!(slider_value(&slider), 100.0, "top is the maximum");
+    click(&ui, Point::new(b.center().x, b.bottom() - 1.0));
+    assert_eq!(slider_value(&slider), 0.0, "bottom is the minimum");
+}
+
+#[test]
+fn slider_handle_follows_the_value() {
+    let ui = Ui::new();
+    let (slider, _) = single_slider(&ui, Slider::horizontal().value(25.0));
+    let metrics = ui.theme().slider_metrics();
+    let b = slider.bounds();
+    let handle = slider.with(|s: &Slider| s.handle_rect(b, metrics));
+    let travel = b.width - metrics.handle_length;
+    assert_eq!(handle.x, b.x + travel * 0.25);
+
+    // Clicking the handle's centre keeps the value.
+    click(&ui, handle.center());
+    assert!((slider_value(&slider) - 25.0).abs() < 0.01);
+}
+
+fn key(ui: &Ui, key: Key) {
+    ui.dispatch(Event::KeyDown {
+        key,
+        modifiers: Modifiers::default(),
+    });
+}
+
+#[test]
+fn slider_keyboard() {
+    let ui = Ui::new();
+    let (slider, changes) = single_slider(&ui, Slider::horizontal().value(50.0));
+    key(&ui, Key::Right);
+    assert_eq!(slider_value(&slider), 50.0, "keys need focus");
+
+    ui.set_focus(Some(slider.id()));
+    key(&ui, Key::Right);
+    assert_eq!(slider_value(&slider), 55.0);
+    key(&ui, Key::Down);
+    assert_eq!(slider_value(&slider), 50.0);
+    key(&ui, Key::PageUp);
+    assert_eq!(slider_value(&slider), 70.0);
+    key(&ui, Key::End);
+    assert_eq!(slider_value(&slider), 100.0);
+    key(&ui, Key::Up);
+    key(&ui, Key::Home);
+    assert_eq!(slider_value(&slider), 0.0);
+    assert_eq!(changes.borrow().as_slice(), &[55.0, 50.0, 70.0, 100.0, 0.0], "only changes");
+}
+
+#[test]
+fn disabled_slider_ignores_input() {
+    let ui = Ui::new();
+    let (slider, changes) = single_slider(&ui, Slider::horizontal());
+    slider.set_enabled(false);
+    click(&ui, slider.bounds().center());
+    assert_eq!(slider_value(&slider), 0.0);
+    assert!(changes.borrow().is_empty());
+}
+
+#[test]
+fn set_value_does_not_fire_on_change() {
+    let ui = Ui::new();
+    let (slider, changes) = single_slider(&ui, Slider::horizontal());
+    slider.edit(|s: &mut Slider| s.set_value(30.0));
+    assert_eq!(slider_value(&slider), 30.0);
+    assert!(changes.borrow().is_empty());
 }

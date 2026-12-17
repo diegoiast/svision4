@@ -169,6 +169,11 @@ impl EventCtx {
         &self.ui
     }
 
+    /// The active theme.
+    pub fn theme(&self) -> Rc<dyn Theme> {
+        self.ui.theme()
+    }
+
     pub fn id(&self) -> WidgetId {
         self.id
     }

@@ -191,7 +191,40 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle) {
             }),
     );
 
-    placeholder(ui, &tab, "Slider + value label");
+    let sliders = ui.add_child(&tab, Row::new().spacing(12.0).padding(0.0).margin(0.0));
+    let horizontal = ui.add_child(&sliders, Column::new().spacing(6.0).padding(0.0).margin(0.0));
+    let value_label = ui
+        .add_child(&horizontal, Label::new("Value: 40"))
+        .cast::<Label>()
+        .expect("label");
+    let label = value_label.clone();
+    ui.add_child(
+        &horizontal,
+        Slider::horizontal()
+            .value(40.0)
+            .on_change(move |value, _ctx| {
+                label.edit(|label: &mut Label| label.set_text(format!("Value: {value:.0}")));
+            }),
+    );
+    let ranged_label = ui
+        .add_child(&horizontal, Label::new("Range -1..1: 0.00"))
+        .cast::<Label>()
+        .expect("label");
+    let label = ranged_label.clone();
+    ui.add_child(
+        &horizontal,
+        Slider::horizontal()
+            .range(-1.0, 1.0)
+            .on_change(move |value, _ctx| {
+                label.edit(|label: &mut Label| {
+                    label.set_text(format!("Range -1..1: {value:.2}"));
+                });
+            }),
+    );
+    let disabled = ui.add_child(&horizontal, Slider::horizontal().value(70.0));
+    disabled.set_enabled(false);
+    ui.add_child(&sliders, Slider::vertical().value(30.0));
+    ui.add_child(&sliders, Slider::vertical().value(80.0));
     placeholder(ui, &tab, "ImageWidget / pixmap icon");
 }
 

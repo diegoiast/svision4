@@ -5,7 +5,7 @@ use crate::{
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
-    theme::{draw_dotted_rect, BaseTheme, FrameKind, Palette, RadioButtonSpec, Theme},
+    theme::{draw_dotted_rect, BaseTheme, FrameKind, Palette, RadioButtonSpec, SliderMetrics, Theme},
     Color, FontSpec, Point, Rect,
 };
 
@@ -85,6 +85,10 @@ impl MaterialTheme {
 }
 
 impl Theme for MaterialTheme {
+    fn slider_metrics(&self) -> SliderMetrics {
+        SliderMetrics::square(18.0, 4.0)
+    }
+
     fn palette(&self) -> Palette {
         self.base.palette()
     }

@@ -195,6 +195,105 @@ pub struct TabSpec<'a> {
     pub close: Option<TabClose>,
 }
 
+/// Sizes of a slider, from [`Theme::slider_metrics`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SliderMetrics {
+    /// Size of the handle along the groove.
+    pub handle_length: f32,
+    /// Size of the handle across the groove.
+    pub handle_thickness: f32,
+    /// Thickness of the groove.
+    pub groove_thickness: f32,
+    /// Size of the whole slider across the groove (at least the handle's).
+    pub thickness: f32,
+    /// Length the slider asks for along the groove.
+    pub preferred_length: f32,
+}
+
+impl SliderMetrics {
+    /// Metrics for a square handle of `handle` and a groove of `groove`,
+    /// with 2px around the handle and the default preferred length.
+    pub const fn square(handle: f32, groove: f32) -> Self {
+        Self {
+            handle_length: handle,
+            handle_thickness: handle,
+            groove_thickness: groove,
+            thickness: handle + 4.0,
+            preferred_length: 100.0,
+        }
+    }
+}
+
+impl Default for SliderMetrics {
+    fn default() -> Self {
+        Self::square(16.0, 4.0)
+    }
+}
+
+/// A slider, as drawn by [`Theme::draw_slider`].
+#[derive(Clone, Copy, Debug)]
+pub struct SliderSpec {
+    /// Where the value sits in the range, from 0.0 to 1.0.
+    pub ratio: f32,
+    pub orientation: Orientation,
+    pub enabled: bool,
+    pub focused: bool,
+    pub hovered: bool,
+    pub pressed: bool,
+}
+
+/// Where a slider's handle sits in `rect` for a value at `ratio` (0.0 to
+/// 1.0) of its range. Vertical sliders grow upwards. Shared by the slider,
+/// to map clicks to values, and the themes, to draw it.
+pub fn slider_handle_rect(
+    rect: Rect,
+    ratio: f32,
+    orientation: Orientation,
+    metrics: SliderMetrics,
+) -> Rect {
+    let ratio = ratio.clamp(0.0, 1.0);
+    let (along, across) = (metrics.handle_length, metrics.handle_thickness);
+    match orientation {
+        Orientation::Horizontal => {
+            let travel = (rect.width - along).max(0.0);
+            Rect::new(
+                rect.x + travel * ratio,
+                rect.y + (rect.height - across) / 2.0,
+                along,
+                across,
+            )
+        }
+        Orientation::Vertical => {
+            let travel = (rect.height - along).max(0.0);
+            Rect::new(
+                rect.x + (rect.width - across) / 2.0,
+                rect.y + travel * (1.0 - ratio),
+                across,
+                along,
+            )
+        }
+    }
+}
+
+/// A slider's groove: centred across `rect`, along its whole length.
+pub fn slider_groove_rect(rect: Rect, orientation: Orientation, metrics: SliderMetrics) -> Rect {
+    let thickness = metrics.groove_thickness;
+    match orientation {
+        Orientation::Horizontal => Rect::new(
+            rect.x,
+            rect.y + (rect.height - thickness) / 2.0,
+            rect.width,
+            thickness,
+        ),
+        Orientation::Vertical => Rect::new(
+            rect.x + (rect.width - thickness) / 2.0,
+            rect.y,
+            thickness,
+            rect.height,
+        ),
+    }
+}
+
 /// A progress bar, as drawn by [`Theme::draw_progress_bar`].
 #[derive(Clone, Copy, Debug)]
 pub struct ProgressBarSpec {
@@ -876,6 +975,52 @@ pub trait Theme {
         // Keep a sliver of progress round instead of a squashed pill.
         let radius = radius.min(width / 2.0);
         rasterizer.fill_round_rect(Rect::new(rect.x, rect.y, width, rect.height), radius, fill);
+    }
+
+    /// Sizes of a slider's handle and groove.
+    fn slider_metrics(&self) -> SliderMetrics {
+        SliderMetrics::default()
+    }
+
+    /// Draws a slider: a rounded groove, accent-filled up to the handle, and
+    /// a rounded handle that is outlined in the accent color while hovered,
+    /// pressed or focused.
+    fn draw_slider(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &SliderSpec) {
+        let metrics = self.slider_metrics();
+        let groove = slider_groove_rect(rect, spec.orientation, metrics);
+        let handle = slider_handle_rect(rect, spec.ratio, spec.orientation, metrics);
+        let groove_radius = metrics.groove_thickness / 2.0;
+        rasterizer.fill_round_rect(groove, groove_radius, self.border());
+
+        // The part of the groove up to the handle's centre counts as done.
+        if spec.enabled {
+            let center = handle.center();
+            let done = match spec.orientation {
+                Orientation::Horizontal => {
+                    Rect::new(groove.x, groove.y, center.x - groove.x, groove.height)
+                }
+                Orientation::Vertical => {
+                    Rect::new(groove.x, center.y, groove.width, groove.bottom() - center.y)
+                }
+            };
+            if done.width > 0.0 && done.height > 0.0 {
+                rasterizer.fill_round_rect(done, groove_radius, self.accent());
+            }
+        }
+
+        let background = match (spec.enabled, spec.pressed, spec.hovered) {
+            (true, true, _) => self.surface_pressed(),
+            (true, false, true) => self.surface_hover(),
+            _ => self.surface(),
+        };
+        let outline = if spec.enabled && (spec.hovered || spec.pressed || spec.focused) {
+            self.accent()
+        } else {
+            self.border()
+        };
+        let radius = metrics.handle_length.min(metrics.handle_thickness) / 4.0;
+        rasterizer.fill_round_rect(handle, radius, background);
+        rasterizer.stroke_round_rect(handle, radius, outline, 1.0);
     }
 
     /// Draws a text label.

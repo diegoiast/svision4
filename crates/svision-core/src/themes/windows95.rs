@@ -6,7 +6,8 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        BaseTheme, FrameKind, Palette, ProgressBarSpec, RadioButtonSpec, TabOrientation, TabSpec,
+        slider_groove_rect, slider_handle_rect, BaseTheme, FrameKind, Palette,
+        ProgressBarSpec, RadioButtonSpec, SliderMetrics, SliderSpec, TabOrientation, TabSpec,
         Theme,
     },
     Color, FontSpec, Point, Rect,
@@ -201,6 +202,56 @@ impl Theme for Windows95Theme {
 
     fn progress_bar_height(&self) -> f32 {
         20.0
+    }
+
+    /// The classic trackbar thumb: narrow along the groove, tall across.
+    fn slider_metrics(&self) -> SliderMetrics {
+        SliderMetrics {
+            handle_length: 11.0,
+            handle_thickness: 21.0,
+            groove_thickness: 4.0,
+            thickness: 24.0,
+            preferred_length: 100.0,
+        }
+    }
+
+    /// Classic trackbar: a sunken groove and a raised rectangular thumb.
+    fn draw_slider(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &SliderSpec) {
+        let p = self.palette();
+        let metrics = self.slider_metrics();
+        let groove = slider_groove_rect(rect, spec.orientation, metrics);
+        let (left, top) = (groove.x, groove.y);
+        let (right, bottom) = (groove.right() - 1.0, groove.bottom() - 1.0);
+        rasterizer.fill_rect(groove, p.surface);
+        rasterizer.draw_line(Point::new(left, top), Point::new(right, top), p.frame_shadow, 1.0);
+        rasterizer.draw_line(Point::new(left, top), Point::new(left, bottom), p.frame_shadow, 1.0);
+        rasterizer.draw_line(
+            Point::new(left, bottom),
+            Point::new(right, bottom),
+            p.frame_highlight,
+            1.0,
+        );
+        rasterizer.draw_line(
+            Point::new(right, top),
+            Point::new(right, bottom),
+            p.frame_highlight,
+            1.0,
+        );
+
+        let handle = slider_handle_rect(rect, spec.ratio, spec.orientation, metrics);
+        let face = if spec.pressed && spec.enabled {
+            p.surface_pressed
+        } else {
+            p.background
+        };
+        rasterizer.fill_rect(handle, face);
+        self.draw_frame(rasterizer as &mut dyn Painter, handle, FrameKind::Normal, false);
+
+        // Focus: a dotted outline around the whole control, as classic
+        // Windows did.
+        if spec.focused {
+            crate::theme::draw_dotted_rect(rasterizer, rect.inset_all(1.0), p.text, 1.0);
+        }
     }
 
     /// Classic progress bar: a sunken well filled with separate blocks.

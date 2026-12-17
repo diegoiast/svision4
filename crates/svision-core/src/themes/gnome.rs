@@ -6,7 +6,7 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        draw_dotted_rect, BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec,
+        draw_dotted_rect, BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, SliderMetrics,
         TabOrientation, TabSpec, Theme,
     },
     Color, FontSpec, Point, Rect, TAB_HEIGHT,
@@ -88,6 +88,10 @@ impl GnomeTheme {
 }
 
 impl Theme for GnomeTheme {
+    fn slider_metrics(&self) -> SliderMetrics {
+        SliderMetrics::square(22.0, 6.0)
+    }
+
     fn palette(&self) -> Palette {
         self.base.palette()
     }
