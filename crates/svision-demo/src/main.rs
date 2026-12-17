@@ -50,6 +50,7 @@ fn build(ui: &Ui) {
                 "Layout (missing)",
             ])
             .orientation(TabOrientation::WestVertical)
+            .on_tab_moved(|from, to, _ctx| eprintln!("[demo] tab moved {from} -> {to}"))
             .trailing(
                 Checkbox::new("Layout debug").on_change(move |state, _ctx| {
                     let on = matches!(state, CheckState::Checked);

@@ -5,15 +5,27 @@ use crate::{
     impl_widget_any,
     widget::{ArrangeCtx, MeasureCtx, PaintCtx, Widget},
     widgets::{Stack, TabBar, TabOrientation, TAB_HEIGHT},
-    ButtonState, Event, EventCtx, Point, Rect, Size, SizePolicy, SizePolicy2D, WidgetState,
+    ButtonState, Event, EventCtx, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
+    TypedWidgetHandle, WidgetState, DRAG_THRESHOLD,
 };
 
 type TabChangeHandler = Box<dyn FnMut(usize, &mut EventCtx)>;
+type TabMoveHandler = Box<dyn FnMut(usize, usize, &mut EventCtx)>;
+
+/// A tab press that may become a drag, along the strip's main axis.
+#[derive(Clone, Copy, Debug)]
+struct TabDrag {
+    /// Index of the pressed tab; follows the tab as it is moved.
+    tab: usize,
+    /// Pointer position the tab's displacement is measured from.
+    origin: f32,
+    /// Past [`DRAG_THRESHOLD`]: the tab follows the pointer.
+    active: bool,
+}
 
 // FIXME: add support for colored buttons
 // FIXME: add support for alt+{0-9}
 // FIXME: add support for icons
-// FIXME: add support for reorder
 // FIXME: add support for tooltips
 
 /// A tabbed container: a tab bar on top and a stack of pages below.
@@ -35,6 +47,9 @@ type TabChangeHandler = Box<dyn FnMut(usize, &mut EventCtx)>;
 /// ui.add_child(&tabs, Label::new("Songs"));
 /// ui.add_child(&tabs, Label::new("Albums"));
 /// ```
+///
+/// Tabs can be reordered by dragging them (see [`TabWidget::movable`]) or
+/// from code with [`TypedWidgetHandle::<TabWidget>::move_tab`].
 pub struct TabWidget {
     tab_bar: TabBar,
     stack: Stack,
@@ -55,6 +70,9 @@ pub struct TabWidget {
     show_scroll_buttons: bool,
     ensure_selected_visible: bool,
     size_policy: SizePolicy2D,
+    movable: bool,
+    on_move: Option<TabMoveHandler>,
+    drag: Option<TabDrag>,
 }
 
 impl TabWidget {
@@ -87,6 +105,9 @@ impl TabWidget {
             show_scroll_buttons: false,
             ensure_selected_visible: true,
             size_policy: SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Expanding),
+            movable: true,
+            on_move: None,
+            drag: None,
         }
     }
 
@@ -128,6 +149,52 @@ impl TabWidget {
     {
         self.on_change = Some(Box::new(callback));
         self
+    }
+
+    /// Whether the user can reorder tabs by dragging them. On by default.
+    pub fn movable(mut self, movable: bool) -> Self {
+        self.movable = movable;
+        self
+    }
+
+    pub fn set_movable(&mut self, movable: bool) {
+        self.movable = movable;
+        if !movable {
+            self.drag = None;
+            self.tab_bar.set_drag(None);
+        }
+    }
+
+    pub fn is_movable(&self) -> bool {
+        self.movable
+    }
+
+    /// Callback fired when the user drags a tab to another place, with the
+    /// tab's old and new index. A long drag fires it once per step.
+    pub fn on_tab_moved<F>(mut self, callback: F) -> Self
+    where
+        F: FnMut(usize, usize, &mut EventCtx) + 'static,
+    {
+        self.on_move = Some(Box::new(callback));
+        self
+    }
+
+    /// Sets or replaces the callback fired when the user drags a tab.
+    pub fn set_on_tab_moved<F>(&mut self, callback: F)
+    where
+        F: FnMut(usize, usize, &mut EventCtx) + 'static,
+    {
+        self.on_move = Some(Box::new(callback));
+    }
+
+    /// Moves the title and keeps the stack on the selected tab. The pages are
+    /// children in the widget tree and are moved by the caller.
+    fn move_tab_title(&mut self, from: usize, to: usize) -> bool {
+        if !self.tab_bar.move_tab(from, to) {
+            return false;
+        }
+        self.stack.set_current(self.tab_bar.selected());
+        true
     }
 
     pub fn orientation(mut self, orientation: TabOrientation) -> Self {
@@ -474,6 +541,115 @@ impl TabWidget {
         self.tab_bar.set_scroll_offset(offset);
     }
 
+    /// Position along the strip's main axis.
+    fn main_axis(&self, point: Point) -> f32 {
+        if self.orientation.is_vertical() {
+            point.y
+        } else {
+            point.x
+        }
+    }
+
+    /// Moves a tab and its page while dragging, and reports it.
+    fn drag_move_tab(&mut self, from: usize, to: usize, ctx: &mut EventCtx) {
+        if !self.move_tab_title(from, to) {
+            return;
+        }
+        ctx.ui.move_child_id(ctx.id(), from, to);
+        if let Some(callback) = self.on_move.as_mut() {
+            callback(from, to, ctx);
+        }
+    }
+
+    /// Follows the pointer during a tab drag (after svision3's
+    /// `TabWidget::handle_tab_drag`): the tab moves with the pointer and swaps
+    /// with a neighbour once its centre passes the neighbour's middle.
+    fn drag_to(&mut self, mouse: f32, tabs_area: Rect, ctx: &mut EventCtx) {
+        let Some(mut drag) = self.drag else {
+            return;
+        };
+        let mut offset = mouse - drag.origin;
+        if !drag.active {
+            if offset.abs() < DRAG_THRESHOLD {
+                return;
+            }
+            drag.active = true;
+            // Move the origin to where the threshold was crossed, so the tab
+            // follows the pointer 1:1 instead of jumping the whole threshold.
+            drag.origin += DRAG_THRESHOLD.copysign(offset);
+            offset = mouse - drag.origin;
+        }
+
+        let vertical = self.orientation.is_vertical();
+        let (area_start, area_end) = if vertical {
+            (tabs_area.y, tabs_area.bottom())
+        } else {
+            (tabs_area.x, tabs_area.right())
+        };
+
+        // Scroll when the pointer nears an end of an overflowing strip.
+        if self.show_scroll_buttons {
+            let speed = if mouse < area_start + 20.0 {
+                -5.0
+            } else if mouse > area_end - 20.0 {
+                5.0
+            } else {
+                0.0
+            };
+            if speed != 0.0 {
+                let before = self.tab_bar.scroll_offset();
+                self.scroll_by(speed, tabs_area);
+                drag.origin -= self.tab_bar.scroll_offset() - before;
+                offset = mouse - drag.origin;
+            }
+        }
+
+        let count = self.tab_bar.titles().len();
+        loop {
+            let tab = drag.tab;
+            let start = area_start - self.tab_bar.scroll_offset()
+                + (0..tab).map(|i| self.tab_bar.tab_main_size(i)).sum::<f32>();
+            let size = self.tab_bar.tab_main_size(tab);
+            let center = start + size / 2.0 + offset;
+            if tab > 0 {
+                let prev = self.tab_bar.tab_main_size(tab - 1);
+                if center < start - prev / 2.0 {
+                    self.drag_move_tab(tab, tab - 1, ctx);
+                    drag.tab = tab - 1;
+                    drag.origin -= prev;
+                    offset = mouse - drag.origin;
+                    continue;
+                }
+            }
+            if tab + 1 < count {
+                let next = self.tab_bar.tab_main_size(tab + 1);
+                if center > start + size + next / 2.0 {
+                    self.drag_move_tab(tab, tab + 1, ctx);
+                    drag.tab = tab + 1;
+                    drag.origin += next;
+                    offset = mouse - drag.origin;
+                    continue;
+                }
+            }
+            break;
+        }
+
+        self.drag = Some(drag);
+        self.tab_bar.set_drag(Some((drag.tab, offset)));
+        self.tab_bar.layout_tabs_in(tabs_area, true);
+        ctx.invalidate();
+    }
+
+    fn end_drag(&mut self, tabs_area: Rect, ctx: &mut EventCtx) {
+        if let Some(drag) = self.drag.take()
+            && drag.active
+        {
+            self.tab_bar.set_drag(None);
+            self.tab_bar.layout_tabs_in(tabs_area, true);
+            ctx.invalidate();
+        }
+    }
+
     /// Keeps the stack in sync with the tab bar and reports the change.
     fn sync_selection(&mut self, previous: usize, tabs_area: Rect, ctx: &mut EventCtx) {
         let current = self.tab_bar.selected();
@@ -542,7 +718,7 @@ fn update_nav_state(
             false
         }
         Event::MouseUp {
-            button: crate::MouseButton::Left,
+            button: MouseButton::Left,
             ..
         } if matches!(
             state.interaction,
@@ -600,7 +776,7 @@ fn dispatch_strip_widget(
             false
         }
         Event::MouseDown {
-            button: crate::MouseButton::Left,
+            button: MouseButton::Left,
             ..
         } if inside => {
             let mut c = EventCtx {
@@ -615,7 +791,7 @@ fn dispatch_strip_widget(
             handled || inside
         }
         Event::MouseUp {
-            button: crate::MouseButton::Left,
+            button: MouseButton::Left,
             ..
         } if inside || pressed => {
             // Deliver before resetting ClickedInside so child buttons fire on_click.
@@ -878,6 +1054,23 @@ impl Widget for TabWidget {
         let tabs_area = self.tabs_area(strip);
         let pos = event_position(event);
 
+        if self.drag.is_some() {
+            match event {
+                Event::CursorMoved { position } => {
+                    self.drag_to(self.main_axis(*position), tabs_area, ctx);
+                    return true;
+                }
+                Event::MouseUp {
+                    button: MouseButton::Left,
+                    ..
+                } => {
+                    self.end_drag(tabs_area, ctx);
+                    return true;
+                }
+                _ => {}
+            }
+        }
+
         if self.show_scroll_buttons {
             let (can_prev, can_next) = self.scroll_caps(tabs_area);
             let prev_changed = update_nav_state(&mut self.prev_state, self.prev_rect, can_prev, event, pos);
@@ -887,7 +1080,7 @@ impl Widget for TabWidget {
             }
 
             match event {
-                Event::MouseDown { position, button: crate::MouseButton::Left } => {
+                Event::MouseDown { position, button: MouseButton::Left } => {
                     let step = self.scroll_step(tabs_area);
                     if self.prev_rect.contains(*position) {
                         if can_prev {
@@ -955,8 +1148,25 @@ impl Widget for TabWidget {
             state: ctx.state,
         };
         let previous = self.tab_bar.selected();
+        let pressed_tab = match event {
+            Event::MouseDown {
+                position,
+                button: MouseButton::Left,
+            } if self.movable && tabs_area.contains(*position) => self
+                .tab_bar
+                .tab_index_at(*position)
+                .map(|tab| (tab, self.main_axis(*position))),
+            _ => None,
+        };
         let handled = self.tab_bar.event(&mut strip_ctx, event);
         self.sync_selection(previous, tabs_area, ctx);
+        if let Some((tab, origin)) = pressed_tab {
+            self.drag = Some(TabDrag {
+                tab,
+                origin,
+                active: false,
+            });
+        }
         handled
     }
 
@@ -965,4 +1175,23 @@ impl Widget for TabWidget {
     }
 
     impl_widget_any!();
+}
+
+impl TypedWidgetHandle<TabWidget> {
+    /// Moves the tab at `from`, with its page, to `to`, shifting the tabs in
+    /// between. The selected tab stays selected. Does not fire the move
+    /// callback. Returns `false` if either index is out of range.
+    pub fn move_tab(&self, from: usize, to: usize) -> bool {
+        let pages = self.children().len();
+        if from >= pages || to >= pages {
+            return false;
+        }
+        if !self.edit(|tabs: &mut TabWidget| tabs.move_tab_title(from, to)) {
+            return false;
+        }
+        let handle = self.handle();
+        handle.ui().move_child(&handle, from, to);
+        self.invalidate();
+        true
+    }
 }

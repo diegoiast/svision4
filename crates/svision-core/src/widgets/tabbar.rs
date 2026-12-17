@@ -41,6 +41,8 @@ pub struct TabBar {
     tab_padding_h: f32,
     tab_padding_v: f32,
     scroll_offset: f32,
+    /// Tab being dragged and how far it is moved along the strip.
+    drag: Option<(usize, f32)>,
 }
 
 impl TabBar {
@@ -65,6 +67,7 @@ impl TabBar {
             tab_padding_h: TAB_PADDING_X,
             tab_padding_v: TAB_PADDING_Y,
             scroll_offset: 0.0,
+            drag: None,
         }
     }
 
@@ -110,6 +113,37 @@ impl TabBar {
         }
         self.selected = index;
         true
+    }
+
+    /// Moves the tab at `from` to `to`, shifting the tabs in between. The
+    /// selection follows the selected tab. Returns `false` if either index is
+    /// out of range.
+    pub fn move_tab(&mut self, from: usize, to: usize) -> bool {
+        let len = self.titles.len();
+        if from >= len || to >= len {
+            return false;
+        }
+        if from == to {
+            return true;
+        }
+        let title = self.titles.remove(from);
+        self.titles.insert(to, title);
+        if from < self.measured.len() && to < self.measured.len() {
+            let size = self.measured.remove(from);
+            self.measured.insert(to, size);
+        }
+        self.selected = moved_index(self.selected, from, to);
+        self.hovered = self.hovered.map(|index| moved_index(index, from, to));
+        if let Some((index, offset)) = self.drag {
+            self.drag = Some((moved_index(index, from, to), offset));
+        }
+        true
+    }
+
+    /// Shows `index` displaced by `offset` along the strip, as while dragging
+    /// it. Takes effect at the next tab layout.
+    pub(crate) fn set_drag(&mut self, drag: Option<(usize, f32)>) {
+        self.drag = drag;
     }
 
     /// Callback fired when the user selects another tab.
@@ -210,6 +244,16 @@ impl TabBar {
                 x += width;
             }
         }
+        if let Some((index, offset)) = self.drag {
+            let vertical = self.orientation.is_vertical();
+            if let Some(rect) = self.tab_rects.get_mut(index) {
+                if vertical {
+                    rect.y += offset;
+                } else {
+                    rect.x += offset;
+                }
+            }
+        }
     }
 
     /// The rectangle of a tab, if it has been laid out.
@@ -274,7 +318,7 @@ impl TabBar {
         }
     }
 
-    fn tab_index_at(&self, position: Point) -> Option<usize> {
+    pub(crate) fn tab_index_at(&self, position: Point) -> Option<usize> {
         self.tab_rects
             .iter()
             .position(|rect| rect.contains(position))
@@ -378,21 +422,23 @@ impl Widget for TabBar {
             return;
         };
 
-        let tabs: Vec<TabSpec<'_>> = (first..=last)
-            .filter_map(|index| {
-                let title = self.titles.get(index)?;
-                let rect = *self.tab_rects.get(index)?;
-                Some(TabSpec {
-                    title,
-                    size: self.measured.get(index).copied().unwrap_or(Size::ZERO),
-                    rect,
-                })
+        let spec = |index: usize| {
+            let title = self.titles.get(index)?;
+            let rect = *self.tab_rects.get(index)?;
+            Some(TabSpec {
+                title,
+                size: self.measured.get(index).copied().unwrap_or(Size::ZERO),
+                rect,
             })
-            .collect();
-
-        // Keep selected/hovered aligned with the sliced visible range.
-        let selected = self.selected.checked_sub(first).unwrap_or(usize::MAX);
-        let hovered = self.hovered.and_then(|h| h.checked_sub(first));
+        };
+        // A dragged tab is drawn last, on top of the tabs it slides over.
+        let dragged = self.drag.map(|(index, _)| index);
+        let indices: Vec<usize> = (first..=last).filter(|i| Some(*i) != dragged).collect();
+        let tabs: Vec<TabSpec<'_>> = indices.iter().filter_map(|i| spec(*i)).collect();
+        // Selected/hovered are positions in `tabs`, not tab indices.
+        let position = |index: usize| indices.iter().position(|i| *i == index);
+        let selected = position(self.selected).unwrap_or(usize::MAX);
+        let hovered = self.hovered.and_then(position);
 
         ctx.rasterizer.push_clip(ctx.bounds);
         theme.draw_tabs(
@@ -403,6 +449,19 @@ impl Widget for TabBar {
             &font,
             self.orientation,
         );
+        if let Some(tab) = dragged.and_then(spec) {
+            let index = dragged.unwrap_or_default();
+            let selected = if index == self.selected { 0 } else { usize::MAX };
+            let hovered = (self.hovered == Some(index)).then_some(0);
+            theme.draw_tabs(
+                ctx.rasterizer,
+                &[tab],
+                selected,
+                hovered,
+                &font,
+                self.orientation,
+            );
+        }
         ctx.rasterizer.pop_clip();
     }
 
@@ -514,4 +573,17 @@ impl Widget for TabBar {
     }
 
     impl_widget_any!();
+}
+
+/// Where the tab at `index` ends up after moving the tab at `from` to `to`.
+fn moved_index(index: usize, from: usize, to: usize) -> usize {
+    if index == from {
+        to
+    } else if from < index && index <= to {
+        index - 1
+    } else if to <= index && index < from {
+        index + 1
+    } else {
+        index
+    }
 }

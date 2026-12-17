@@ -1996,3 +1996,199 @@ fn tab_widget_with_preferred_height_leaves_space_to_expanding_siblings() {
     assert!(top.bounds().height > bottom_height, "top takes the extra space");
     assert!((bottom.bounds().bottom() - 900.0).abs() < 0.5);
 }
+
+// ---- Tab reordering ----
+
+fn press(ui: &Ui, position: Point) {
+    ui.dispatch(Event::MouseDown {
+        position,
+        button: MouseButton::Left,
+    });
+}
+
+fn move_to(ui: &Ui, position: Point) {
+    ui.dispatch(Event::CursorMoved { position });
+}
+
+fn release(ui: &Ui, position: Point) {
+    ui.dispatch(Event::MouseUp {
+        position,
+        button: MouseButton::Left,
+    });
+}
+
+/// A root `Row` holding a four-tab widget (pages labelled like their tabs)
+/// and a label to its right, so the pointer can leave the tab widget.
+fn build_movable_tabs(ui: &Ui) -> (TypedWidgetHandle<TabWidget>, Vec<WidgetHandle>) {
+    ui.set_size(Size::new(800.0, 300.0));
+    let root = ui.set_root(Row::new().padding(0.0).spacing(0.0));
+    let tabs = ui
+        .add_child(&root, TabWidget::new(["A", "B", "C", "D"]))
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    let pages = ["A", "B", "C", "D"]
+        .iter()
+        .map(|title| ui.add_child(&tabs.handle(), Label::new(format!("page {title}"))))
+        .collect();
+    ui.add_child(&root, Label::new("outside"));
+    ui.layout();
+    (tabs, pages)
+}
+
+fn titles_of(tabs: &TypedWidgetHandle<TabWidget>) -> Vec<String> {
+    tabs.with(|t: &TabWidget| t.titles().to_vec())
+}
+
+fn page_ids(tabs: &TypedWidgetHandle<TabWidget>) -> Vec<WidgetId> {
+    tabs.children().iter().map(|page| page.id()).collect()
+}
+
+#[test]
+fn move_tab_moves_title_and_page_and_keeps_selection() {
+    let ui = Ui::new();
+    let (tabs, pages) = build_movable_tabs(&ui);
+    tabs.edit(|t: &mut TabWidget| t.set_selected(1));
+
+    assert!(tabs.move_tab(0, 2));
+    assert_eq!(titles_of(&tabs), ["B", "C", "A", "D"]);
+    assert_eq!(
+        page_ids(&tabs),
+        [pages[1].id(), pages[2].id(), pages[0].id(), pages[3].id()]
+    );
+    assert_eq!(tabs.with(|t: &TabWidget| t.selected()), 0, "B stays selected");
+
+    assert!(tabs.move_tab(3, 0));
+    assert_eq!(titles_of(&tabs), ["D", "B", "C", "A"]);
+    assert_eq!(tabs.with(|t: &TabWidget| t.selected()), 1, "B stays selected");
+
+    // The stack still shows B's page.
+    ui.layout();
+    assert_eq!(tabs.with(|t: &TabWidget| t.selected()), 1);
+}
+
+#[test]
+fn move_tab_rejects_out_of_range_indices() {
+    let ui = Ui::new();
+    let (tabs, _) = build_movable_tabs(&ui);
+    assert!(!tabs.move_tab(0, 4));
+    assert!(!tabs.move_tab(7, 0));
+    assert_eq!(titles_of(&tabs), ["A", "B", "C", "D"]);
+}
+
+#[test]
+fn dragging_a_tab_past_the_threshold_reorders_it() {
+    let ui = Ui::new();
+    let (tabs, pages) = build_movable_tabs(&ui);
+    let moves = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let log = moves.clone();
+    tabs.edit(|t: &mut TabWidget| {
+        t.set_on_tab_moved(move |from, to, _| log.borrow_mut().push((from, to)));
+    });
+
+    let a = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab A");
+    let c = tabs.with(|t: &TabWidget| t.tab_rect(2)).expect("tab C");
+    // The tab lags the pointer by the threshold, so aim past C's middle.
+    let target = Point::new(c.center().x + DRAG_THRESHOLD + 4.0, a.center().y);
+    press(&ui, a.center());
+    move_to(&ui, target);
+    release(&ui, target);
+
+    assert_eq!(titles_of(&tabs), ["B", "C", "A", "D"]);
+    assert_eq!(
+        page_ids(&tabs),
+        [pages[1].id(), pages[2].id(), pages[0].id(), pages[3].id()]
+    );
+    assert_eq!(tabs.with(|t: &TabWidget| t.selected()), 2, "the dragged tab stays selected");
+    assert_eq!(*moves.borrow(), [(0, 1), (1, 2)]);
+
+    // After the release the tab snaps back into its slot.
+    ui.layout();
+    let b = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab B");
+    let moved = tabs.with(|t: &TabWidget| t.tab_rect(2)).expect("tab A");
+    let after_c = tabs.with(|t: &TabWidget| t.tab_rect(1)).expect("tab C");
+    assert_eq!(b.x, a.x);
+    assert_eq!(moved.x, after_c.right());
+}
+
+#[test]
+fn small_pointer_movement_does_not_start_a_drag() {
+    let ui = Ui::new();
+    let (tabs, _) = build_movable_tabs(&ui);
+    let b = tabs.with(|t: &TabWidget| t.tab_rect(1)).expect("tab B");
+    let before = b;
+
+    press(&ui, b.center());
+    move_to(&ui, Point::new(b.center().x + DRAG_THRESHOLD - 1.0, b.center().y));
+    let during = tabs.with(|t: &TabWidget| t.tab_rect(1)).expect("tab B");
+    assert_eq!(during, before, "the tab must not move within the threshold");
+    release(&ui, Point::new(b.center().x + DRAG_THRESHOLD - 1.0, b.center().y));
+
+    assert_eq!(titles_of(&tabs), ["A", "B", "C", "D"]);
+    assert_eq!(tabs.with(|t: &TabWidget| t.selected()), 1, "it was a click");
+}
+
+#[test]
+fn dragged_tab_follows_the_pointer_without_jumping_the_threshold() {
+    let ui = Ui::new();
+    let (tabs, _) = build_movable_tabs(&ui);
+    let b = tabs.with(|t: &TabWidget| t.tab_rect(1)).expect("tab B");
+
+    press(&ui, b.center());
+    move_to(&ui, Point::new(b.center().x + DRAG_THRESHOLD + 3.0, b.center().y));
+    let dragged = tabs.with(|t: &TabWidget| t.tab_rect(1)).expect("tab B");
+    assert!((dragged.x - (b.x + 3.0)).abs() < 0.01, "moved {}", dragged.x - b.x);
+    release(&ui, Point::new(b.center().x + DRAG_THRESHOLD + 3.0, b.center().y));
+}
+
+#[test]
+fn drag_keeps_tracking_when_the_pointer_leaves_the_tab_widget() {
+    let ui = Ui::new();
+    let (tabs, _) = build_movable_tabs(&ui);
+    let a = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab A");
+    let outside = Point::new(tabs.bounds().right() + 20.0, a.center().y);
+    assert!(outside.x < 800.0, "the test needs room right of the tab widget");
+
+    press(&ui, a.center());
+    move_to(&ui, Point::new(a.center().x + 10.0, a.center().y));
+    move_to(&ui, outside);
+    release(&ui, outside);
+
+    assert_eq!(titles_of(&tabs), ["B", "C", "D", "A"]);
+}
+
+#[test]
+fn tabs_do_not_move_when_not_movable() {
+    let ui = Ui::new();
+    let (tabs, _) = build_movable_tabs(&ui);
+    tabs.edit(|t: &mut TabWidget| t.set_movable(false));
+    let a = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab A");
+    let c = tabs.with(|t: &TabWidget| t.tab_rect(2)).expect("tab C");
+
+    press(&ui, a.center());
+    move_to(&ui, c.center());
+    release(&ui, c.center());
+
+    assert_eq!(titles_of(&tabs), ["A", "B", "C", "D"]);
+}
+
+#[test]
+fn vertical_tabs_reorder_along_y() {
+    let ui = Ui::new();
+    ui.set_size(Size::new(600.0, 600.0));
+    let tabs = ui
+        .set_root(TabWidget::new(["A", "B", "C"]).orientation(TabOrientation::West))
+        .cast::<TabWidget>()
+        .expect("tab widget");
+    for title in ["A", "B", "C"] {
+        ui.add_child(&tabs.handle(), Label::new(title));
+    }
+    ui.layout();
+    let a = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab A");
+    let b = tabs.with(|t: &TabWidget| t.tab_rect(1)).expect("tab B");
+
+    press(&ui, a.center());
+    move_to(&ui, Point::new(a.center().x, b.bottom() - 2.0));
+    release(&ui, Point::new(a.center().x, b.bottom() - 2.0));
+
+    assert_eq!(titles_of(&tabs), ["B", "A", "C"]);
+}

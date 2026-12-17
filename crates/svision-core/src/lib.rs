@@ -43,7 +43,7 @@ mod widgets;
 pub use backend::GraphicsBackend;
 pub use button_state::{ButtonState, ButtonStateHandler};
 pub use color::Color;
-pub use event::{Event, Key, Modifiers, MouseButton};
+pub use event::{Event, Key, Modifiers, MouseButton, DRAG_THRESHOLD};
 pub use geometry::{Insets, Point, Rect, Size};
 pub use painter::Painter;
 pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextOrientation, TextRasterizer};
@@ -96,6 +96,6 @@ pub mod prelude {
         RadioButtonGroup, Rect, Row, ScrollBar, Size, SizePolicy, SizePolicy2D, Spacer, Stack,
         Style, TabBar, TabOrientation, TabWidget, TextAlign, TextEngine, TextOrientation,
         TextRasterizer, Theme, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle, WidgetId,
-        WidgetState, Windows11Theme, Windows95Theme, TAB_HEIGHT,
+        WidgetState, Windows11Theme, Windows95Theme, DRAG_THRESHOLD, TAB_HEIGHT,
     };
 }

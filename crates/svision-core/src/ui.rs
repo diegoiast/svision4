@@ -134,6 +134,31 @@ impl Ui {
         WidgetHandle::new(self.clone(), id)
     }
 
+    /// Moves the child at index `from` of `parent` to index `to`, shifting
+    /// the children in between. Returns `false` if either index is out of
+    /// range.
+    pub fn move_child(&self, parent: &WidgetHandle, from: usize, to: usize) -> bool {
+        self.move_child_id(parent.id, from, to)
+    }
+
+    pub(crate) fn move_child_id(&self, parent: WidgetId, from: usize, to: usize) -> bool {
+        let mut inner = self.inner.borrow_mut();
+        let Some(node) = inner.nodes.get_mut(&parent) else {
+            return false;
+        };
+        let len = node.children.len();
+        if from >= len || to >= len {
+            return false;
+        }
+        if from != to {
+            let child = node.children.remove(from);
+            node.children.insert(to, child);
+            inner.needs_layout = true;
+            inner.dirty = true;
+        }
+        true
+    }
+
     pub fn root(&self) -> Option<WidgetHandle> {
         self.inner
             .borrow()
@@ -635,8 +660,10 @@ impl Ui {
             Event::CursorMoved { position } => {
                 let hit = self.hit_test(*position);
                 self.change_hover(hit);
-                if let Some(hit) = hit {
-                    self.deliver_chain(hit, &event);
+                // While a button is held, the widget that took the press keeps
+                // getting the moves, even outside its bounds (drags).
+                if let Some(target) = self.capture().or(hit) {
+                    self.deliver_chain(target, &event);
                 }
             }
             Event::MouseDown { position, .. } => {

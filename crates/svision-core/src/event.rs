@@ -45,6 +45,10 @@ pub struct Modifiers {
     pub meta: bool,
 }
 
+/// Distance in pixels the pointer must travel with a button held before a
+/// press turns into a drag. Keeps a slightly shaky click a click.
+pub const DRAG_THRESHOLD: f32 = 5.0;
+
 // FIXME: how would drag, or touch events work?
 /// Platform-independent input event.
 #[derive(Clone, Debug, PartialEq)]
