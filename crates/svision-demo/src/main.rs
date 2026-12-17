@@ -37,6 +37,7 @@ fn build(ui: &Ui) {
     placeholder(ui, &root, "MenuBar");
     placeholder(ui, &root, "Toolbar");
 
+    let debug_ui = ui.clone();
     let tabs = ui
         .add_child(
             &root,
@@ -48,7 +49,14 @@ fn build(ui: &Ui) {
                 "Views (missing)",
                 "Layout (missing)",
             ])
-            .orientation(TabOrientation::WestVertical),
+            .orientation(TabOrientation::WestVertical)
+            .trailing(
+                Checkbox::new("Layout debug").on_change(move |state, _ctx| {
+                    let on = matches!(state, CheckState::Checked);
+                    debug_ui.set_layout_debug(on);
+                    eprintln!("[demo] layout debug: {on}");
+                }),
+            ),
         )
         .cast::<TabWidget>()
         .expect("tab widget");
@@ -263,7 +271,9 @@ fn build_tab_styles_tab(ui: &Ui, tabs: &WidgetHandle) {
         .add_child(
             &side,
             TabWidget::new(["West 1", "West 2", "West 3", "West 4", "West 5"])
-                .orientation(TabOrientation::West),
+                .orientation(TabOrientation::West)
+                .leading(Button::new("+").on_click(|_| eprintln!("[demo] west tab leading + clicked")))
+                .trailing(Button::new("x").on_click(|_| eprintln!("[demo] west tab trailing x clicked"))),
         )
         .cast::<TabWidget>()
         .expect("tab widget");
@@ -279,7 +289,9 @@ fn build_tab_styles_tab(ui: &Ui, tabs: &WidgetHandle) {
         .add_child(
             &side,
             TabWidget::new(["East 1", "East 2", "East 3", "East 4", "East 5"])
-                .orientation(TabOrientation::East),
+                .orientation(TabOrientation::East)
+                .leading(Button::new("+").on_click(|_| eprintln!("[demo] east tab leading + clicked")))
+                .trailing(Button::new("x").on_click(|_| eprintln!("[demo] east tab trailing x clicked"))),
         )
         .cast::<TabWidget>()
         .expect("tab widget");
@@ -296,7 +308,9 @@ fn build_tab_styles_tab(ui: &Ui, tabs: &WidgetHandle) {
         .add_child(
             &tab,
             TabWidget::new(["South 1", "South 2", "South 3", "South 4", "South 5"])
-                .orientation(TabOrientation::South),
+                .orientation(TabOrientation::South)
+                .leading(Button::new("+").on_click(|_| eprintln!("[demo] south tab leading + clicked")))
+                .trailing(Button::new("x").on_click(|_| eprintln!("[demo] south tab trailing x clicked"))),
         )
         .cast::<TabWidget>()
         .expect("tab widget");
@@ -308,7 +322,7 @@ fn build_tab_styles_tab(ui: &Ui, tabs: &WidgetHandle) {
         ui.add_child(&page, Label::new(format!("South tab {i} content")));
     }
 
-    placeholder(ui, &tab, "TabWidget leading/trailing widgets (+/x)");
+    ui.add_child(&tab, Label::new("West/East/South tabs show leading (+) and trailing (x) buttons.").muted());
 }
 
 fn build_views_tab(ui: &Ui, tabs: &WidgetHandle) {

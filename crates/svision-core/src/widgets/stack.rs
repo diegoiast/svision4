@@ -121,18 +121,24 @@ impl Widget for Stack {
     fn min_size(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         let theme = ctx.theme();
         let padding = self.resolved_padding(theme.as_ref());
-        let mut width = 0.0f32;
-        let mut height = 0.0f32;
-        for child in ctx.children().to_vec() {
-            let child_min = ctx
-                .ui
-                .min_size_node(child, Size::new(f32::INFINITY, f32::INFINITY));
-            width = width.max(child_min.width);
-            height = height.max(child_min.height);
+        let children = ctx.children().to_vec();
+        if children.is_empty() {
+            return Size::new(
+                padding.horizontal().max(0.0),
+                padding.vertical().max(0.0),
+            );
         }
+        let index = if self.current < children.len() {
+            self.current
+        } else {
+            children.len() - 1
+        };
+        let child_min = ctx
+            .ui
+            .min_size_node(children[index], Size::new(f32::INFINITY, f32::INFINITY));
         Size::new(
-            (width + padding.horizontal()).max(0.0),
-            (height + padding.vertical()).max(0.0),
+            (child_min.width + padding.horizontal()).max(0.0),
+            (child_min.height + padding.vertical()).max(0.0),
         )
     }
 

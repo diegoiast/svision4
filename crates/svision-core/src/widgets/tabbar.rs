@@ -40,6 +40,7 @@ pub struct TabBar {
     tab_rects: Vec<Rect>,
     tab_padding_h: f32,
     tab_padding_v: f32,
+    scroll_offset: f32,
 }
 
 impl TabBar {
@@ -63,6 +64,7 @@ impl TabBar {
             tab_rects: Vec::new(),
             tab_padding_h: TAB_PADDING_X,
             tab_padding_v: TAB_PADDING_Y,
+            scroll_offset: 0.0,
         }
     }
 
@@ -153,12 +155,20 @@ impl TabBar {
             .collect();
     }
 
+    pub fn set_scroll_offset(&mut self, offset: f32) {
+        self.scroll_offset = offset.max(0.0);
+    }
+
+    pub fn scroll_offset(&self) -> f32 {
+        self.scroll_offset
+    }
+
     /// Computes the rectangle of every tab inside `bounds`.
     pub(crate) fn layout_tabs(&mut self, bounds: Rect) {
         self.tab_rects.clear();
         if self.orientation.is_rotated() {
             let thickness = self.vertical_strip_thickness();
-            let mut y = bounds.y;
+            let mut y = bounds.y - self.scroll_offset;
             for size in &self.measured {
                 let height = size.width + self.tab_padding_h * 2.0;
                 self.tab_rects
@@ -167,7 +177,7 @@ impl TabBar {
             }
         } else if self.orientation.is_vertical() {
             let thickness = self.side_strip_thickness();
-            let mut y = bounds.y;
+            let mut y = bounds.y - self.scroll_offset;
             for size in &self.measured {
                 let height = (size.height + self.tab_padding_v * 2.0).max(TAB_HEIGHT);
                 self.tab_rects
@@ -175,7 +185,7 @@ impl TabBar {
                 y += height;
             }
         } else {
-            let mut x = bounds.x;
+            let mut x = bounds.x - self.scroll_offset;
             for size in &self.measured {
                 let width = (size.width + self.tab_padding_h * 2.0).max(TAB_MIN_WIDTH);
                 self.tab_rects
@@ -204,6 +214,21 @@ impl TabBar {
             .iter()
             .map(|size| (size.width + self.tab_padding_h * 2.0).max(TAB_MIN_WIDTH))
             .fold(TAB_MIN_WIDTH, f32::max)
+    }
+
+    pub fn tab_main_size(&self, index: usize) -> f32 {
+        let Some(size) = self.measured.get(index) else { return TAB_HEIGHT; };
+        if self.orientation.is_rotated() {
+            size.width + self.tab_padding_h * 2.0
+        } else if self.orientation.is_vertical() {
+            (size.height + self.tab_padding_v * 2.0).max(TAB_HEIGHT)
+        } else {
+            (size.width + self.tab_padding_h * 2.0).max(TAB_MIN_WIDTH)
+        }
+    }
+
+    pub fn total_tabs_main_size(&self) -> f32 {
+        (0..self.measured.len()).map(|i| self.tab_main_size(i)).sum()
     }
 
     /// Strip size based on already-measured titles.
@@ -259,6 +284,18 @@ impl Widget for TabBar {
         }
     }
 
+    fn min_size(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
+        self.measure_titles(&ctx.ui);
+        let first = if self.measured.is_empty() { TAB_HEIGHT } else { self.tab_main_size(0) };
+        if self.orientation.is_rotated() {
+            Size::new(self.vertical_strip_thickness(), first.max(TAB_HEIGHT))
+        } else if self.orientation.is_vertical() {
+            Size::new(self.side_strip_thickness(), first.max(TAB_HEIGHT))
+        } else {
+            Size::new(first.max(TAB_MIN_WIDTH), TAB_HEIGHT)
+        }
+    }
+
     fn measure(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         self.measure_titles(&ctx.ui);
         if self.orientation.is_rotated() {
@@ -299,10 +336,20 @@ impl Widget for TabBar {
             .enumerate()
             .filter_map(|(index, rect)| {
                 let title = self.titles.get(index)?;
+                // Skip tabs outside the visible tab area.
+                let r = *rect;
+                let visible = if self.orientation.is_vertical() {
+                    r.bottom() > ctx.bounds.y + 0.5 && r.y < ctx.bounds.bottom() - 0.5
+                } else {
+                    r.right() > ctx.bounds.x + 0.5 && r.x < ctx.bounds.right() - 0.5
+                };
+                if !visible {
+                    return None;
+                }
                 Some(TabSpec {
                     title,
                     size: self.measured.get(index).copied().unwrap_or(Size::ZERO),
-                    rect: *rect,
+                    rect: r,
                 })
             })
             .collect();
