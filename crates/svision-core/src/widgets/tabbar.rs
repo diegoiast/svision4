@@ -32,6 +32,9 @@ struct TabExtra {
     background: Option<Color>,
     /// Whether this tab shows a close button when the bar is closable.
     closable: bool,
+    /// Whether a [`TabWidget`](crate::TabWidget) fills this tab's page with
+    /// the theme's background before painting it.
+    page_background: bool,
 }
 
 impl Default for TabExtra {
@@ -39,6 +42,7 @@ impl Default for TabExtra {
         Self {
             background: None,
             closable: true,
+            page_background: true,
         }
     }
 }
@@ -253,6 +257,23 @@ impl TabBar {
         match self.extras.get_mut(index) {
             Some(extra) => {
                 extra.background = color;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Whether a tab widget fills this tab's page with the background.
+    pub(crate) fn page_background(&self, index: usize) -> bool {
+        self.extras
+            .get(index)
+            .is_none_or(|extra| extra.page_background)
+    }
+
+    pub(crate) fn set_page_background(&mut self, index: usize, draw: bool) -> bool {
+        match self.extras.get_mut(index) {
+            Some(extra) => {
+                extra.page_background = draw;
                 true
             }
             None => false,

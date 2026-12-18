@@ -40,6 +40,9 @@ pub struct ScrollBar {
     auto_repeat_delay: f32,
     auto_repeat_interval: f32,
     on_change: Option<ChangeHandler>,
+    /// Whether the theme gives this bar arrow buttons; read from the theme
+    /// as it paints and handles events.
+    buttons: std::cell::Cell<bool>,
 }
 
 impl ScrollBar {
@@ -67,6 +70,7 @@ impl ScrollBar {
             auto_repeat_delay: 0.5,
             auto_repeat_interval: 0.1,
             on_change: None,
+            buttons: std::cell::Cell::new(true),
         }
     }
 
@@ -201,6 +205,16 @@ impl ScrollBar {
         }
     }
 
+    /// How far the arrow buttons and the keys move.
+    pub fn set_step_small(&mut self, step: f32) {
+        self.step_small = step;
+    }
+
+    /// How far a click on the track moves: usually what is in view.
+    pub fn set_step_page(&mut self, step: f32) {
+        self.step_page = step;
+    }
+
     pub fn set_range(&mut self, min: f32, max: f32) {
         self.min = min;
         self.max = max;
@@ -220,8 +234,14 @@ impl ScrollBar {
         matches!(self.orientation, Orientation::Horizontal)
     }
 
+    /// The arrow buttons are square, as wide as the bar is thick; none when
+    /// the theme has no buttons.
     fn button_size(&self) -> f32 {
-        self.thickness.min(16.0)
+        if self.buttons.get() {
+            self.thickness
+        } else {
+            0.0
+        }
     }
 
     pub fn start_button_rect(&self, bounds: Rect) -> Rect {
@@ -340,6 +360,7 @@ impl Widget for ScrollBar {
 
     fn paint(&self, ctx: &mut PaintCtx) {
         let theme = ctx.theme.clone();
+        self.buttons.set(theme.scrollbar_buttons());
         let bounds = ctx.bounds;
         let spec = ScrollBarSpec {
             orientation: self.orientation,
@@ -354,11 +375,13 @@ impl Widget for ScrollBar {
             pressed_end: self.pressed_end,
             dragging_thumb: self.dragging,
             focused: ctx.state.focused && ctx.state.window_active,
+            scale_factor: ctx.ui.scale_factor(),
         };
         theme.draw_scrollbar(&mut *ctx.rasterizer, bounds, &spec);
     }
 
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {
+        self.buttons.set(ctx.theme().scrollbar_buttons());
         match event {
             Event::CursorMoved { position } if ctx.bounds.contains(*position) => {
                 if !self.dragging {
@@ -510,6 +533,16 @@ impl Widget for ScrollBar {
                     }
                     _ => false,
                 }
+            }
+            // The pointer went elsewhere: nothing is hovered any more.
+            Event::CursorMoved { .. }
+                if self.hovered_start || self.hovered_end || self.hovered_thumb =>
+            {
+                self.hovered_start = false;
+                self.hovered_end = false;
+                self.hovered_thumb = false;
+                ctx.invalidate();
+                false
             }
             _ => false,
         }

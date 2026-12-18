@@ -6,8 +6,8 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        draw_dotted_rect, BaseTheme, CheckboxSpec, FrameKind, InputButton, Palette,
-        RadioButtonSpec, Theme,
+        draw_dotted_rect, BaseTheme, CheckboxSpec, FrameKind, InputButton, Orientation, Palette,
+        RadioButtonSpec, ScrollBarSpec, Theme,
     },
     Color, FontSpec, Point, Rect,
 };
@@ -93,6 +93,63 @@ impl MacOSTheme {
 impl Theme for MacOSTheme {
     fn palette(&self) -> Palette {
         self.base.palette()
+    }
+
+    /// macOS scroll bars have no arrow buttons.
+    fn scrollbar_buttons(&self) -> bool {
+        false
+    }
+
+    /// The macOS scroll bar as shown when scroll bars are always visible: a
+    /// pale track with a hairline on the side facing the content, and a
+    /// grey pill for a handle that widens while the pointer is over it.
+    fn draw_scrollbar(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &ScrollBarSpec,
+    ) {
+        let track = self.background().lerp(self.surface(), 0.7);
+        rasterizer.fill_rect(rect, track);
+        let hairline = self.border().with_alpha(110);
+        let line = match spec.orientation {
+            Orientation::Vertical => Rect::new(rect.x, rect.y, 1.0, rect.height),
+            Orientation::Horizontal => Rect::new(rect.x, rect.y, rect.width, 1.0),
+        };
+        rasterizer.fill_rect(line, hairline);
+
+        let active = spec.hovered_thumb || spec.dragging_thumb;
+        let across: f32 = if active { 11.0 } else { 7.0 };
+        let thumb = spec.thumb;
+        let pill = match spec.orientation {
+            Orientation::Vertical => {
+                let width = across.min(rect.width - 4.0).max(2.0);
+                Rect::new(
+                    rect.center().x - width / 2.0 + 0.5,
+                    thumb.y + 2.0,
+                    width,
+                    (thumb.height - 4.0).max(width),
+                )
+            }
+            Orientation::Horizontal => {
+                let height = across.min(rect.height - 4.0).max(2.0);
+                Rect::new(
+                    thumb.x + 2.0,
+                    rect.center().y - height / 2.0 + 0.5,
+                    (thumb.width - 4.0).max(height),
+                    height,
+                )
+            }
+        };
+        let radius = pill.width.min(pill.height) / 2.0;
+        let alpha = if spec.dragging_thumb {
+            160
+        } else if active {
+            140
+        } else {
+            110
+        };
+        rasterizer.fill_round_rect(pill, radius, self.text().with_alpha(alpha));
     }
 
     /// The macOS caps lock glyph: a grey rounded square holding an outlined

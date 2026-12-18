@@ -37,6 +37,7 @@ mod geometry;
 pub mod image;
 mod keybindings;
 mod painter;
+mod scroller;
 mod stats;
 mod text;
 mod theme;
@@ -52,8 +53,9 @@ pub use button_state::{ButtonState, ButtonStateHandler};
 pub use color::Color;
 pub use event::{Event, Key, Modifiers, MouseButton, DRAG_THRESHOLD};
 pub use geometry::{Insets, Point, Rect, Size};
-pub use image::{Image, ImageCodec, ImageCodecs, ImageError};
+pub use image::{Image, ImageCodec, ImageCodecs, ImageError, ImageFilter};
 pub use painter::Painter;
+pub use scroller::Scroller;
 pub use stats::FrameStatistics;
 pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextOrientation, TextRasterizer};
 pub use clipboard::{Clipboard, MemoryClipboard};
@@ -65,7 +67,7 @@ pub use keybindings::{
 };
 pub use theme::{
     draw_status_texts, slider_groove_rect, slider_handle_rect, BaseTheme, CheckState, CheckboxSpec, FrameKind,
-    InputButton, InputButtonKind, Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics,
+    ImageViewSpec, InputButton, InputButtonKind, Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics,
     SliderSpec, SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose, TabOrientation, TabSpec, Theme,
 };
 pub use themes::gnome::GnomeTheme;
@@ -82,9 +84,9 @@ pub use widget::{
 };
 pub use widgets::{
     checkbox, radiobutton, Align, AppearEffect, Button, Checkbox, Column, ComboBox, CrossAlign, HBoxLayout,
-    Input, Label, ListView, Orientation, ProgressBar, RadioButton, RadioButtonGroup, Row,
+    ImageView, Input, Label, ListView, Orientation, ProgressBar, RadioButton, RadioButtonGroup, Row,
     PulseEffect, ScrollBar, Slider, Spacer, SpinBox, SpinnerEffect, StatusBar, StatusSection,
-    Stack, TabBar, TabWidget, TextAlign, TextEffect, ValidationMode, VBoxLayout, TAB_HEIGHT,
+    Stack, TabBar, TabWidget, TextAlign, TextEffect, ValidationMode, VBoxLayout, Zoom, TAB_HEIGHT,
 };
 
 /// Implements the `Any` escape hatches required by [`Widget`].
@@ -115,7 +117,7 @@ pub mod prelude {
         MouseButton, Orientation, PaintCtx, Painter, Palette, PlasmaTheme, Point, ProgressBar, RadioButton,
         RadioButtonGroup, Rect, Row, ScrollBar, Size, Slider, SizePolicy, SizePolicy2D, Spacer, SpinBox, Stack, StatusBar, StatusSection, TextEffect, AppearEffect, SpinnerEffect, PulseEffect,
         Style, TabBar, TabOrientation, TabWidget, TextAlign, TextEngine, TextOrientation,
-        TextRasterizer, Theme, TimerId, Clock, Duration, Instant, ManualClock, Image, ImageCodecs, CursorShape, CursorCtx, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle,
+        TextRasterizer, Theme, TimerId, Clock, Duration, Instant, ManualClock, Image, ImageCodecs, ImageFilter, CursorShape, Scroller, ImageView, Zoom, CursorCtx, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle,
         WidgetId,
         WidgetState, Windows11Theme, Windows95Theme, DRAG_THRESHOLD, TAB_HEIGHT,
     };

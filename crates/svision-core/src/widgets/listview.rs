@@ -6,14 +6,15 @@ use crate::{
     impl_widget_any,
     theme::ListItemSpec,
     widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
-    Event, Key, MouseButton, Point, Rect, ScrollBar, Size, SizePolicy, SizePolicy2D,
+    Event, Key, MouseButton, Point, Rect, Scroller, Size, SizePolicy, SizePolicy2D,
 };
-use std::cell::RefCell;
 
 // FIXME: hardcoded values need to be on the theme
 const ITEM_HEIGHT: f32 = 32.0;
 const DEFAULT_HEIGHT: f32 = 120.0;
 const SCROLLBAR_WIDTH: f32 = 16.0;
+/// How far a notch of the wheel scrolls.
+const WHEEL_STEP: f32 = 24.0;
 
 type SelectionHandler = Box<dyn FnMut(Option<usize>)>;
 
@@ -25,12 +26,10 @@ pub struct ListView {
     visible: Vec<usize>,
     selected: Option<usize>,
     hovered: Option<usize>,
-    scroll_offset: f32,
-    viewport_height: f32,
     min_width: f32,
     alternating: bool,
     on_selection_changed: Option<SelectionHandler>,
-    scrollbar: RefCell<ScrollBar>,
+    scroller: Scroller,
 }
 
 impl ListView {
@@ -48,12 +47,10 @@ impl ListView {
             visible: Vec::new(),
             selected: None,
             hovered: None,
-            scroll_offset: 0.0,
-            viewport_height: DEFAULT_HEIGHT,
             min_width: 160.0,
             alternating: false,
             on_selection_changed: None,
-            scrollbar: RefCell::new(ScrollBar::vertical()),
+            scroller: Scroller::new().line_step(WHEEL_STEP),
         };
         list.apply_filter();
         list
@@ -78,7 +75,7 @@ impl ListView {
             .map(|item| item.as_ref().to_string())
             .collect();
         self.apply_filter();
-        self.scroll_offset = 0.0;
+        self.scroller.scroll_to(Point::ZERO);
     }
 
     /// Shows only the items containing `query`.
@@ -87,7 +84,7 @@ impl ListView {
     pub fn set_filter(&mut self, query: impl Into<String>) {
         self.filter = query.into();
         self.apply_filter();
-        self.scroll_offset = 0.0;
+        self.scroller.scroll_to(Point::ZERO);
     }
 
     /// The current filter text.
@@ -119,6 +116,8 @@ impl ListView {
         {
             self.selected = None;
         }
+        self.scroller
+            .set_content_size(Size::new(0.0, self.content_height()));
     }
 
     pub fn selected(mut self, index: usize) -> Self {
@@ -178,105 +177,49 @@ impl ListView {
     }
 
     pub fn scroll_offset(&self) -> f32 {
-        self.scroll_offset
+        self.scroller.offset().y
     }
 
     pub fn set_scroll_offset(&mut self, offset: f32) {
-        let max_offset = self.max_scroll_offset();
-        self.scroll_offset = offset.clamp(0.0, max_offset);
+        self.scroller.scroll_to(Point::new(0.0, offset));
     }
 
     pub fn auto_repeat_tick(&mut self, ctx: &mut EventCtx, now: Instant) -> Option<Instant> {
-        if !self.is_scrollable() {
-            return None;
-        }
-        let scrollbar_bounds = self.scrollbar_bounds(ctx.bounds);
-        let mut scrollbar_ctx = EventCtx {
-            ui: ctx.ui.clone(),
-            id: ctx.id(),
-            bounds: scrollbar_bounds,
-            state: ctx.state,
-        };
-        let deadline = self
-            .scrollbar
-            .borrow_mut()
-            .auto_repeat_tick(&mut scrollbar_ctx, now);
-        if deadline.is_some() {
-            self.scroll_offset = self.scrollbar.borrow().value_ref();
-        }
-        deadline
-    }
-
-    fn max_scroll_offset(&self) -> f32 {
-        (self.visible.len() as f32 * ITEM_HEIGHT - self.viewport_height).max(0.0)
+        self.scroller.auto_repeat_tick(ctx, now)
     }
 
     fn content_height(&self) -> f32 {
         self.visible.len() as f32 * ITEM_HEIGHT
     }
 
-    fn is_scrollable(&self) -> bool {
-        self.content_height() > self.viewport_height + 0.5
-    }
-
-    fn scrollbar_width(&self) -> f32 {
-        if self.is_scrollable() {
-            SCROLLBAR_WIDTH
-        } else {
-            0.0
-        }
-    }
-
-    fn content_bounds(&self, bounds: Rect) -> Rect {
+    fn item_rect(&self, index: usize) -> Rect {
+        let viewport = self.scroller.viewport();
         Rect::new(
-            bounds.x,
-            bounds.y,
-            (bounds.width - self.scrollbar_width()).max(0.0),
-            bounds.height,
-        )
-    }
-
-    fn scrollbar_bounds(&self, bounds: Rect) -> Rect {
-        Rect::new(
-            bounds.x + bounds.width - self.scrollbar_width(),
-            bounds.y,
-            self.scrollbar_width(),
-            bounds.height,
-        )
-    }
-
-    fn item_rect(&self, bounds: Rect, index: usize) -> Rect {
-        let content = self.content_bounds(bounds);
-        Rect::new(
-            content.x,
-            bounds.y + index as f32 * ITEM_HEIGHT - self.scroll_offset,
-            content.width,
+            viewport.x,
+            viewport.y + index as f32 * ITEM_HEIGHT - self.scroll_offset(),
+            viewport.width,
             ITEM_HEIGHT,
         )
     }
 
-    fn item_index_at(&self, bounds: Rect, position: Point) -> Option<usize> {
-        if position.y < bounds.y || position.y >= bounds.bottom() {
+    fn item_index_at(&self, position: Point) -> Option<usize> {
+        let viewport = self.scroller.viewport();
+        if position.y < viewport.y || position.y >= viewport.bottom() {
             return None;
         }
-        let index = ((position.y - bounds.y + self.scroll_offset) / ITEM_HEIGHT).floor() as usize;
-        if index < self.visible.len() {
-            Some(index)
-        } else {
-            None
-        }
+        let index =
+            ((position.y - viewport.y + self.scroll_offset()) / ITEM_HEIGHT).floor() as usize;
+        (index < self.visible.len()).then_some(index)
     }
 
     fn scroll_to(&mut self, index: usize) {
-        let item_top = index as f32 * ITEM_HEIGHT;
-        let item_bottom = item_top + ITEM_HEIGHT;
-        if item_bottom > self.scroll_offset + self.viewport_height {
-            self.scroll_offset = item_bottom - self.viewport_height;
-        }
-        if item_top < self.scroll_offset {
-            self.scroll_offset = item_top;
-        }
-        self.scroll_offset = self.scroll_offset.clamp(0.0, self.max_scroll_offset());
+        let item = Rect::new(0.0, index as f32 * ITEM_HEIGHT, 0.0, ITEM_HEIGHT);
+        self.scroller.scroll_into_view(item);
+    }
+
+    /// How many items a page holds.
+    fn page(&self) -> usize {
+        (self.scroller.viewport().height / ITEM_HEIGHT).max(1.0) as usize
     }
 
     fn select(&mut self, index: usize, ctx: &mut EventCtx) {
@@ -288,12 +231,6 @@ impl ListView {
             callback(self.selected);
         }
         ctx.invalidate();
-    }
-
-    fn sync_scrollbar(&self) {
-        let mut scrollbar = self.scrollbar.borrow_mut();
-        scrollbar.set_range(0.0, self.max_scroll_offset());
-        scrollbar.set_value(self.scroll_offset);
     }
 }
 
@@ -313,9 +250,7 @@ impl Widget for ListView {
     }
 
     fn arrange(&mut self, _ctx: &mut ArrangeCtx, bounds: Rect) {
-        self.viewport_height = bounds.height.max(1.0);
-        self.set_scroll_offset(self.scroll_offset);
-        self.sync_scrollbar();
+        self.scroller.arrange(bounds);
     }
 
     fn size_policy(&self) -> SizePolicy2D {
@@ -336,7 +271,6 @@ impl Widget for ListView {
         } else {
             DEFAULT_HEIGHT
         };
-        self.viewport_height = viewport_height;
 
         let content_height = self.content_height();
         let scrollable = content_height > viewport_height + 0.5;
@@ -358,23 +292,18 @@ impl Widget for ListView {
     fn paint(&self, ctx: &mut PaintCtx) {
         let theme = ctx.theme.clone();
         let bounds = ctx.bounds;
-        self.sync_scrollbar();
 
         let is_focused = ctx.state.focused && ctx.state.window_active;
         theme.draw_list_background(&mut *ctx.rasterizer, bounds, is_focused);
 
-        let content = self.content_bounds(bounds);
-        ctx.rasterizer.push_clip(content);
+        let viewport = self.scroller.viewport();
+        ctx.rasterizer.push_clip(viewport);
 
-        let first = (self.scroll_offset / ITEM_HEIGHT).floor() as usize;
-        let last = (((self.scroll_offset + bounds.height) / ITEM_HEIGHT).ceil() as usize)
+        let first = (self.scroll_offset() / ITEM_HEIGHT).floor() as usize;
+        let last = (((self.scroll_offset() + viewport.height) / ITEM_HEIGHT).ceil() as usize)
             .min(self.visible.len());
         let font = crate::FontSpec::new(theme.font_size());
         for index in first..last {
-            let item_rect = self.item_rect(bounds, index);
-            if item_rect.bottom() < bounds.y || item_rect.y > bounds.bottom() {
-                continue;
-            }
             let spec = ListItemSpec {
                 text: &self.items[self.visible[index]],
                 index,
@@ -383,137 +312,48 @@ impl Widget for ListView {
                 alternating: self.alternating,
                 font: font.clone(),
             };
-            theme.draw_list_item(&mut *ctx.rasterizer, item_rect, &spec);
+            theme.draw_list_item(&mut *ctx.rasterizer, self.item_rect(index), &spec);
         }
 
         ctx.rasterizer.pop_clip();
-
-        if self.is_scrollable() {
-            let scrollbar_bounds = self.scrollbar_bounds(bounds);
-            let mut scrollbar_ctx = PaintCtx {
-                rasterizer: &mut *ctx.rasterizer,
-                ui: ctx.ui,
-                theme: ctx.theme.clone(),
-                bounds: scrollbar_bounds,
-                state: ctx.state,
-            };
-            self.scrollbar.borrow().paint(&mut scrollbar_ctx);
-        }
+        self.scroller.paint(ctx);
     }
 
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {
         if !ctx.state.enabled {
             return false;
         }
+        if let Event::CursorMoved { position } = event
+            && self.scroller.is_over_scrollbar(*position)
+            && self.hovered.take().is_some()
+        {
+            ctx.invalidate();
+        }
+        if self.scroller.event(ctx, event) {
+            return true;
+        }
 
         let bounds = ctx.bounds;
-        let scrollbar_bounds = self.scrollbar_bounds(bounds);
-
         match event {
-            Event::CursorMoved { position }
-                if bounds.contains(*position) || self.scrollbar.borrow().is_dragging() =>
-            {
-                let scrollbar_controls = {
-                    let scrollbar = self.scrollbar.borrow();
-                    scrollbar
-                        .start_button_rect(scrollbar_bounds)
-                        .contains(*position)
-                        || scrollbar
-                            .end_button_rect(scrollbar_bounds)
-                            .contains(*position)
-                        || scrollbar.thumb_rect(scrollbar_bounds).contains(*position)
-                };
-                if scrollbar_controls || self.scrollbar.borrow().is_dragging() {
-                    let mut scrollbar_ctx = EventCtx {
-                        ui: ctx.ui.clone(),
-                        id: ctx.id(),
-                        bounds: scrollbar_bounds,
-                        state: ctx.state,
-                    };
-                    let mut scrollbar = self.scrollbar.borrow_mut();
-                    let _ = scrollbar.event(&mut scrollbar_ctx, event);
-                    self.scroll_offset = scrollbar.value_ref();
-                    ctx.invalidate();
-                    return true;
-                }
-
-                let hovered = self.item_index_at(bounds, *position);
+            Event::CursorMoved { position } if bounds.contains(*position) => {
+                let hovered = self.item_index_at(*position);
                 if hovered != self.hovered {
                     self.hovered = hovered;
                     ctx.invalidate();
                 }
                 true
             }
-            Event::MouseWheel {
-                position, delta_y, ..
-            } if bounds.contains(*position) => {
-                self.set_scroll_offset(self.scroll_offset - delta_y * 24.0);
-                self.sync_scrollbar();
-                ctx.invalidate();
-                true
-            }
+            // At either end: still the list's, it does not scroll its parent.
+            Event::MouseWheel { position, .. } if bounds.contains(*position) => true,
             Event::MouseDown {
                 position,
                 button: MouseButton::Left,
             } if bounds.contains(*position) => {
                 ctx.request_focus();
-                let scrollbar_controls = {
-                    let scrollbar = self.scrollbar.borrow();
-                    scrollbar
-                        .start_button_rect(scrollbar_bounds)
-                        .contains(*position)
-                        || scrollbar
-                            .end_button_rect(scrollbar_bounds)
-                            .contains(*position)
-                        || scrollbar.thumb_rect(scrollbar_bounds).contains(*position)
-                };
-                if scrollbar_bounds.contains(*position) && scrollbar_controls {
-                    let mut scrollbar_ctx = EventCtx {
-                        ui: ctx.ui.clone(),
-                        id: ctx.id(),
-                        bounds: scrollbar_bounds,
-                        state: ctx.state,
-                    };
-                    let mut scrollbar = self.scrollbar.borrow_mut();
-                    let _ = scrollbar.event(&mut scrollbar_ctx, event);
-                    self.scroll_offset = scrollbar.value_ref();
-                    ctx.invalidate();
-                    return true;
-                }
-                if let Some(index) = self.item_index_at(bounds, *position) {
+                if let Some(index) = self.item_index_at(*position) {
                     self.select(index, ctx);
-                } else if scrollbar_bounds.contains(*position) {
-                    let mut scrollbar_ctx = EventCtx {
-                        ui: ctx.ui.clone(),
-                        id: ctx.id(),
-                        bounds: scrollbar_bounds,
-                        state: ctx.state,
-                    };
-                    let mut scrollbar = self.scrollbar.borrow_mut();
-                    let _ = scrollbar.event(&mut scrollbar_ctx, event);
-                    self.scroll_offset = scrollbar.value_ref();
-                    ctx.invalidate();
-                    return true;
                 }
                 true
-            }
-            Event::MouseUp {
-                position,
-                button: MouseButton::Left,
-            } => {
-                let scrollbar_active =
-                    self.scrollbar.borrow().is_dragging() || scrollbar_bounds.contains(*position);
-                if scrollbar_active {
-                    let was_dragging = self.scrollbar.borrow().is_dragging();
-                    let mut scrollbar = self.scrollbar.borrow_mut();
-                    let handled = scrollbar.event(ctx, event);
-                    self.scroll_offset = scrollbar.value_ref();
-                    if was_dragging || handled {
-                        ctx.invalidate();
-                        return true;
-                    }
-                }
-                false
             }
             Event::KeyDown { key, .. } if ctx.state.focused => match key {
                 Key::Up => {
@@ -556,7 +396,7 @@ impl Widget for ListView {
                     true
                 }
                 Key::PageUp => {
-                    let page = (self.viewport_height / ITEM_HEIGHT).max(1.0) as usize;
+                    let page = self.page();
                     let index = self.selected.unwrap_or(0).saturating_sub(page);
                     if !self.visible.is_empty() {
                         self.select(index, ctx);
@@ -565,7 +405,7 @@ impl Widget for ListView {
                     true
                 }
                 Key::PageDown => {
-                    let page = (self.viewport_height / ITEM_HEIGHT).max(1.0) as usize;
+                    let page = self.page();
                     let index = (self.selected.unwrap_or(0) + page)
                         .min(self.visible.len().saturating_sub(1));
                     if !self.visible.is_empty() {
@@ -592,7 +432,7 @@ impl std::fmt::Debug for ListView {
         f.debug_struct("ListView")
             .field("items", &self.items.len())
             .field("selected", &self.selected)
-            .field("scroll_offset", &self.scroll_offset)
+            .field("scroll_offset", &self.scroll_offset())
             .finish()
     }
 }

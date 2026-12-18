@@ -1,11 +1,16 @@
-use std::rc::Rc;
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    rc::Rc,
+};
 
 use fontdue::Font;
 use svision_core::{
-    Color, FontSpec, Painter, Point, Rect, Size, TextEngine, TextOrientation, TextRasterizer,
+    Color, FontSpec, Image, ImageFilter, Painter, Point, Rect, Size, TextEngine, TextOrientation,
+    TextRasterizer, image::ImageId,
 };
 use tiny_skia::{
-    FillRule, LineCap, LineJoin, Mask, Paint, Path, PathBuilder, Pixmap, Stroke, Transform,
+    BlendMode, ColorU8, FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, Path, PathBuilder,
+    Pattern, Pixmap, SpreadMode, Stroke, Transform,
 };
 
 use crate::font::{FontdueTextEngine, load_default_font};
@@ -15,9 +20,164 @@ pub struct SoftRasterizer {
     pixmap: Pixmap,
     font: Option<Rc<Font>>,
     engine: Option<Rc<FontdueTextEngine>>,
+    /// The clip rectangles pushed, each already cut to the one before.
     clip_stack: Vec<Rect>,
+    /// The innermost clip as a mask, for shapes that cross its edge. It is
+    /// built when first needed: rectangles and images are cut to the clip
+    /// instead, and shapes wholly inside it need none, which is most of
+    /// them. Drawing through a mask is several times slower.
     clip_mask: Option<Mask>,
+    /// Whether `clip_mask` is out of date with `clip_stack`.
+    clip_mask_stale: bool,
     size: Size,
+    /// Images converted for drawing, kept while they are drawn every frame.
+    images: HashMap<ImageId, CachedImage>,
+    /// Counts frames, to drop images a frame did not draw.
+    frame: u64,
+}
+
+/// An [`Image`] as tiny-skia draws it: premultiplied alpha.
+struct CachedImage {
+    pixmap: Pixmap,
+    /// No pixel is transparent: drawing copies instead of blending.
+    opaque: bool,
+    /// The last frame that drew it.
+    drawn: u64,
+    /// For smooth drawing at another size: the image resampled to the
+    /// size it was last drawn at. Resampling is the costly part, so it is
+    /// done once per size, and frames copy the result.
+    scaled: Option<ScaledImage>,
+}
+
+struct ScaledImage {
+    width: u32,
+    height: u32,
+    filter: ImageFilter,
+    pixmap: Pixmap,
+}
+
+/// The largest resampled copy kept, in pixels (64 MB): beyond it (a large
+/// image zoomed far in) each frame resamples what shows.
+const MAX_SCALED_PIXELS: u64 = 16 << 20;
+
+fn quality(filter: ImageFilter) -> FilterQuality {
+    match filter {
+        ImageFilter::Smooth => FilterQuality::Bicubic,
+        ImageFilter::Pixelated => FilterQuality::Nearest,
+    }
+}
+
+/// Draws `source` stretched over `dest`, each pixel taking the nearest
+/// source pixel, only within `area` (whole pixels, inside `target`). This
+/// is a lookup per pixel, and a copy per row where rows repeat: many times
+/// faster than tiny-skia's pipeline, which works in floating point.
+fn draw_nearest(target: &mut Pixmap, source: &Pixmap, opaque: bool, dest: Rect, area: Rect) {
+    let target_width = target.width() as usize;
+    let (source_width, source_height) = (source.width() as usize, source.height() as usize);
+    let (x0, y0) = (area.x as usize, area.y as usize);
+    let (width, height) = (area.width as usize, area.height as usize);
+    if width == 0 || height == 0 || dest.width <= 0.0 || dest.height <= 0.0 {
+        return;
+    }
+    // The source pixel under the middle of each target pixel.
+    let nearest = |at: usize, start: f32, length: f32, count: usize| {
+        let position = (at as f32 + 0.5 - start) / length * count as f32;
+        (position.max(0.0) as usize).min(count - 1)
+    };
+    let columns: Vec<usize> = (x0..x0 + width)
+        .map(|x| nearest(x, dest.x, dest.width, source_width))
+        .collect();
+    let source_pixels = source.data().as_chunks::<4>().0;
+    let target_pixels = target.data_mut().as_chunks_mut::<4>().0;
+    let mut previous: Option<(usize, usize)> = None; // (source row, target start)
+    for y in y0..y0 + height {
+        let source_row = nearest(y, dest.y, dest.height, source_height);
+        let start = y * target_width + x0;
+        if opaque
+            && let Some((row, from)) = previous
+            && row == source_row
+        {
+            target_pixels.copy_within(from..from + width, start);
+            continue;
+        }
+        let source_line = &source_pixels[source_row * source_width..][..source_width];
+        let line = &mut target_pixels[start..start + width];
+        if opaque {
+            for (out, &column) in line.iter_mut().zip(&columns) {
+                *out = source_line[column];
+            }
+        } else {
+            for (out, &column) in line.iter_mut().zip(&columns) {
+                *out = source_over(source_line[column], *out);
+            }
+        }
+        previous = Some((source_row, start));
+    }
+}
+
+/// Premultiplied `source` over `target`.
+fn source_over(source: [u8; 4], target: [u8; 4]) -> [u8; 4] {
+    let keep = 255 - u32::from(source[3]);
+    if keep == 0 {
+        return source;
+    }
+    if keep == 255 {
+        return target;
+    }
+    let mix = |s: u8, t: u8| (u32::from(s) + (u32::from(t) * keep + 127) / 255).min(255) as u8;
+    [
+        mix(source[0], target[0]),
+        mix(source[1], target[1]),
+        mix(source[2], target[2]),
+        mix(source[3], target[3]),
+    ]
+}
+
+/// Draws `source` onto `target` through `transform`, only within `area`
+/// (in `target`'s pixels): that is the clip, without a mask.
+fn draw_pixmap_in(
+    target: &mut Pixmap,
+    source: &Pixmap,
+    transform: Transform,
+    filter: ImageFilter,
+    area: Rect,
+) {
+    let Some(rect) = skia_rect(area) else {
+        return;
+    };
+    let paint = Paint {
+        shader: Pattern::new(
+            source.as_ref(),
+            SpreadMode::Pad,
+            quality(filter),
+            1.0,
+            transform,
+        ),
+        blend_mode: BlendMode::SourceOver,
+        anti_alias: false,
+        ..Paint::default()
+    };
+    target.fill_rect(rect, &paint, Transform::identity(), None);
+}
+
+/// Where a shape stands against the clip.
+enum ClipTest {
+    /// Wholly outside: nothing to draw.
+    Outside,
+    /// Wholly inside, or there is no clip: draw without a mask.
+    Inside,
+    /// Crossing its edge: draw through the mask.
+    Crossing,
+}
+
+/// `image` with its alpha premultiplied, as tiny-skia wants.
+fn image_pixmap(image: &Image) -> Option<Pixmap> {
+    let mut pixmap = Pixmap::new(image.width(), image.height())?;
+    let pixels = image.pixels().as_chunks::<4>().0;
+    for (out, p) in pixmap.pixels_mut().iter_mut().zip(pixels) {
+        *out = ColorU8::from_rgba(p[0], p[1], p[2], p[3]).premultiply();
+    }
+    Some(pixmap)
 }
 
 impl SoftRasterizer {
@@ -32,7 +192,10 @@ impl SoftRasterizer {
             engine,
             clip_stack: Vec::new(),
             clip_mask: None,
+            clip_mask_stale: false,
             size: Size::ZERO,
+            images: HashMap::new(),
+            frame: 0,
         }
     }
 
@@ -44,7 +207,10 @@ impl SoftRasterizer {
             engine: Some(engine),
             clip_stack: Vec::new(),
             clip_mask: None,
+            clip_mask_stale: false,
             size: Size::ZERO,
+            images: HashMap::new(),
+            frame: 0,
         }
     }
 
@@ -56,9 +222,33 @@ impl SoftRasterizer {
         self.font.as_deref()
     }
 
+    /// Where `bounds` (what a shape may touch) stands against the clip;
+    /// builds the mask when it is needed.
+    fn clip_test(&mut self, bounds: Rect) -> ClipTest {
+        let Some(clip) = self.clip_stack.last().copied() else {
+            return ClipTest::Inside;
+        };
+        if clip.contains_rect(bounds) {
+            return ClipTest::Inside;
+        }
+        if bounds.intersect(clip).is_none() {
+            return ClipTest::Outside;
+        }
+        if self.clip_mask_stale {
+            self.clip_mask = Some(clip_mask(self.pixmap.width(), self.pixmap.height(), clip));
+            self.clip_mask_stale = false;
+        }
+        ClipTest::Crossing
+    }
+
     fn fill_path(&mut self, path: &Path, color: Color) {
+        // One pixel more, for antialiasing.
+        let mask = match self.clip_test(path_bounds(path, 1.0)) {
+            ClipTest::Outside => return,
+            ClipTest::Inside => None,
+            ClipTest::Crossing => self.clip_mask.as_ref(),
+        };
         let paint = solid_paint(color);
-        let mask = self.clip_mask.as_ref();
         self.pixmap
             .fill_path(path, &paint, FillRule::Winding, Transform::identity(), mask);
     }
@@ -71,17 +261,63 @@ impl SoftRasterizer {
             line_join: LineJoin::Round,
             ..Stroke::default()
         };
-        let mask = self.clip_mask.as_ref();
+        // Half the width out, and a pixel for antialiasing.
+        let mask = match self.clip_test(path_bounds(path, stroke.width / 2.0 + 1.0)) {
+            ClipTest::Outside => return,
+            ClipTest::Inside => None,
+            ClipTest::Crossing => self.clip_mask.as_ref(),
+        };
         self.pixmap
             .stroke_path(path, &paint, &stroke, Transform::identity(), mask);
     }
 
-    fn rebuild_clip_mask(&mut self) {
-        let clip = self.clip_stack.last().copied();
-        self.clip_mask = None;
-        if let Some(rect) = clip {
-            self.clip_mask = Some(clip_mask(self.pixmap.width(), self.pixmap.height(), rect));
+    /// An opaque checkerboard, written straight into the frame: whole
+    /// pixels, `area` already cut to the clip.
+    fn copy_checkerboard(
+        &mut self,
+        area: Rect,
+        origin: Point,
+        side: u32,
+        light: Color,
+        dark: Color,
+    ) {
+        let frame_width = self.pixmap.width() as i64;
+        let frame_height = self.pixmap.height() as i64;
+        let x0 = (area.x.round() as i64).clamp(0, frame_width);
+        let x1 = (area.right().round() as i64).clamp(0, frame_width);
+        let y0 = (area.y.round() as i64).clamp(0, frame_height);
+        let y1 = (area.bottom().round() as i64).clamp(0, frame_height);
+        if x1 <= x0 || y1 <= y0 {
+            return;
         }
+        let (ox, oy) = (origin.x.round() as i64, origin.y.round() as i64);
+        let side = i64::from(side);
+        let light = ColorU8::from_rgba(light.r, light.g, light.b, 255).premultiply();
+        let dark = ColorU8::from_rgba(dark.r, dark.g, dark.b, 255).premultiply();
+        // The row for even bands of squares, and for odd ones.
+        let rows: [Vec<_>; 2] = [0, 1].map(|band| {
+            (x0..x1)
+                .map(|x| {
+                    if ((x - ox).div_euclid(side) + band).rem_euclid(2) == 1 {
+                        dark
+                    } else {
+                        light
+                    }
+                })
+                .collect()
+        });
+        let pixels = self.pixmap.pixels_mut();
+        for y in y0..y1 {
+            let band = (y - oy).div_euclid(side).rem_euclid(2) as usize;
+            let start = (y * frame_width + x0) as usize;
+            pixels[start..start + rows[band].len()].copy_from_slice(&rows[band]);
+        }
+    }
+
+    /// The clip changed: the mask is rebuilt when next needed.
+    fn clip_changed(&mut self) {
+        self.clip_mask = None;
+        self.clip_mask_stale = !self.clip_stack.is_empty();
     }
 
     fn blend_glyph(
@@ -168,7 +404,12 @@ impl Painter for SoftRasterizer {
         }
         self.size = size;
         self.clip_stack.clear();
-        self.clip_mask = None;
+        self.clip_changed();
+        // Keep the images the last frame drew: the next one likely draws
+        // them again.
+        let last = self.frame;
+        self.images.retain(|_, image| image.drawn == last);
+        self.frame += 1;
     }
 
     fn clear(&mut self, color: Color) {
@@ -176,13 +417,20 @@ impl Painter for SoftRasterizer {
     }
 
     fn fill_rect(&mut self, rect: Rect, color: Color) {
+        // Cut to the clip rather than masked.
+        let rect = match self.clip_stack.last() {
+            Some(clip) => match rect.intersect(*clip) {
+                Some(rect) => rect,
+                None => return,
+            },
+            None => rect,
+        };
         let Some(skia_rect) = skia_rect(rect) else {
             return;
         };
         let paint = solid_paint(color);
-        let mask = self.clip_mask.as_ref();
         self.pixmap
-            .fill_rect(skia_rect, &paint, Transform::identity(), mask);
+            .fill_rect(skia_rect, &paint, Transform::identity(), None);
     }
 
     fn stroke_rect(&mut self, rect: Rect, color: Color, width: f32) {
@@ -240,12 +488,156 @@ impl Painter for SoftRasterizer {
             None => rect,
         };
         self.clip_stack.push(rect);
-        self.rebuild_clip_mask();
+        self.clip_changed();
     }
 
     fn pop_clip(&mut self) {
         self.clip_stack.pop();
-        self.rebuild_clip_mask();
+        self.clip_changed();
+    }
+
+    /// Opaque colours: the two rows the pattern alternates are made once
+    /// and copied into the frame row by row. Otherwise one fill repeating a
+    /// two-by-two-square tile. Either way cut to the clip.
+    fn fill_checkerboard(
+        &mut self,
+        area: Rect,
+        origin: Point,
+        square: f32,
+        light: Color,
+        dark: Color,
+    ) {
+        let area = match self.clip_stack.last() {
+            Some(clip) => match area.intersect(*clip) {
+                Some(area) => area,
+                None => return,
+            },
+            None => area,
+        };
+        let side = square.round().max(1.0) as u32;
+        if light.a == 255 && dark.a == 255 {
+            self.copy_checkerboard(area, origin, side, light, dark);
+            return;
+        }
+        let (Some(rect), Some(mut tile)) = (skia_rect(area), Pixmap::new(side * 2, side * 2))
+        else {
+            return;
+        };
+        tile.fill(skia_color(light));
+        let paint = solid_paint(dark);
+        for (x, y) in [(side, 0), (0, side)] {
+            let square = tiny_skia::Rect::from_xywh(x as f32, y as f32, side as f32, side as f32);
+            if let Some(square) = square {
+                tile.fill_rect(square, &paint, Transform::identity(), None);
+            }
+        }
+        let paint = Paint {
+            shader: Pattern::new(
+                tile.as_ref(),
+                SpreadMode::Repeat,
+                FilterQuality::Nearest,
+                1.0,
+                Transform::from_translate(origin.x.round(), origin.y.round()),
+            ),
+            anti_alias: false,
+            ..Paint::default()
+        };
+        self.pixmap
+            .fill_rect(rect, &paint, Transform::identity(), None);
+    }
+
+    fn draw_image(&mut self, image: &Image, dest: Rect, filter: ImageFilter) {
+        if dest.width <= 0.0 || dest.height <= 0.0 {
+            return;
+        }
+        let frame = self.frame;
+        let cached = match self.images.entry(image.id()) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let Some(pixmap) = image_pixmap(image) else {
+                    return; // empty
+                };
+                entry.insert(CachedImage {
+                    pixmap,
+                    opaque: !image.has_transparency(),
+                    drawn: frame,
+                    scaled: None,
+                })
+            }
+        };
+        cached.drawn = frame;
+        // Only where it shows: the clip, the window, in whole pixels.
+        let window = Rect::new(
+            0.0,
+            0.0,
+            self.pixmap.width() as f32,
+            self.pixmap.height() as f32,
+        );
+        let clip = self.clip_stack.last().copied().unwrap_or(window);
+        let Some(area) = dest.intersect(clip).and_then(|area| area.intersect(window)) else {
+            return;
+        };
+        let (x0, y0) = (area.x.round(), area.y.round());
+        let area = Rect::new(
+            x0,
+            y0,
+            area.right().round() - x0,
+            area.bottom().round() - y0,
+        );
+        let (width, height) = (dest.width.round() as u32, dest.height.round() as u32);
+        let same_size = (width, height) == (image.width(), image.height());
+
+        // Pixelated at any size, or one to one: straight from the image.
+        if filter == ImageFilter::Pixelated || same_size {
+            draw_nearest(&mut self.pixmap, &cached.pixmap, cached.opaque, dest, area);
+            return;
+        }
+        // Smooth, too large to keep resampled: resampled each frame, only
+        // where it shows.
+        if u64::from(width) * u64::from(height) > MAX_SCALED_PIXELS {
+            let transform = Transform::from_row(
+                dest.width / image.width() as f32,
+                0.0,
+                0.0,
+                dest.height / image.height() as f32,
+                dest.x,
+                dest.y,
+            );
+            draw_pixmap_in(&mut self.pixmap, &cached.pixmap, transform, filter, area);
+            return;
+        }
+        // Smooth: resampled once per size, then copied.
+        let current = cached
+            .scaled
+            .as_ref()
+            .is_some_and(|s| (s.width, s.height, s.filter) == (width, height, filter));
+        if !current {
+            let Some(mut pixmap) = Pixmap::new(width, height) else {
+                return;
+            };
+            let scale = Transform::from_scale(
+                width as f32 / image.width() as f32,
+                height as f32 / image.height() as f32,
+            );
+            let whole = Rect::new(0.0, 0.0, width as f32, height as f32);
+            draw_pixmap_in(&mut pixmap, &cached.pixmap, scale, filter, whole);
+            cached.scaled = Some(ScaledImage {
+                width,
+                height,
+                filter,
+                pixmap,
+            });
+        }
+        if let Some(scaled) = &cached.scaled {
+            let placed = Rect::new(dest.x.round(), dest.y.round(), width as f32, height as f32);
+            draw_nearest(
+                &mut self.pixmap,
+                &scaled.pixmap,
+                cached.opaque,
+                placed,
+                area,
+            );
+        }
     }
 }
 
@@ -381,6 +773,17 @@ fn skia_rect(rect: Rect) -> Option<tiny_skia::Rect> {
         return None;
     }
     tiny_skia::Rect::from_xywh(rect.x, rect.y, rect.width, rect.height)
+}
+
+/// What `path` may touch, `margin` beyond its outline.
+fn path_bounds(path: &Path, margin: f32) -> Rect {
+    let bounds = path.bounds();
+    Rect::new(
+        bounds.left() - margin,
+        bounds.top() - margin,
+        bounds.width() + 2.0 * margin,
+        bounds.height() + 2.0 * margin,
+    )
 }
 
 fn clip_mask(width: u32, height: u32, rect: Rect) -> Mask {

@@ -290,6 +290,8 @@ pub struct StatusBar {
     /// The time effects are drawn at; moved on by
     /// [`animation_tick`](Self::animation_tick) (`None` before the first).
     now: Option<Instant>,
+    /// When the next frame of the running effects is due.
+    due: Option<Instant>,
 }
 
 impl StatusBar {
@@ -297,6 +299,7 @@ impl StatusBar {
         Self {
             sections: Vec::new(),
             now: None,
+            due: None,
         }
     }
 
@@ -343,8 +346,19 @@ impl StatusBar {
     /// next frame is due.
     pub fn animation_tick(&mut self, ctx: &mut EventCtx, now: Instant) -> Option<Instant> {
         let was_animating = self.sections.iter().any(|s| s.is_animating(self.now));
+        // A section that changed starts its effect now.
+        let restarted = self.sections.iter().any(|s| s.started.is_none());
         for section in &mut self.sections {
             section.started.get_or_insert(now);
+        }
+        // Called on every redraw, whatever caused it: repaint only when the
+        // next frame is due, or the effects would run as fast as frames
+        // can be drawn, each redraw asking for the next.
+        if !restarted
+            && let Some(due) = self.due
+            && now < due
+        {
+            return Some(due);
         }
         self.now = Some(now);
         let next = self
@@ -356,6 +370,7 @@ impl StatusBar {
         if was_animating || next.is_some() {
             ctx.invalidate();
         }
+        self.due = next;
         next
     }
 

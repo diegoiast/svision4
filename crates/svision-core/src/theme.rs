@@ -163,6 +163,50 @@ pub struct ListItemSpec<'a> {
     pub font: FontSpec,
 }
 
+/// `outer` less `hole`: up to four rectangles, the bands above, below,
+/// left and right of it.
+fn rect_minus(outer: Rect, hole: Rect) -> Vec<Rect> {
+    let Some(hole) = outer.intersect(hole) else {
+        return vec![outer];
+    };
+    [
+        Rect::new(outer.x, outer.y, outer.width, hole.y - outer.y),
+        Rect::new(
+            outer.x,
+            hole.bottom(),
+            outer.width,
+            outer.bottom() - hole.bottom(),
+        ),
+        Rect::new(outer.x, hole.y, hole.x - outer.x, hole.height),
+        Rect::new(
+            hole.right(),
+            hole.y,
+            outer.right() - hole.right(),
+            hole.height,
+        ),
+    ]
+    .into_iter()
+    .filter(|band| !band.size().is_empty())
+    .collect()
+}
+
+/// An image view, as drawn by [`Theme::draw_image_view`]. The widget draws
+/// the image itself, over this.
+#[derive(Clone, Copy, Debug)]
+pub struct ImageViewSpec {
+    /// Where content shows: inside the frame, less the scroll bars.
+    pub viewport: Rect,
+    /// Where the image will be drawn (empty when there is none); it may
+    /// reach outside the viewport.
+    pub image: Rect,
+    /// Fill the viewport with a checkerboard, which also shows through
+    /// transparent parts of the image.
+    pub checkerboard: bool,
+    /// The image has no transparent pixels: what it covers needs no
+    /// checkerboard.
+    pub image_opaque: bool,
+}
+
 /// A combo box header (closed state / selected value area), as drawn by [`Theme::draw_combobox_header`].
 #[derive(Clone, Debug)]
 pub struct ComboBoxHeaderSpec<'a> {
@@ -198,6 +242,9 @@ pub struct ScrollBarSpec {
     pub pressed_end: bool,
     pub dragging_thumb: bool,
     pub focused: bool,
+    /// The screen's scale ([`Ui::scale_factor`](crate::Ui::scale_factor)),
+    /// for details measured in screen pixels.
+    pub scale_factor: f32,
 }
 
 /// Where a tab strip is placed relative to content.
@@ -1390,6 +1437,105 @@ pub trait Theme {
         );
     }
 
+    /// Draws an image view's background (the window's, as around other
+    /// widgets) and frame, and the checkerboard over the viewport: light
+    /// and darker gray squares, aligned to the image so they scroll with
+    /// it.
+    ///
+    /// Only what shows is painted: the background where neither the image
+    /// nor the checkerboard will be, the checkerboard where the image will
+    /// not hide it. Each pass over a large view costs milliseconds.
+    fn draw_image_view(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &ImageViewSpec,
+    ) {
+        let background = self.background();
+        // An opaque image hides what is under it. Only the whole pixels
+        // it covers, so no gap shows where it is drawn rounded.
+        let covered = if spec.image_opaque {
+            let (x0, y0) = (spec.image.x.ceil(), spec.image.y.ceil());
+            let (x1, y1) = (spec.image.right().floor(), spec.image.bottom().floor());
+            Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0))
+        } else {
+            Rect::ZERO
+        };
+
+        // Around the viewport: the frame's ring and the scroll bars'
+        // corner. The rounded corners are quarter circles, so a circle in
+        // each; their insides fall in the viewport, which is painted over.
+        let radius = self
+            .radius()
+            .min(rect.width / 2.0)
+            .min(rect.height / 2.0)
+            .max(0.0);
+        let strips = [
+            Rect::new(
+                rect.x + radius,
+                rect.y,
+                rect.width - 2.0 * radius,
+                rect.height,
+            ),
+            Rect::new(rect.x, rect.y + radius, radius, rect.height - 2.0 * radius),
+            Rect::new(
+                rect.right() - radius,
+                rect.y + radius,
+                radius,
+                rect.height - 2.0 * radius,
+            ),
+        ];
+        for strip in strips {
+            for band in rect_minus(strip, spec.viewport) {
+                rasterizer.fill_rect(band, background);
+            }
+        }
+        if radius > 0.0 {
+            let side = 2.0 * radius;
+            for (x, y) in [
+                (rect.x, rect.y),
+                (rect.right() - side, rect.y),
+                (rect.x, rect.bottom() - side),
+                (rect.right() - side, rect.bottom() - side),
+            ] {
+                rasterizer.fill_round_rect(Rect::new(x, y, side, side), radius, background);
+            }
+        }
+        // No focus ring: the view takes keys, but shows no focus.
+        self.draw_frame(
+            rasterizer as &mut dyn Painter,
+            rect,
+            FrameKind::Normal,
+            false,
+        );
+        if !spec.checkerboard {
+            for area in rect_minus(spec.viewport, covered) {
+                rasterizer.fill_rect(area, background);
+            }
+            return;
+        }
+        let origin = if spec.image.size().is_empty() {
+            spec.viewport.origin()
+        } else {
+            spec.image.origin()
+        };
+        let light = Color {
+            r: 230,
+            g: 230,
+            b: 230,
+            a: 255,
+        };
+        let dark = Color {
+            r: 179,
+            g: 179,
+            b: 179,
+            a: 255,
+        };
+        for area in rect_minus(spec.viewport, covered) {
+            rasterizer.fill_checkerboard(area, origin, 10.0, light, dark);
+        }
+    }
+
     /// Draws a single list view item.
     fn draw_list_item(
         &self,
@@ -1515,6 +1661,12 @@ pub trait Theme {
             &spec.font,
             text_color,
         );
+    }
+
+    /// Whether scroll bars have arrow buttons at their ends. Without them
+    /// the handle travels the whole length.
+    fn scrollbar_buttons(&self) -> bool {
+        true
     }
 
     /// Draws a scroll bar.
@@ -1646,6 +1798,35 @@ pub trait Theme {
     /// Draws layout debug bounds (dashed rectangle).
     fn draw_layout_debug(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
         draw_dotted_rect(rasterizer, rect, self.border(), 1.0);
+    }
+}
+
+/// A scroll bar arrow as a solid triangle, `rows` pixels deep, centred in
+/// `button` and pointing up or left (`start`), or down or right. Drawn as
+/// whole-pixel rows, so it stays crisp at any size.
+pub(crate) fn draw_scroll_arrow(
+    painter: &mut dyn Painter,
+    button: Rect,
+    orientation: Orientation,
+    start: bool,
+    rows: u32,
+    color: Color,
+) {
+    let rows = rows.max(1) as i32;
+    let (cx, cy) = (button.center().x.floor(), button.center().y.floor());
+    for row in 0..rows {
+        // Row 0 is the tip; each row is a pixel wider on both sides.
+        let along = if start {
+            row - rows / 2
+        } else {
+            rows / 2 - row
+        } as f32;
+        let half = row as f32;
+        let line = match orientation {
+            Orientation::Vertical => Rect::new(cx - half, cy + along, 2.0 * half + 1.0, 1.0),
+            Orientation::Horizontal => Rect::new(cx + along, cy - half, 1.0, 2.0 * half + 1.0),
+        };
+        painter.fill_rect(line, color);
     }
 }
 

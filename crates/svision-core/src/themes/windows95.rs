@@ -6,7 +6,8 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        slider_groove_rect, slider_handle_rect, BaseTheme, FrameKind, Palette,
+        draw_scroll_arrow, slider_groove_rect, slider_handle_rect, BaseTheme, FrameKind,
+        Palette, ScrollBarSpec,
         draw_status_texts, ProgressBarSpec, RadioButtonSpec, SliderMetrics, SliderSpec,
         StatusBarMetrics, StatusBarSpec, TabOrientation, TabSpec, Theme,
     },
@@ -409,6 +410,57 @@ impl Theme for Windows95Theme {
                 },
                 width,
             );
+        }
+    }
+
+    /// The classic scroll bar: raised buttons with black arrows, a raised
+    /// handle, and a track dotted in white and the face colour.
+    fn draw_scrollbar(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &ScrollBarSpec,
+    ) {
+        let p = self.palette();
+        // The dithered track: one-pixel dots, grown with the screen's scale
+        // so a dense screen still shows dots rather than flat grey.
+        let dot = spec.scale_factor.round().max(1.0);
+        rasterizer.fill_checkerboard(rect, rect.origin(), dot, p.frame_highlight, p.background);
+
+        let buttons = [
+            (spec.start_button, spec.pressed_start, true),
+            (spec.end_button, spec.pressed_end, false),
+        ];
+        for (button, pressed, start) in buttons {
+            if button.width <= 0.0 || button.height <= 0.0 {
+                continue;
+            }
+            rasterizer.fill_rect(button, p.background);
+            let arrow = if pressed {
+                // Pressed: a flat shadow edge, the arrow pushed in a pixel.
+                rasterizer.stroke_rect(button, p.frame_shadow, 1.0);
+                button.translated(Point::new(1.0, 1.0))
+            } else {
+                let painter = rasterizer as &mut dyn Painter;
+                self.draw_frame(painter, button, FrameKind::Normal, false);
+                button
+            };
+            let painter = rasterizer as &mut dyn Painter;
+            draw_scroll_arrow(painter, arrow, spec.orientation, start, 4, p.text_pressed);
+        }
+
+        if spec.thumb.width > 0.0 && spec.thumb.height > 0.0 {
+            rasterizer.fill_rect(spec.thumb, p.background);
+            let painter = rasterizer as &mut dyn Painter;
+            self.draw_frame(painter, spec.thumb, FrameKind::Normal, false);
+        }
+
+        // Focus: a dotted rectangle inside the handle only, as classic
+        // Windows did; no ring around the whole bar.
+        if spec.focused && spec.thumb.width > 6.0 && spec.thumb.height > 6.0 {
+            // A very light grey, so the dots barely mark the handle.
+            let dots = p.background.lerp(p.frame_highlight, 0.6);
+            crate::theme::draw_dotted_rect(rasterizer, spec.thumb.inset_all(3.0), dots, 1.0);
         }
     }
 

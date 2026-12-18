@@ -6,8 +6,8 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        draw_dotted_rect, BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, SliderMetrics,
-        TabOrientation, TabSpec, Theme,
+        draw_dotted_rect, BaseTheme, CheckboxSpec, FrameKind, Orientation, Palette, RadioButtonSpec,
+        ScrollBarSpec, SliderMetrics, TabOrientation, TabSpec, Theme,
     },
     Color, FontSpec, Point, Rect, TAB_HEIGHT,
 };
@@ -90,6 +90,38 @@ impl GnomeTheme {
 impl Theme for GnomeTheme {
     fn slider_metrics(&self) -> SliderMetrics {
         SliderMetrics::square(22.0, 6.0)
+    }
+
+    /// Adwaita's scroll bars have no arrow buttons.
+    fn scrollbar_buttons(&self) -> bool {
+        false
+    }
+
+    /// Adwaita's scroll bar: a thin rounded strip down the middle of the
+    /// bar, the handle in translucent text colour (the accent when the
+    /// pointer is over it).
+    fn draw_scrollbar(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &ScrollBarSpec,
+    ) {
+        const STRIP: f32 = 6.0;
+        rasterizer.fill_rect(rect, self.background());
+        let across = |r: Rect| match spec.orientation {
+            Orientation::Vertical => Rect::new(rect.center().x - STRIP / 2.0, r.y, STRIP, r.height),
+            Orientation::Horizontal => {
+                Rect::new(r.x, rect.center().y - STRIP / 2.0, r.width, STRIP)
+            }
+        };
+        let track = self.background().lerp(self.surface(), 0.5);
+        rasterizer.fill_round_rect(across(spec.track), STRIP / 2.0, track);
+        let handle = if spec.hovered_thumb || spec.dragging_thumb {
+            self.accent().with_alpha(204)
+        } else {
+            self.text().with_alpha(128)
+        };
+        rasterizer.fill_round_rect(across(spec.thumb), STRIP / 2.0, handle);
     }
 
     fn palette(&self) -> Palette {

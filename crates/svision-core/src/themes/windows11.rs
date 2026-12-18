@@ -5,7 +5,10 @@ use crate::{
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
-    theme::{draw_dotted_rect, BaseTheme, FrameKind, Palette, RadioButtonSpec, Theme},
+    theme::{
+        draw_dotted_rect, draw_scroll_arrow, BaseTheme, FrameKind, Orientation, Palette,
+        RadioButtonSpec, ScrollBarSpec, Theme,
+    },
     Color, FontSpec, Point, Rect,
 };
 
@@ -118,6 +121,66 @@ impl Theme for Windows11Theme {
 
     fn draw_panel(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
         rasterizer.fill_round_rect(rect, self.radius(), self.surface());
+    }
+
+    /// Windows 11's scroll bar: a thin rounded gray handle, small solid
+    /// arrows, buttons that only show when the pointer is over them.
+    fn draw_scrollbar(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &ScrollBarSpec,
+    ) {
+        rasterizer.fill_rect(rect, self.background());
+        let gray = self.text_muted();
+        let handle = if spec.dragging_thumb {
+            gray.lerp(self.text(), 0.5)
+        } else if spec.hovered_thumb {
+            gray.lerp(self.text(), 0.25)
+        } else {
+            gray
+        };
+        // The same width however wide the bar is.
+        const HANDLE: f32 = 6.0;
+        const ENDS: f32 = 2.0;
+        let thumb = match spec.orientation {
+            Orientation::Vertical => Rect::new(
+                spec.thumb.center().x - HANDLE / 2.0,
+                spec.thumb.y + ENDS,
+                HANDLE,
+                spec.thumb.height - 2.0 * ENDS,
+            ),
+            Orientation::Horizontal => Rect::new(
+                spec.thumb.x + ENDS,
+                spec.thumb.center().y - HANDLE / 2.0,
+                spec.thumb.width - 2.0 * ENDS,
+                HANDLE,
+            ),
+        };
+        rasterizer.fill_round_rect(thumb, HANDLE / 2.0, handle);
+
+        let buttons = [
+            (
+                spec.start_button,
+                spec.pressed_start,
+                spec.hovered_start,
+                true,
+            ),
+            (spec.end_button, spec.pressed_end, spec.hovered_end, false),
+        ];
+        for (button, pressed, hovered, start) in buttons {
+            if pressed {
+                rasterizer.fill_round_rect(button, self.radius(), self.surface_pressed());
+            } else if hovered {
+                rasterizer.fill_round_rect(button, self.radius(), self.surface_hover());
+            }
+            let painter = rasterizer as &mut dyn Painter;
+            draw_scroll_arrow(painter, button, spec.orientation, start, 4, gray);
+        }
+
+        if spec.focused {
+            rasterizer.stroke_round_rect(rect, self.radius(), self.focus(), 1.0);
+        }
     }
 
     fn draw_radio_button(

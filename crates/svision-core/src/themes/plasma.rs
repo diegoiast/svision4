@@ -5,7 +5,10 @@ use crate::{
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
-    theme::{draw_dotted_rect, BaseTheme, FrameKind, Palette, RadioButtonSpec, SliderMetrics, Theme},
+    theme::{
+        draw_dotted_rect, BaseTheme, FrameKind, Orientation, Palette, RadioButtonSpec,
+        ScrollBarSpec, SliderMetrics, Theme,
+    },
     Color, FontSpec, Point, Rect,
 };
 
@@ -183,4 +186,94 @@ impl Theme for PlasmaTheme {
             draw_dotted_rect(rasterizer, rect, self.focus(), 1.0);
         }
     }
+
+    /// Breeze's scroll bar: arrow buttons on the window background, a
+    /// narrow rounded handle in the tab strip's gray, chevron arrows.
+    fn draw_scrollbar(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &ScrollBarSpec,
+    ) {
+        let background = self.background();
+        rasterizer.fill_rect(rect, background);
+
+        let gray = self.palette().tab_background;
+        let handle = if spec.dragging_thumb {
+            gray.lerp(self.text(), 0.4)
+        } else if spec.hovered_thumb {
+            gray.lerp(self.text(), 0.2)
+        } else {
+            gray
+        };
+        // The same width however wide the bar is.
+        const HANDLE: f32 = 10.0;
+        const ENDS: f32 = 2.0;
+        let thumb = match spec.orientation {
+            Orientation::Vertical => Rect::new(
+                spec.thumb.center().x - HANDLE / 2.0,
+                spec.thumb.y + ENDS,
+                HANDLE,
+                spec.thumb.height - 2.0 * ENDS,
+            ),
+            Orientation::Horizontal => Rect::new(
+                spec.thumb.x + ENDS,
+                spec.thumb.center().y - HANDLE / 2.0,
+                spec.thumb.width - 2.0 * ENDS,
+                HANDLE,
+            ),
+        };
+        let radius = HANDLE / 2.0;
+        rasterizer.fill_round_rect(thumb, radius, handle);
+
+        let buttons = [
+            (
+                spec.start_button,
+                spec.pressed_start,
+                spec.hovered_start,
+                true,
+            ),
+            (spec.end_button, spec.pressed_end, spec.hovered_end, false),
+        ];
+        for (button, pressed, hovered, start) in buttons {
+            if pressed {
+                rasterizer.fill_round_rect(button, self.radius(), self.surface_pressed());
+            } else if hovered {
+                rasterizer.fill_round_rect(button, self.radius(), self.surface_hover());
+            }
+            draw_chevron(rasterizer, button, spec.orientation, start, self.text());
+        }
+
+        if spec.focused {
+            rasterizer.stroke_round_rect(rect, self.radius(), self.focus(), 1.0);
+        }
+    }
+}
+
+/// A scroll bar arrow: a chevron pointing up or left (`start`), or down
+/// or right.
+fn draw_chevron(
+    painter: &mut dyn TextRasterizer,
+    button: Rect,
+    orientation: Orientation,
+    start: bool,
+    color: Color,
+) {
+    let center = button.center();
+    let (half, depth) = (6.0, 2.0);
+    let tip = if start { -depth } else { depth };
+    let (left, apex, right) = match orientation {
+        Orientation::Vertical => (
+            Point::new(center.x - half, center.y - tip),
+            Point::new(center.x, center.y + tip),
+            Point::new(center.x + half, center.y - tip),
+        ),
+        Orientation::Horizontal => (
+            Point::new(center.x - tip, center.y - half),
+            Point::new(center.x + tip, center.y),
+            Point::new(center.x - tip, center.y + half),
+        ),
+    };
+    painter.draw_line(left, apex, color, 1.8);
+    painter.draw_line(apex, right, color, 1.2);
 }

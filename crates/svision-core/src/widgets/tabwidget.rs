@@ -136,6 +136,28 @@ impl TabWidget {
         self.tab_bar.tab_background(index)
     }
 
+    /// Whether the page of the tab at `index` is filled with the theme's
+    /// background before it is painted. On by default; turn it off for a
+    /// page whose widgets cover it, such as an image or a document view:
+    /// filling a large page costs milliseconds each frame. Uncovered parts
+    /// then show the window's background, which most themes paint the same.
+    /// The setting moves with the tab.
+    pub fn draw_page_background(mut self, index: usize, draw: bool) -> Self {
+        self.tab_bar.set_page_background(index, draw);
+        self
+    }
+
+    /// As [`TabWidget::draw_page_background`]. Returns `false` if there is
+    /// no such tab.
+    pub fn set_draw_page_background(&mut self, index: usize, draw: bool) -> bool {
+        self.tab_bar.set_page_background(index, draw)
+    }
+
+    /// Whether the page of the tab at `index` gets the background.
+    pub fn draws_page_background(&self, index: usize) -> bool {
+        self.tab_bar.page_background(index)
+    }
+
     /// The tab titles.
     pub fn titles(&self) -> &[String] {
         self.tab_bar.titles()
@@ -1126,7 +1148,13 @@ impl Widget for TabWidget {
 
         let content = self.content_rect(ctx.bounds, strip_size);
         // Tab content sits on the window background; it has no separate panel.
-        theme.draw_container_background(ctx.rasterizer, content, theme.tab_content_background());
+        if self.tab_bar.page_background(self.tab_bar.selected()) {
+            theme.draw_container_background(
+                ctx.rasterizer,
+                content,
+                theme.tab_content_background(),
+            );
+        }
 
         let strip = self.strip_rect(ctx.bounds, strip_size);
         // Fill the whole strip so unused tab-strip area doesn't show through as

@@ -277,6 +277,7 @@ where
         cursor: Point::ZERO,
         cursor_shape: CursorShape::Default,
         modifiers: ModifiersState::empty(),
+        repeat_deadline: None,
     };
     event_loop.run_app(&mut app)?;
     Ok(())
@@ -296,6 +297,10 @@ struct App<B, F> {
     /// The shape last shown, so the window is only told on a change.
     cursor_shape: CursorShape,
     modifiers: ModifiersState,
+    /// When the widgets want the next redraw for their auto-repeat and
+    /// animations ([`Ui::process_auto_repeat`]). The event loop wakes for
+    /// it as for timers; each redraw replaces it.
+    repeat_deadline: Option<std::time::Instant>,
 }
 
 impl<B, F> App<B, F>
@@ -321,6 +326,7 @@ where
         ui.set_platform_name(self.platform_name);
         ui.set_painter_name(backend.name());
         ui.set_size(size);
+        ui.set_scale_factor(window.scale_factor() as f32);
         if let Some(engine) = backend.rasterizer().text_engine() {
             ui.set_text_engine(engine);
         }
@@ -393,16 +399,7 @@ where
             }
         }
 
-        let next_repeat = ui.process_auto_repeat(ui.now());
-        if let (Some(deadline), Some(window)) = (next_repeat, self.window.clone()) {
-            std::thread::spawn(move || {
-                let now = std::time::Instant::now();
-                if deadline > now {
-                    std::thread::sleep(deadline - now);
-                }
-                window.request_redraw();
-            });
-        }
+        self.repeat_deadline = ui.process_auto_repeat(ui.now());
 
         // Measured with the system's clock: these are real durations.
         let painting = std::time::Instant::now();
@@ -424,6 +421,12 @@ where
 
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                ui.set_scale_factor(scale_factor as f32);
+                if let Some(window) = &self.window {
+                    window.request_redraw();
+                }
+            }
             WindowEvent::Resized(size) => {
                 let size = physical_to_size(size);
                 if let Some(backend) = &mut self.backend {
@@ -543,16 +546,25 @@ where
         }
     }
 
-    /// Runs due timers once the pending events are handled, then sleeps
-    /// until the next one is due.
+    /// Runs due timers and asks for the redraw auto-repeat wants, once the
+    /// pending events are handled; then sleeps until the next of them.
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         let Some(ui) = &self.ui else {
             return;
         };
-        let next = ui.process_timers(ui.now());
+        let now = ui.now();
+        let next = ui.process_timers(now);
+        if let (Some(deadline), Some(window)) = (self.repeat_deadline, &self.window)
+            && deadline <= now
+        {
+            // The redraw processes auto-repeat, and sets the next deadline.
+            self.repeat_deadline = None;
+            window.request_redraw();
+        }
         self.request_redraw_if_dirty();
         self.update_cursor_shape();
-        event_loop.set_control_flow(match next {
+        let wake = [next, self.repeat_deadline].into_iter().flatten().min();
+        event_loop.set_control_flow(match wake {
             Some(deadline) => ControlFlow::WaitUntil(deadline),
             None => ControlFlow::Wait,
         });

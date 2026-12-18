@@ -1,4 +1,10 @@
-use std::{cell::Cell, error::Error, rc::Rc, time::Duration};
+use std::{
+    cell::Cell,
+    error::Error,
+    path::{Path, PathBuf},
+    rc::Rc,
+    time::Duration,
+};
 
 use svision_backend_softbuffer::SoftbufferBackend;
 use svision_core::prelude::*;
@@ -59,11 +65,14 @@ fn build(ui: &Ui) {
                 "Inputs",
                 "Lists",
                 "Tab styles",
+                "Image",
                 "Views (missing)",
                 "Layout (missing)",
             ])
             .orientation(TabOrientation::WestVertical)
             .movable(false)
+            // The image view covers its page.
+            .draw_page_background(4, false)
             .trailing(CheckboxColumn::new(vec![
                 Checkbox::new("Layout debug").on_change(move |state, _ctx| {
                     let on = matches!(state, CheckState::Checked);
@@ -84,6 +93,7 @@ fn build(ui: &Ui) {
     build_inputs_tab(ui, &tabs.handle());
     build_lists_tab(ui, &tabs.handle());
     build_tab_styles_tab(ui, &tabs.handle());
+    build_image_tab(ui, &tabs.handle());
     build_views_tab(ui, &tabs.handle());
     build_layout_tab(ui, &tabs.handle());
 
@@ -555,7 +565,10 @@ fn add_side_tab(tabs: &TypedWidgetHandle<TabWidget>, name: &str, n: usize, bg: C
             .align(TextAlign::Center)
             .with_size_policy(SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Expanding)),
     );
-    tabs.children().len() - 1
+    let index = tabs.children().len() - 1;
+    // The page's own colour covers it.
+    tabs.edit(|t: &mut TabWidget| t.set_draw_page_background(index, false));
+    index
 }
 
 /// Closable tabs (also by middle click); "+" adds a tab and selects it, "x"
@@ -688,6 +701,33 @@ fn build_tab_styles_tab(ui: &Ui, tabs: &WidgetHandle) {
         &tab,
         Label::new("West/East/South: + adds a tab, x closes the selected one.").muted(),
     );
+}
+
+/// The image viewer, showing the file named on the command line, or the
+/// picture at the top of the source tree.
+fn build_image_tab(ui: &Ui, tabs: &WidgetHandle) {
+    let tab = ui.add_child(tabs, Column::new().spacing(0.0).padding(0.0).margin(0.0));
+    placeholder(ui, &tab, "Open Image button (needs a FileDialog)");
+    let view = ui.add_child(&tab, ImageView::new());
+
+    let path = std::env::args_os()
+        .nth(1)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vampire-riding-a-dinozaur.png")
+        });
+    match ui.image_codecs().load(&path) {
+        Ok(image) => {
+            eprintln!(
+                "[demo] {}: {}x{}",
+                path.display(),
+                image.width(),
+                image.height()
+            );
+            view.edit(|view: &mut ImageView| view.set_image(Some(image)));
+        }
+        Err(error) => eprintln!("[demo] {}: {error}", path.display()),
+    }
 }
 
 fn build_views_tab(ui: &Ui, tabs: &WidgetHandle) {

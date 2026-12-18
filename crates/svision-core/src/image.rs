@@ -45,6 +45,19 @@ impl ImageId {
     }
 }
 
+/// How an image is resampled when drawn at another size than its own
+/// ([`Painter::draw_image`](crate::Painter::draw_image)).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ImageFilter {
+    /// Each screen pixel blends the image pixels around it: soft when
+    /// enlarged, clean when shrunk. For photos.
+    #[default]
+    Smooth,
+    /// Each screen pixel takes the nearest image pixel: enlarged pixels stay
+    /// sharp squares. For pixel art, icons, and looking at pixels closely.
+    Pixelated,
+}
+
 /// A picture: `width` × `height` pixels, each R, G, B, A bytes (alpha not
 /// premultiplied), rows top to bottom.
 ///

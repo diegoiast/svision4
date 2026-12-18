@@ -62,6 +62,8 @@ pub(crate) struct UiInner {
     root: Option<WidgetId>,
     next_id: u64,
     size: Size,
+    /// Physical pixels per logical pixel; 1 on ordinary screens.
+    scale_factor: f32,
     theme: Rc<dyn Theme>,
     text_engine: Rc<dyn TextEngine>,
     dirty: bool,
@@ -121,6 +123,7 @@ impl Ui {
                 root: None,
                 next_id: 1,
                 size: Size::ZERO,
+                scale_factor: 1.0,
                 theme: crate::themes::default_theme(),
                 text_engine: Rc::new(ApproxTextEngine),
                 dirty: true,
@@ -291,6 +294,28 @@ impl Ui {
         if inner.size != size {
             inner.size = size;
             inner.needs_layout = true;
+            inner.dirty = true;
+        }
+    }
+
+    /// The screen's scale: physical pixels per logical pixel, 1.5 on a
+    /// screen set to 150%. The UI draws in physical pixels; themes use this
+    /// for details that would vanish on a dense screen, such as dither dots.
+    pub fn scale_factor(&self) -> f32 {
+        self.inner.borrow().scale_factor
+    }
+
+    /// Sets the screen's scale; the host calls this when the window opens
+    /// and when it moves to a screen with another scale.
+    pub fn set_scale_factor(&self, scale: f32) {
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        let mut inner = self.inner.borrow_mut();
+        if inner.scale_factor != scale {
+            inner.scale_factor = scale;
             inner.dirty = true;
         }
     }
@@ -1601,6 +1626,11 @@ fn process_auto_repeat_node(ui: &Ui, id: WidgetId, now: Instant, next: &mut Opti
     }
     if let Some(list_view) = widget.as_any_mut().downcast_mut::<crate::ListView>() {
         if let Some(deadline) = list_view.auto_repeat_tick(&mut ctx, now) {
+            handled_deadline = Some(deadline);
+        }
+    }
+    if let Some(image_view) = widget.as_any_mut().downcast_mut::<crate::ImageView>() {
+        if let Some(deadline) = image_view.auto_repeat_tick(&mut ctx, now) {
             handled_deadline = Some(deadline);
         }
     }
