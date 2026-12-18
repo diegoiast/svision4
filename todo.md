@@ -18,7 +18,7 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 10. [x] Softbuffer backend (`svision-backend-softbuffer`).
 11. [x] GDI+ backend (`svision-backend-gdiplus`).
 12. [ ] Clipboard.
-13. [ ] Undo/redo framework.
+13. [x] Undo/redo framework.
 14. [ ] Command/action abstraction (menus/toolbars/shortcuts).
 15. [ ] Declarative UI / builder ergonomics parity.
 16. [ ] Accessibility.
@@ -37,6 +37,8 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 29. [ ] CSD
 30. [ ] Focus widget ring (? needed?)
 31. [ ] i18n
+32. [ ] Rich text support - label
+32. [ ] Rich text support - tooltips
 
 ## intenazionalization
 1. [ ] load catalog
@@ -45,7 +47,6 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 4. [ ] on build, merge POT with currently available translations
 5. [ ] build the translations into the library
 6. [ ] On loading - read LANG and use proper catalog
- 
 
 ## Layouts
 
@@ -83,8 +84,8 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 11. [ ] `TextEdit` (multiline).
 12. [ ] `RichLabel`.
 13. [x] `ProgressBar`.
-14. [ ] `Slider`.
-15. [ ] `SpinBox`.
+14. [x] `Slider`.
+15. [x] `SpinBox`.
 16. [ ] `ImageWidget`.
 17. [ ] `ToastWidget`.
 18. [ ] `ScrollArea`.
@@ -92,7 +93,7 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 20. [ ] `DockArea`.
 21. [ ] `ToolBar`.
 22. [ ] `MenuBar` / `Menu` / `ContextMenu`.
-23. [ ] `StatusBar`.
+23. [x] `StatusBar`.
 24. [ ] `WindowTitleBar` / CSD widgets.
 25. [ ] `TableView`.
 26. [ ] `TreeView`.
@@ -109,8 +110,8 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 2. [ ] Mnemonic/accelerator support.
 3. [ ] Command/action binding.
 4. [ ] Attached menu.
-5. [ ] Flat style.
-6. [ ] `on_toggle(bool)` callback.
+5. [x] Flat style.
+6. [x] `on_toggle(bool)` callback.
 
 ### Checkbox
 
