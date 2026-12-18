@@ -114,6 +114,18 @@ pub enum InputButtonKind {
     CapsLock,
 }
 
+/// One of a spin box's step buttons, as drawn by
+/// [`Theme::draw_spin_button`].
+#[derive(Clone, Copy, Debug)]
+pub struct SpinButtonSpec {
+    pub rect: Rect,
+    /// The "+" button (steps up); otherwise the "−" one.
+    pub up: bool,
+    pub hovered: bool,
+    pub pressed: bool,
+    pub enabled: bool,
+}
+
 /// A button on the side of an input, as drawn by
 /// [`Theme::draw_input_button`].
 #[derive(Clone, Copy, Debug)]
@@ -1108,6 +1120,54 @@ pub trait Theme {
     /// for reveal (struck through while the password is hidden), and an
     /// indicator from [`Theme::draw_caps_lock_indicator`]. Hovering shades a
     /// round background behind the buttons.
+    /// Splits a spin box into its text field and its step buttons:
+    /// `(field, up, down)`. By default a square column on the right, as
+    /// wide as the box is tall, holds "+" above "−".
+    fn spinbox_rects(&self, rect: Rect) -> (Rect, Rect, Rect) {
+        let column = rect.height.min(rect.width);
+        let x = rect.right() - column;
+        let half = (rect.height / 2.0).floor();
+        let field = Rect::new(rect.x, rect.y, rect.width - column, rect.height);
+        let up = Rect::new(x, rect.y, column, half);
+        let down = Rect::new(x, rect.y + half, column, rect.height - half);
+        (field, up, down)
+    }
+
+    /// Draws a spin box step button: flat, with a "+" or "−", shaded while
+    /// hovered or pressed.
+    fn draw_spin_button(&self, rasterizer: &mut dyn TextRasterizer, spec: &SpinButtonSpec) {
+        let rect = spec.rect.inset_all(1.0);
+        if spec.enabled && (spec.hovered || spec.pressed) {
+            let background = if spec.pressed {
+                self.surface_pressed()
+            } else {
+                self.surface_hover()
+            };
+            rasterizer.fill_round_rect(rect, 3.0, background);
+        }
+        let color = if spec.enabled {
+            self.text()
+        } else {
+            self.text_muted()
+        };
+        let center = rect.center();
+        let arm = (rect.width.min(rect.height) * 0.25).round();
+        rasterizer.draw_line(
+            Point::new(center.x - arm, center.y),
+            Point::new(center.x + arm, center.y),
+            color,
+            1.5,
+        );
+        if spec.up {
+            rasterizer.draw_line(
+                Point::new(center.x, center.y - arm),
+                Point::new(center.x, center.y + arm),
+                color,
+                1.5,
+            );
+        }
+    }
+
     fn draw_input_button(&self, rasterizer: &mut dyn TextRasterizer, button: &InputButton) {
         let rect = button.rect;
         let mut background = if button.readonly {

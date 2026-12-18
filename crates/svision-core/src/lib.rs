@@ -58,7 +58,7 @@ pub use keybindings::{
 pub use theme::{
     slider_groove_rect, slider_handle_rect, BaseTheme, CheckState, CheckboxSpec, FrameKind,
     InputButton, InputButtonKind, Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics,
-    SliderSpec, TabClose, TabOrientation, TabSpec, Theme,
+    SliderSpec, SpinButtonSpec, TabClose, TabOrientation, TabSpec, Theme,
 };
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;
@@ -74,7 +74,7 @@ pub use widget::{
 pub use widgets::{
     checkbox, radiobutton, Align, Button, Checkbox, Column, ComboBox, CrossAlign, HBoxLayout,
     Input, Label, ListView, Orientation, ProgressBar, RadioButton, RadioButtonGroup, Row,
-    ScrollBar, Slider, Spacer, ValidationMode,
+    ScrollBar, Slider, Spacer, SpinBox, ValidationMode,
     Stack, TabBar, TabWidget, TextAlign, VBoxLayout, TAB_HEIGHT,
 };
 
@@ -104,7 +104,7 @@ pub mod prelude {
         KeyPlatform, TextKeyBindings, UndoCommand, UndoStack, WordStop,
         Insets, Key, Label, ListView, MacOSTheme, MaterialTheme, MeasureCtx, Modifiers,
         MouseButton, Orientation, PaintCtx, Painter, Palette, PlasmaTheme, Point, ProgressBar, RadioButton,
-        RadioButtonGroup, Rect, Row, ScrollBar, Size, Slider, SizePolicy, SizePolicy2D, Spacer, Stack,
+        RadioButtonGroup, Rect, Row, ScrollBar, Size, Slider, SizePolicy, SizePolicy2D, Spacer, SpinBox, Stack,
         Style, TabBar, TabOrientation, TabWidget, TextAlign, TextEngine, TextOrientation,
         TextRasterizer, Theme, TimerId, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle,
         WidgetId,

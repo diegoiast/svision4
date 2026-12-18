@@ -5090,3 +5090,239 @@ fn on_change_sees_the_cached_validation() {
         "so does a new validator"
     );
 }
+
+// ---- SpinBox ----
+
+/// A spin box (with an input after it, to move the focus to) and the
+/// values its callback reported.
+fn spin_box(ui: &Ui, spin: SpinBox) -> (TypedWidgetHandle<SpinBox>, Rc<RefCell<Vec<i64>>>) {
+    ui.set_size(Size::new(300.0, 200.0));
+    let root = ui.set_root(Column::new().padding(10.0));
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let log = seen.clone();
+    let spin = ui
+        .add_child(
+            &root,
+            spin.on_change(move |value, _| log.borrow_mut().push(value)),
+        )
+        .cast::<SpinBox>()
+        .expect("spin box");
+    ui.add_child(&root, Input::new());
+    ui.layout();
+    (spin, seen)
+}
+
+fn spin_rects(ui: &Ui, spin: &TypedWidgetHandle<SpinBox>) -> (Rect, Rect, Rect) {
+    ui.theme().spinbox_rects(spin.bounds())
+}
+
+fn spin_value(spin: &TypedWidgetHandle<SpinBox>) -> i64 {
+    spin.with(|s: &SpinBox| s.current_value())
+}
+
+fn spin_text(spin: &TypedWidgetHandle<SpinBox>) -> String {
+    spin.with(|s: &SpinBox| s.text().to_string())
+}
+
+fn type_into(ui: &Ui, text: &str) {
+    for c in text.chars() {
+        press_with(ui, Key::Character(c), Modifiers::NONE);
+    }
+}
+
+fn select_all_text(ui: &Ui) {
+    press_with(ui, Key::Home, Modifiers::NONE);
+    press_with(ui, Key::End, Modifiers::SHIFT);
+}
+
+#[test]
+fn spin_box_buttons_step_and_stop_at_the_ends() {
+    let ui = Ui::new();
+    let (spin, seen) = spin_box(&ui, SpinBox::new().range(0, 12).value(2).step(5));
+    let (field, up, down) = spin_rects(&ui, &spin);
+    assert!(
+        field.right() <= up.x && up.bottom() <= down.y,
+        "+ above −, right of the text"
+    );
+
+    click(&ui, up.center());
+    click(&ui, up.center());
+    click(&ui, up.center());
+    assert_eq!(spin_value(&spin), 12, "clamped to the maximum");
+    assert_eq!(spin_text(&spin), "12");
+    click(&ui, down.center());
+    assert_eq!(
+        seen.borrow().as_slice(),
+        &[7, 12, 7],
+        "no callback without a change"
+    );
+    assert_eq!(
+        ui.focused(),
+        Some(spin.id()),
+        "the buttons focus the spin box"
+    );
+}
+
+#[test]
+fn spin_box_typing_commits_on_enter_and_clamps() {
+    let ui = Ui::new();
+    let (spin, seen) = spin_box(&ui, SpinBox::new().range(-50, 50));
+    let (field, ..) = spin_rects(&ui, &spin);
+    click(&ui, field.center());
+    select_all_text(&ui);
+    type_into(&ui, "4a2-");
+    assert_eq!(spin_text(&spin), "42", "only digits");
+    assert_eq!(spin_value(&spin), 0, "not committed yet");
+    press_with(&ui, Key::Enter, Modifiers::NONE);
+    assert_eq!(spin_value(&spin), 42);
+
+    select_all_text(&ui);
+    type_into(&ui, "-99");
+    press_with(&ui, Key::Enter, Modifiers::NONE);
+    assert_eq!(
+        spin_value(&spin),
+        -50,
+        "a minus is allowed below zero; clamped"
+    );
+    assert_eq!(spin_text(&spin), "-50");
+    assert_eq!(seen.borrow().as_slice(), &[42, -50]);
+}
+
+#[test]
+fn spin_box_rejects_a_minus_when_the_range_is_positive() {
+    let ui = Ui::new();
+    let (spin, _) = spin_box(&ui, SpinBox::new().range(0, 10));
+    let (field, ..) = spin_rects(&ui, &spin);
+    click(&ui, field.center());
+    press_with(&ui, Key::Home, Modifiers::NONE);
+    type_into(&ui, "-");
+    assert_eq!(spin_text(&spin), "0");
+}
+
+#[test]
+fn spin_box_commits_when_it_loses_focus() {
+    let ui = Ui::new();
+    let (spin, seen) = spin_box(&ui, SpinBox::new());
+    let (field, ..) = spin_rects(&ui, &spin);
+    click(&ui, field.center());
+    select_all_text(&ui);
+    type_into(&ui, "77");
+    press_with(&ui, Key::Tab, Modifiers::NONE);
+    assert_ne!(ui.focused(), Some(spin.id()));
+    assert_eq!(spin_value(&spin), 77);
+    assert_eq!(seen.borrow().as_slice(), &[77]);
+}
+
+#[test]
+fn spin_box_text_that_is_not_a_number_goes_back_to_the_value() {
+    let ui = Ui::new();
+    let (spin, seen) = spin_box(&ui, SpinBox::new().range(-5, 5).value(3));
+    let (field, ..) = spin_rects(&ui, &spin);
+    click(&ui, field.center());
+    select_all_text(&ui);
+    type_into(&ui, "-");
+    press_with(&ui, Key::Enter, Modifiers::NONE);
+    assert_eq!(spin_text(&spin), "3");
+    select_all_text(&ui);
+    press_with(&ui, Key::Backspace, Modifiers::NONE);
+    ui.set_focus(None);
+    assert_eq!(spin_text(&spin), "3");
+    assert!(seen.borrow().is_empty());
+}
+
+#[test]
+fn spin_box_keys_and_wheel_step() {
+    let ui = Ui::new();
+    let (spin, _) = spin_box(&ui, SpinBox::new().range(0, 1000).value(500).step(2));
+    let (field, ..) = spin_rects(&ui, &spin);
+    click(&ui, field.center());
+    press_with(&ui, Key::Up, Modifiers::NONE);
+    assert_eq!(spin_value(&spin), 502);
+    press_with(&ui, Key::Down, Modifiers::NONE);
+    press_with(&ui, Key::Down, Modifiers::NONE);
+    assert_eq!(spin_value(&spin), 498);
+    press_with(&ui, Key::PageUp, Modifiers::NONE);
+    assert_eq!(spin_value(&spin), 518, "ten steps");
+
+    // Typed text is committed before stepping.
+    select_all_text(&ui);
+    type_into(&ui, "100");
+    press_with(&ui, Key::Up, Modifiers::NONE);
+    assert_eq!(spin_value(&spin), 102);
+
+    ui.dispatch(Event::MouseWheel {
+        position: field.center(),
+        delta_x: 0.0,
+        delta_y: -1.0,
+    });
+    assert_eq!(spin_value(&spin), 100);
+}
+
+#[test]
+fn spin_box_buttons_repeat_while_held() {
+    let ui = Ui::new();
+    let (spin, _) = spin_box(&ui, SpinBox::new());
+    let (_, up, _) = spin_rects(&ui, &spin);
+    ui.dispatch(Event::CursorMoved {
+        position: up.center(),
+    });
+    ui.dispatch(Event::MouseDown {
+        position: up.center(),
+        button: MouseButton::Left,
+    });
+    assert_eq!(spin_value(&spin), 1);
+    let start = std::time::Instant::now();
+    ui.process_auto_repeat(start + std::time::Duration::from_millis(200));
+    assert_eq!(spin_value(&spin), 1, "waits before repeating");
+    ui.process_auto_repeat(start + std::time::Duration::from_millis(600));
+    ui.process_auto_repeat(start + std::time::Duration::from_millis(800));
+    assert_eq!(spin_value(&spin), 3);
+    release(&ui, up.center());
+    ui.process_auto_repeat(start + std::time::Duration::from_millis(1500));
+    assert_eq!(spin_value(&spin), 3, "stops when released");
+}
+
+#[test]
+fn spin_box_set_value_and_range_from_code() {
+    let mut spin = SpinBox::new().range(10, -10).value(99).step(0);
+    assert_eq!((spin.minimum(), spin.maximum()), (-10, 10), "swapped");
+    assert_eq!(spin.current_value(), 10);
+    assert_eq!(spin.current_step(), 1, "at least 1");
+    assert!(spin.set_value(-3));
+    assert!(!spin.set_value(-3));
+    assert_eq!(spin.text(), "-3");
+    spin.set_range(0, 5);
+    assert_eq!(spin.current_value(), 0);
+}
+
+#[test]
+fn losing_focus_sends_focus_out() {
+    struct FocusOutCounter(Rc<Cell<u32>>);
+    impl Widget for FocusOutCounter {
+        fn measure(&mut self, _ctx: &mut MeasureCtx, _available: Size) -> Size {
+            Size::new(20.0, 20.0)
+        }
+        fn event(&mut self, _ctx: &mut EventCtx, event: &Event) -> bool {
+            if matches!(event, Event::FocusOut) {
+                self.0.set(self.0.get() + 1);
+            }
+            false
+        }
+        fn focusable(&self) -> bool {
+            true
+        }
+        impl_widget_any!();
+    }
+    let ui = Ui::new();
+    ui.set_size(Size::new(200.0, 100.0));
+    let count = Rc::new(Cell::new(0));
+    let root = ui.set_root(Row::new());
+    let first = ui.add_child(&root, FocusOutCounter(count.clone()));
+    let second = ui.add_child(&root, Input::new());
+    ui.layout();
+    ui.set_focus(Some(first.id()));
+    ui.set_focus(Some(first.id()));
+    assert_eq!(count.get(), 0);
+    click(&ui, second.bounds().center());
+    assert_eq!(count.get(), 1);
+}

@@ -345,7 +345,14 @@ fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
     });
 
     placeholder(ui, &tab, "TextEdit (multiline)");
-    placeholder(ui, &tab, "SpinBox");
+    ui.add_child(
+        &tab,
+        SpinBox::new()
+            .range(0, 200)
+            .value(10)
+            .step(5)
+            .on_change(|value, _ctx| eprintln!("[demo] spin box: {value}")),
+    );
 }
 
 fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {

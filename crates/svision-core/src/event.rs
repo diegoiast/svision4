@@ -109,8 +109,14 @@ pub enum Event {
     /// keeps the state, so widgets can read it for mouse events
     /// ([`EventCtx::modifiers`](crate::EventCtx::modifiers)).
     ModifiersChanged(Modifiers),
+    /// The window became active.
     FocusGained,
+    /// The window stopped being active.
     FocusLost,
+    /// Sent to a widget that just lost the keyboard focus (to another
+    /// widget, or to none). Not about the window: see
+    /// [`FocusLost`](Self::FocusLost).
+    FocusOut,
 }
 
 impl Event {

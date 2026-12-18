@@ -337,11 +337,32 @@ impl Ui {
         engine.measure(text, font)
     }
 
+    /// Moves the keyboard focus. The widget that had it gets
+    /// [`Event::FocusOut`].
     pub fn set_focus(&self, focus: Option<WidgetId>) {
-        let mut inner = self.inner.borrow_mut();
-        if inner.focus != focus {
-            inner.focus = focus;
+        let previous = {
+            let mut inner = self.inner.borrow_mut();
+            if inner.focus == focus {
+                return;
+            }
             inner.dirty = true;
+            std::mem::replace(&mut inner.focus, focus)
+        };
+        let Some(previous) = previous else {
+            return;
+        };
+        let busy = {
+            let inner = self.inner.borrow();
+            inner.nodes.contains_key(&previous) && !inner.widgets.contains_key(&previous)
+        };
+        if busy {
+            // It is handling an event right now (and gave the focus away
+            // from there): tell it once that is over.
+            self.defer(move |ui| {
+                ui.deliver(previous, &Event::FocusOut);
+            });
+        } else {
+            self.deliver(previous, &Event::FocusOut);
         }
     }
 
@@ -930,6 +951,8 @@ impl Ui {
             Event::ModifiersChanged(modifiers) => self.inner.borrow_mut().modifiers = *modifiers,
             Event::FocusGained => self.set_window_active(true),
             Event::FocusLost => self.set_window_active(false),
+            // Only ever sent to a widget, by set_focus.
+            Event::FocusOut => {}
         }
     }
 
@@ -1335,6 +1358,11 @@ fn process_auto_repeat_node(ui: &Ui, id: WidgetId, now: Instant, next: &mut Opti
     }
     if let Some(scrollbar) = widget.as_any_mut().downcast_mut::<crate::ScrollBar>() {
         if let Some(deadline) = scrollbar.auto_repeat_tick(&mut ctx, now) {
+            handled_deadline = Some(deadline);
+        }
+    }
+    if let Some(spin_box) = widget.as_any_mut().downcast_mut::<crate::SpinBox>() {
+        if let Some(deadline) = spin_box.auto_repeat_tick(&mut ctx, now) {
             handled_deadline = Some(deadline);
         }
     }
