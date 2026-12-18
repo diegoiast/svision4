@@ -141,18 +141,108 @@ impl WindowConfig {
     }
 }
 
+/// The environment variable that picks the windowing system on Linux (and
+/// the BSDs): `wayland` or `x11`, as in svision3. Unset or empty: Wayland
+/// when there is a Wayland display, else X11.
+pub const BACKEND_VARIABLE: &str = "SVISION_BACKEND";
+
+/// Creates the event loop on the windowing system [`BACKEND_VARIABLE`] asks
+/// for.
+///
+/// Asking for Wayland without a Wayland display falls back to X11 (as
+/// svision3 does). winit allows one attempt only, so the fallback is decided
+/// before connecting: if the Wayland connection itself then fails, that is
+/// the error.
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
+fn create_event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
+    use winit::platform::{wayland::EventLoopBuilderExtWayland, x11::EventLoopBuilderExtX11};
+
+    let requested = std::env::var(BACKEND_VARIABLE).unwrap_or_default();
+    match requested.trim().to_ascii_lowercase().as_str() {
+        "" => EventLoop::new(),
+        "x11" => EventLoop::builder().with_x11().build(),
+        "wayland" => {
+            let has_wayland = ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+                .iter()
+                .any(|name| std::env::var(name).is_ok_and(|v| !v.is_empty()));
+            if has_wayland {
+                EventLoop::builder().with_wayland().build()
+            } else {
+                eprintln!("svision: {BACKEND_VARIABLE}=wayland, but there is no Wayland display; trying X11");
+                EventLoop::builder().with_x11().build()
+            }
+        }
+        other => {
+            eprintln!("svision: unknown {BACKEND_VARIABLE}={other:?} (use wayland or x11); choosing automatically");
+            EventLoop::new()
+        }
+    }
+}
+
+#[cfg(not(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+)))]
+fn create_event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
+    EventLoop::new()
+}
+
+/// The windowing system `event_loop` runs on, named as in svision3.
+fn platform_name(event_loop: &EventLoop<()>) -> &'static str {
+    #[cfg(all(
+        unix,
+        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+    ))]
+    {
+        use winit::platform::wayland::EventLoopExtWayland;
+        if event_loop.is_wayland() {
+            "Wayland"
+        } else {
+            "X11"
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let _ = event_loop;
+        "Win32"
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = event_loop;
+        "macOS"
+    }
+    #[cfg(not(any(
+        all(
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        ),
+        target_os = "windows",
+        target_os = "macos"
+    )))]
+    {
+        let _ = event_loop;
+        "unknown"
+    }
+}
+
 /// Runs a winit event loop with backend `B`.
 ///
 /// `build` is called once, after the window/backend are ready and before the
 /// first frame. It receives the [`Ui`] and typically constructs the root widget
 /// and saves handles for later use.
+///
+/// On Linux, [`BACKEND_VARIABLE`] (`SVISION_BACKEND`) picks Wayland or X11.
 pub fn run<B, F>(config: WindowConfig, build: F) -> Result<(), Box<dyn Error>>
 where
     B: WinitBackend,
     F: FnOnce(&Ui) + 'static,
 {
-    let event_loop = EventLoop::new()?;
+    let event_loop = create_event_loop()?;
     let mut app = App::<B, F> {
+        platform_name: platform_name(&event_loop),
         config,
         build: Some(build),
         ui: None,
@@ -167,6 +257,8 @@ where
 }
 
 struct App<B, F> {
+    /// The windowing system, for [`Ui::platform_name`].
+    platform_name: &'static str,
     config: WindowConfig,
     build: Option<F>,
     ui: Option<Ui>,
@@ -198,6 +290,8 @@ where
 
         let ui = Ui::new();
         ui.set_clipboard(Rc::new(SystemClipboard::for_window(&window)));
+        ui.set_platform_name(self.platform_name);
+        ui.set_painter_name(backend.name());
         ui.set_size(size);
         if let Some(engine) = backend.rasterizer().text_engine() {
             ui.set_text_engine(engine);

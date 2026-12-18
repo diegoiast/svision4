@@ -28,4 +28,9 @@ pub trait GraphicsBackend {
 
     /// Current surface size in pixels.
     fn size(&self) -> Size;
+
+    /// A short name for diagnostics ("softbuffer", "GDI+").
+    fn name(&self) -> &str {
+        "unknown"
+    }
 }

@@ -71,6 +71,8 @@ pub(crate) struct UiInner {
     timers: Vec<Timer>,
     next_timer_id: u64,
     caps_lock: bool,
+    platform_name: String,
+    painter_name: String,
     modifiers: Modifiers,
     clipboard: Rc<dyn Clipboard>,
     clock: Rc<dyn Clock>,
@@ -123,6 +125,8 @@ impl Ui {
                 timers: Vec::new(),
                 next_timer_id: 1,
                 caps_lock: false,
+                platform_name: "none".into(),
+                painter_name: "none".into(),
                 modifiers: Modifiers::NONE,
                 clipboard: Rc::new(MemoryClipboard::default()),
                 clock: Rc::new(SystemClock),
@@ -417,6 +421,28 @@ impl Ui {
     /// several `Ui`s.
     pub fn set_image_codecs(&self, codecs: Rc<ImageCodecs>) {
         self.inner.borrow_mut().image_codecs = codecs;
+    }
+
+    /// The windowing system the host runs on ("Wayland", "X11", "Win32",
+    /// "macOS"), as the host reported it; "none" without one.
+    pub fn platform_name(&self) -> String {
+        self.inner.borrow().platform_name.clone()
+    }
+
+    /// Called by the host.
+    pub fn set_platform_name(&self, name: &str) {
+        self.inner.borrow_mut().platform_name = name.to_string();
+    }
+
+    /// What draws the frames ("softbuffer", "GDI+"), as the host reported
+    /// it; "none" without one.
+    pub fn painter_name(&self) -> String {
+        self.inner.borrow().painter_name.clone()
+    }
+
+    /// Called by the host.
+    pub fn set_painter_name(&self, name: &str) {
+        self.inner.borrow_mut().painter_name = name.to_string();
     }
 
     /// Whether caps lock is on, as last reported by the host with

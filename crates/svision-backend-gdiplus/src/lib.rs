@@ -512,6 +512,10 @@ impl WinitBackend for GdiPlusBackend {
 }
 
 impl GraphicsBackend for GdiPlusBackend {
+    fn name(&self) -> &str {
+        "GDI+"
+    }
+
     fn resize(&mut self, size: Size) {
         self.size = size;
     }

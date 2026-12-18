@@ -249,6 +249,14 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle) {
     ui.add_child(&sliders, Slider::vertical().value(30.0));
     ui.add_child(&sliders, Slider::vertical().value(80.0));
     placeholder(ui, &tab, "ImageWidget / pixmap icon");
+    ui.add_child(
+        &tab,
+        Label::new(format!(
+            "Platform: {} | Painter: {}",
+            ui.platform_name(),
+            ui.painter_name()
+        )),
+    );
 }
 
 /// A loose email check, like the C++ demo's pattern

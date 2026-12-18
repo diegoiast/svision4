@@ -77,6 +77,10 @@ impl WinitBackend for SoftbufferBackend {
 }
 
 impl GraphicsBackend for SoftbufferBackend {
+    fn name(&self) -> &str {
+        "softbuffer"
+    }
+
     fn resize(&mut self, size: Size) {
         self.apply_size(size);
     }
