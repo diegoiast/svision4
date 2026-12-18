@@ -805,14 +805,6 @@ pub trait Theme {
         self.palette().focus
     }
 
-    fn focus_ring(&self) -> Color {
-        self.focus()
-    }
-
-    fn focus_color(&self) -> Color {
-        self.focus()
-    }
-
     fn focused(&self) -> Color {
         self.palette().focused
     }

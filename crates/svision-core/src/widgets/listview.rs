@@ -141,14 +141,6 @@ impl ListView {
             .collect()
     }
 
-    pub fn selected_index_option(mut self, index: Option<usize>) -> Self {
-        if index.is_some_and(|value| value >= self.visible.len()) {
-            return self;
-        }
-        self.selected = index;
-        self
-    }
-
     pub fn set_selected(&mut self, index: Option<usize>) {
         if index.is_some_and(|value| value >= self.visible.len()) {
             return;

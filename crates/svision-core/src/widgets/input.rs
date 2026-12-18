@@ -30,7 +30,6 @@ pub struct Input {
     font_size: Option<f32>,
     readonly: bool,
     on_change: Option<TextChangeHandler>,
-    measured: Size,
 }
 
 impl Input {
@@ -43,7 +42,6 @@ impl Input {
             font_size: None,
             readonly: false,
             on_change: None,
-            measured: Size::ZERO,
         }
     }
 
@@ -58,7 +56,6 @@ impl Input {
             font_size: None,
             readonly: false,
             on_change: None,
-            measured: Size::ZERO,
         }
     }
 
@@ -210,7 +207,6 @@ impl Widget for Input {
         let theme = ctx.theme();
         let font = self.font(theme.font_size());
         let size = ctx.measure_text(&self.text, &font);
-        self.measured = size;
         Size::new((size.width + 8.0).max(120.0), (size.height + 8.0).max(36.0))
     }
 

@@ -113,10 +113,6 @@ impl ComboBox {
         &self.items
     }
 
-    pub fn items_ref(&self) -> &[String] {
-        &self.items
-    }
-
     pub fn item_count(&self) -> usize {
         self.items.len()
     }

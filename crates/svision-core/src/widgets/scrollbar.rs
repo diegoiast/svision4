@@ -122,16 +122,6 @@ impl ScrollBar {
         self
     }
 
-    pub fn page_step(mut self, step: f32) -> Self {
-        self.step_page = step;
-        self
-    }
-
-    pub fn size(mut self, size: f32) -> Self {
-        self.length = size;
-        self
-    }
-
     pub fn length(mut self, length: f32) -> Self {
         self.length = length;
         self

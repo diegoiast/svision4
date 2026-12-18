@@ -13,7 +13,7 @@ members = [
 version = "0.0.1"
 edition = "2024"
 license = "MIT"
-repository = "https://example.invalid/svision"
+repository = "https://github.com/diegoiast/svision4"
 
 [workspace.dependencies]
 svision-core = { path = "crates/svision-core" }
@@ -26,7 +26,6 @@ winit = "0.30.13"
 softbuffer = "0.4.8"
 tiny-skia = "0.12.0"
 fontdue = "0.9.5"
-raw-window-handle = "0.6"
 windows = "0.62.2"
 
 [profile.dev]
