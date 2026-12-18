@@ -1621,7 +1621,14 @@ impl Ui {
                     self.deliver_chain(focus, event);
                 }
             }
-            Event::ModifiersChanged(modifiers) => self.inner.borrow_mut().modifiers = *modifiers,
+            Event::ModifiersChanged(modifiers) => {
+                let mut inner = self.inner.borrow_mut();
+                // Mnemonics shown while Alt is held.
+                if inner.modifiers.alt != modifiers.alt {
+                    inner.dirty = true;
+                }
+                inner.modifiers = *modifiers;
+            }
             Event::FocusGained | Event::FocusLost => {
                 self.set_window_active(matches!(event, Event::FocusGained));
                 // And to the focused widget: a password's peek ends.
@@ -1796,6 +1803,45 @@ impl Ui {
     fn run_shortcut(&self, key: Key, modifiers: Modifiers) -> bool {
         self.run_action(|action| action.matches_shortcut(key, modifiers))
             || self.run_program_action(|action| action.matches_mnemonic(key, modifiers))
+            || self.run_widget_mnemonic(key, modifiers)
+    }
+
+    /// Activates the first shown and enabled widget, in tree order, whose
+    /// mnemonic ([`Widget::mnemonic`]) is Alt and the key pressed.
+    // FIXME: "run" is it the best verb?
+    fn run_widget_mnemonic(&self, key: Key, modifiers: Modifiers) -> bool {
+        let Key::Character(pressed) = key else {
+            return false;
+        };
+        if modifiers != Modifiers::ALT {
+            return false;
+        }
+        let candidates = {
+            let inner = self.inner.borrow();
+            let mut found = Vec::new();
+            let mut stack: Vec<WidgetId> = inner.root.into_iter().collect();
+            while let Some(id) = stack.pop() {
+                let Some(node) = inner.nodes.get(&id) else {
+                    continue;
+                };
+                let matches = inner.widgets.get(&id).and_then(|widget| widget.mnemonic());
+                if matches.is_some_and(|own| pressed.to_lowercase().eq(own.to_lowercase())) {
+                    found.push(id);
+                }
+                stack.extend(node.children.iter().rev());
+            }
+            found
+        };
+        for id in candidates {
+            let handle = WidgetHandle::new(self.clone(), id);
+            if !handle.is_shown() || !handle.is_enabled() {
+                continue;
+            }
+            if self.with_widget(id, |widget, ctx| widget.activate_mnemonic(ctx)) == Some(true) {
+                return true;
+            }
+        }
+        false
     }
 }
 

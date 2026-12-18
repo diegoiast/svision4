@@ -144,7 +144,11 @@ pub struct InputButton {
 /// A text label, as drawn by [`Theme::draw_label`].
 #[derive(Clone, Debug)]
 pub struct LabelSpec<'a> {
+    /// The text, without the mnemonic marker.
     pub text: &'a str,
+    /// Where under the text the mnemonic's underline goes, when shown:
+    /// from its left, and how wide.
+    pub mnemonic: Option<(f32, f32)>,
     pub font: FontSpec,
     pub text_size: Size,
     pub color: Option<Color>,
@@ -244,7 +248,7 @@ pub struct MenuMetrics {
     /// Whether shortcuts line up at the left of their column (Windows 95),
     /// or each at the right.
     pub shortcuts_left_aligned: bool,
-    /// When the mnemonics are underlined.
+    /// When the mnemonics are underlined; labels follow it too.
     pub mnemonics: MnemonicDisplay,
 }
 
@@ -1776,6 +1780,10 @@ pub trait Theme {
             self.text()
         });
         rasterizer.draw_text(spec.text, Point::new(x, y), &spec.font, color);
+        if let Some((offset, width)) = spec.mnemonic {
+            let underline_y = (y + spec.text_size.height - 2.0).round();
+            rasterizer.fill_rect(Rect::new(x + offset, underline_y, width, 1.0), color);
+        }
     }
 
     /// Draws a list view background/frame.

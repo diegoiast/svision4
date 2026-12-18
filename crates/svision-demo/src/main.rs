@@ -406,13 +406,19 @@ fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
     section_title(ui, &tab, "Inputs");
 
-    add_input(
-        ui,
+    let username_row = ui.add_child(
         &tab,
+        Row::new().spacing(8.0).padding(0.0).margin(0.0).align(Align::Center),
+    );
+    let username_label = ui.add_child(&username_row, Label::new("&Username"));
+    let username = add_input(
+        ui,
+        &username_row,
         Input::new()
             .placeholder("Enter username")
             .on_submit(|input, _ctx| eprintln!("[demo] username: {}", input.text())),
     );
+    username_label.edit(|label: &mut Label| label.set_buddy(Some(username.id())));
     let password = Input::new().password(true).placeholder("Password");
     let password = add_input(ui, &tab, password)
         .cast::<Input>()

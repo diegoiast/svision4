@@ -288,6 +288,21 @@ pub trait Widget: Any {
         false
     }
 
+    /// The letter that, with Alt, activates the widget from anywhere in
+    /// the window ([`activate_mnemonic`](Self::activate_mnemonic)): a
+    /// label's `&Username`, U. Asked after the program's actions, of shown
+    /// and enabled widgets, in tree order; the first whose activation does
+    /// something takes the key.
+    fn mnemonic(&self) -> Option<char> {
+        None
+    }
+
+    /// Alt and the widget's [`mnemonic`](Self::mnemonic) was pressed: does
+    /// what it is for (a label focuses its buddy). Returns whether it did.
+    fn activate_mnemonic(&mut self, _ctx: &mut EventCtx) -> bool {
+        false
+    }
+
     /// The widget this one wraps ([`WidgetWrapper`]), if any: found by
     /// [`find`](trait.Widget.html#method.find), so code looking for an
     /// [`Input`](crate::Input) finds it inside a wrapper too.
@@ -408,6 +423,14 @@ pub trait WidgetWrapper: Any {
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {
         self.inner_mut().event(ctx, event)
     }
+
+    fn mnemonic(&self) -> Option<char> {
+        self.inner().mnemonic()
+    }
+
+    fn activate_mnemonic(&mut self, ctx: &mut EventCtx) -> bool {
+        self.inner_mut().activate_mnemonic(ctx)
+    }
 }
 
 impl<T: WidgetWrapper> Widget for T {
@@ -453,6 +476,14 @@ impl<T: WidgetWrapper> Widget for T {
 
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {
         WidgetWrapper::event(self, ctx, event)
+    }
+
+    fn mnemonic(&self) -> Option<char> {
+        WidgetWrapper::mnemonic(self)
+    }
+
+    fn activate_mnemonic(&mut self, ctx: &mut EventCtx) -> bool {
+        WidgetWrapper::activate_mnemonic(self, ctx)
     }
 
     fn inner(&self) -> Option<&dyn Widget> {

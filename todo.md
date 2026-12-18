@@ -129,7 +129,7 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 1. [x] Text selection (mouse/keyboard).
 2. [x] Clipboard (cut/copy/paste).
 3. [x] Undo/redo.
-4. [ ] Context menu.
+4. [x] Context menu.
 5. [x] Password mode + peek.
 6. [x] Read only mode.
 7. [x] Validation modes/validator.
@@ -140,7 +140,7 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 
 ### Label
 
-1. [ ] Mnemonic + buddy.
+1. [x] Mnemonic + buddy.
 2. [ ] Shrinkable/elide behavior parity.
 
 ### ListView
