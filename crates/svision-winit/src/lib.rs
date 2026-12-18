@@ -259,7 +259,7 @@ where
             }
         }
 
-        let next_repeat = ui.process_auto_repeat(std::time::Instant::now());
+        let next_repeat = ui.process_auto_repeat(ui.now());
         if let (Some(deadline), Some(window)) = (next_repeat, self.window.clone()) {
             std::thread::spawn(move || {
                 let now = std::time::Instant::now();
@@ -411,7 +411,7 @@ where
         let Some(ui) = &self.ui else {
             return;
         };
-        let next = ui.process_timers(std::time::Instant::now());
+        let next = ui.process_timers(ui.now());
         self.request_redraw_if_dirty();
         event_loop.set_control_flow(match next {
             Some(deadline) => ControlFlow::WaitUntil(deadline),

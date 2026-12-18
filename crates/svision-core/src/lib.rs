@@ -38,6 +38,7 @@ mod painter;
 mod text;
 mod theme;
 pub mod themes;
+pub mod time;
 mod ui;
 mod undo;
 mod widget;
@@ -51,6 +52,7 @@ pub use geometry::{Insets, Point, Rect, Size};
 pub use painter::Painter;
 pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextOrientation, TextRasterizer};
 pub use clipboard::{Clipboard, MemoryClipboard};
+pub use time::{Clock, Duration, Instant, ManualClock, SystemClock};
 pub use undo::{UndoCommand, UndoStack};
 pub use keybindings::{
     next_word_boundary, prev_word_start, EditAction, KeyPlatform, TextKeyBindings, WordStop,
@@ -106,7 +108,7 @@ pub mod prelude {
         MouseButton, Orientation, PaintCtx, Painter, Palette, PlasmaTheme, Point, ProgressBar, RadioButton,
         RadioButtonGroup, Rect, Row, ScrollBar, Size, Slider, SizePolicy, SizePolicy2D, Spacer, SpinBox, Stack, StatusBar, StatusSection, TextEffect, AppearEffect, SpinnerEffect, PulseEffect,
         Style, TabBar, TabOrientation, TabWidget, TextAlign, TextEngine, TextOrientation,
-        TextRasterizer, Theme, TimerId, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle,
+        TextRasterizer, Theme, TimerId, Clock, Duration, Instant, ManualClock, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle,
         WidgetId,
         WidgetState, Windows11Theme, Windows95Theme, DRAG_THRESHOLD, TAB_HEIGHT,
     };

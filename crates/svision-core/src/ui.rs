@@ -1,14 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use std::{
-    cell::RefCell,
-    collections::HashMap,
-    fmt,
-    marker::PhantomData,
-    rc::Rc,
-    time::{Duration, Instant},
-};
+use std::{cell::RefCell, collections::HashMap, fmt, marker::PhantomData, rc::Rc};
 
 use crate::{
     button_state::ButtonStateHandler,
@@ -16,6 +9,7 @@ use crate::{
     event::Event,
     text::{ApproxTextEngine, FontSpec, TextEngine, TextRasterizer},
     theme::Theme,
+    time::{Clock, Duration, Instant, SystemClock},
     widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy2D, Widget, WidgetState},
     Insets, Key, Modifiers, Point, Rect, Size,
 };
@@ -78,6 +72,7 @@ pub(crate) struct UiInner {
     caps_lock: bool,
     modifiers: Modifiers,
     clipboard: Rc<dyn Clipboard>,
+    clock: Rc<dyn Clock>,
 }
 
 /// The retained widget tree.
@@ -128,6 +123,7 @@ impl Ui {
                 caps_lock: false,
                 modifiers: Modifiers::NONE,
                 clipboard: Rc::new(MemoryClipboard::default()),
+                clock: Rc::new(SystemClock),
             })),
         }
     }
@@ -381,6 +377,20 @@ impl Ui {
     /// [`Event::ModifiersChanged`]. Key events also carry their own.
     pub fn modifiers(&self) -> Modifiers {
         self.inner.borrow().modifiers
+    }
+
+    /// The current time, from the [clock](Self::set_clock). Toolkit code
+    /// asks this, never the system, so the host decides what time it is.
+    pub fn now(&self) -> Instant {
+        let clock = self.inner.borrow().clock.clone();
+        clock.now()
+    }
+
+    /// Sets where the time comes from: the host's clock, or a
+    /// [`ManualClock`](crate::ManualClock) in tests. Starts as the system's
+    /// clock.
+    pub fn set_clock(&self, clock: Rc<dyn Clock>) {
+        self.inner.borrow_mut().clock = clock;
     }
 
     /// The clipboard widgets copy to and paste from.
@@ -758,7 +768,7 @@ impl Ui {
         repeats: bool,
         callback: impl FnMut(&Ui) + 'static,
     ) -> TimerId {
-        self.start_timer_at(Instant::now(), interval, repeats, callback)
+        self.start_timer_at(self.now(), interval, repeats, callback)
     }
 
     /// Like [`Ui::start_timer`], counting from `now` instead of the clock.

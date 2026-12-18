@@ -179,6 +179,11 @@ impl EventCtx {
         self.ui.modifiers()
     }
 
+    /// The current time, from the [`Ui`]'s clock ([`Ui::now`]).
+    pub fn now(&self) -> crate::Instant {
+        self.ui.now()
+    }
+
     pub fn id(&self) -> WidgetId {
         self.id
     }

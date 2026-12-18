@@ -1,7 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use std::{borrow::Cow, ops::Range, time::Instant};
+use std::{borrow::Cow, ops::Range};
 
 use crate::{
     impl_widget_any,
@@ -166,7 +166,7 @@ pub struct Input {
     /// A left press in the text is selecting by dragging.
     selecting: bool,
     /// The last left press in the text, to tell a double click.
-    last_press: Option<(Instant, Point)>,
+    last_press: Option<(crate::Instant, Point)>,
     placeholder: Option<String>,
     font_size: Option<f32>,
     readonly: bool,
@@ -1158,7 +1158,7 @@ impl Input {
                 let scroll = self.visible_scroll(ctx.ui(), &font, text_area);
                 let rel_x = position.x - text_area.x + scroll;
                 let index = self.cursor_at_position(&font, &ctx.ui, rel_x);
-                let now = Instant::now();
+                let now = ctx.now();
                 let double = self.last_press.is_some_and(|(at, point)| {
                     now.duration_since(at).as_millis() < DOUBLE_CLICK_MS
                         && (point.x - position.x).abs() <= DOUBLE_CLICK_SLOP

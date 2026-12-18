@@ -1,6 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::time::Instant;
 use crate::{
     impl_widget_any,
     theme::ListItemSpec,
@@ -8,7 +9,6 @@ use crate::{
     Event, Key, MouseButton, Point, Rect, ScrollBar, Size, SizePolicy, SizePolicy2D,
 };
 use std::cell::RefCell;
-use std::time::Instant;
 
 // FIXME: hardcoded values need to be on the theme
 const ITEM_HEIGHT: f32 = 32.0;

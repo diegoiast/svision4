@@ -61,7 +61,7 @@
 // positional systems); then the Hebrew and Japanese formatters, well
 // tested; fonts and bidi as part of text rendering in general.
 
-use std::time::{Duration, Instant};
+use crate::time::{Duration, Instant};
 
 use crate::{
     impl_widget_any,
@@ -384,7 +384,7 @@ impl Widget for SpinBox {
                 ctx.request_focus();
                 self.pointer = Some(*position);
                 self.pressed = button;
-                let now = Instant::now();
+                let now = ctx.now();
                 self.repeat = Some((now, now));
                 if let Some(button) = button {
                     self.step_by(button.sign(), ctx);

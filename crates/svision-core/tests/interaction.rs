@@ -4731,6 +4731,8 @@ fn enter_without_a_submit_callback_changes_nothing() {
 #[test]
 fn shift_click_extends_the_selection() {
     let ui = Ui::new();
+    let clock = Rc::new(ManualClock::new());
+    ui.set_clock(clock.clone());
     let text = "héllo wörld 世界";
     let (input, _) = single_input(&ui, Input::with_text(text).clear_button(false));
     let first = point_before_char(&ui, &input, text, 1);
@@ -4744,7 +4746,7 @@ fn shift_click_extends_the_selection() {
     // Shift released: a plain click drops the selection again.
     ui.dispatch(Event::ModifiersChanged(Modifiers::NONE));
     let third = point_before_char(&ui, &input, text, 3);
-    std::thread::sleep(std::time::Duration::from_millis(450)); // not a double click
+    clock.advance(std::time::Duration::from_millis(450)); // not a double click
     click(&ui, third);
     assert_eq!(selection_of(&input), None);
     assert_eq!(cursor_of(&input), "hél".len());
@@ -5446,6 +5448,9 @@ fn status_bar_effects_animate_through_auto_repeat() {
     bar.add_section("progress", "Connecting...").appear(ms(250));
     status_bar(&ui, bar);
     let start = std::time::Instant::now();
+    // Effects start at the first tick after they are set.
+    ui.process_auto_repeat(start);
+    assert_eq!(drawn_texts(&ui), ["Ready", ""]);
 
     let next = ui.process_auto_repeat(start + ms(560));
     assert_eq!(drawn_texts(&ui), ["Ready", "Co"]);
@@ -5470,4 +5475,83 @@ fn hidden_sections_do_not_animate() {
     status_bar(&ui, bar);
     assert_eq!(ui.process_auto_repeat(std::time::Instant::now()), None);
     assert!(drawn_texts(&ui).is_empty());
+}
+
+// ---- Clock ----
+
+#[test]
+fn ui_time_comes_from_its_clock() {
+    let ui = Ui::new();
+    let start = ui.now();
+    let clock = Rc::new(ManualClock::starting_at(start + ms(3_600_000)));
+    ui.set_clock(clock.clone());
+    assert_eq!(ui.now(), start + ms(3_600_000));
+    clock.advance(ms(5));
+    assert_eq!(ui.now(), start + ms(3_600_005));
+    clock.set(start);
+    assert_eq!(ui.now(), start + ms(3_600_005), "a clock never goes back");
+}
+
+#[test]
+fn timers_start_from_the_ui_clock() {
+    let ui = Ui::new();
+    let clock = Rc::new(ManualClock::new());
+    ui.set_clock(clock.clone());
+    let fired = Rc::new(Cell::new(0));
+    let count = fired.clone();
+    ui.start_timer(ms(100), false, move |_| count.set(count.get() + 1));
+    assert_eq!(ui.next_timer_due(), Some(ui.now() + ms(100)));
+    clock.advance(ms(99));
+    ui.process_timers(ui.now());
+    assert_eq!(fired.get(), 0);
+    clock.advance(ms(1));
+    ui.process_timers(ui.now());
+    assert_eq!(fired.get(), 1);
+}
+
+#[test]
+fn double_clicks_are_timed_by_the_ui_clock() {
+    let ui = Ui::new();
+    let clock = Rc::new(ManualClock::new());
+    ui.set_clock(clock.clone());
+    let (input, _) = single_input(&ui, Input::with_text("hello world"));
+    let at = point_before_char(&ui, &input, "hello world", 2);
+
+    click(&ui, at);
+    clock.advance(ms(100));
+    click(&ui, at);
+    assert_eq!(
+        selection_of(&input).as_deref(),
+        Some("hello"),
+        "double click"
+    );
+
+    clock.advance(ms(1000));
+    click(&ui, at);
+    clock.advance(ms(500));
+    click(&ui, at);
+    assert_eq!(selection_of(&input), None, "too slow: two single clicks");
+}
+
+#[test]
+fn held_buttons_repeat_by_the_ui_clock() {
+    let ui = Ui::new();
+    let clock = Rc::new(ManualClock::new());
+    ui.set_clock(clock.clone());
+    let (spin, _) = spin_box(&ui, SpinBox::new());
+    let (_, up, _) = spin_rects(&ui, &spin);
+    ui.dispatch(Event::CursorMoved {
+        position: up.center(),
+    });
+    ui.dispatch(Event::MouseDown {
+        position: up.center(),
+        button: MouseButton::Left,
+    });
+    clock.advance(ms(600));
+    ui.process_auto_repeat(ui.now());
+    assert_eq!(
+        spin_value(&spin),
+        2,
+        "pressed, then one repeat after the delay"
+    );
 }

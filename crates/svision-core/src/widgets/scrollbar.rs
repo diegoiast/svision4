@@ -35,8 +35,8 @@ pub struct ScrollBar {
     pressed_end: bool,
     hovered_thumb: bool,
     auto_repeat_target: Option<i8>,
-    auto_repeat_started: Option<std::time::Instant>,
-    auto_repeat_last_fired: Option<std::time::Instant>,
+    auto_repeat_started: Option<crate::Instant>,
+    auto_repeat_last_fired: Option<crate::Instant>,
     auto_repeat_delay: f32,
     auto_repeat_interval: f32,
     on_change: Option<ChangeHandler>,
@@ -155,8 +155,8 @@ impl ScrollBar {
     pub fn auto_repeat_tick(
         &mut self,
         ctx: &mut EventCtx,
-        now: std::time::Instant,
-    ) -> Option<std::time::Instant> {
+        now: crate::Instant,
+    ) -> Option<crate::Instant> {
         let target = self.auto_repeat_target?;
         if !(self.pressed_start || self.pressed_end) {
             self.auto_repeat_target = None;
@@ -165,8 +165,8 @@ impl ScrollBar {
             return None;
         }
         let started = self.auto_repeat_started?;
-        let delay = std::time::Duration::from_secs_f32(self.auto_repeat_delay.max(0.0));
-        let interval = std::time::Duration::from_secs_f32(self.auto_repeat_interval.max(0.001));
+        let delay = crate::Duration::from_secs_f32(self.auto_repeat_delay.max(0.0));
+        let interval = crate::Duration::from_secs_f32(self.auto_repeat_interval.max(0.001));
         let first_due = started + delay;
         if now < first_due {
             return Some(first_due);
@@ -388,7 +388,7 @@ impl Widget for ScrollBar {
                 if start.contains(*position) {
                     self.pressed_start = true;
                     self.auto_repeat_target = Some(-1);
-                    let now = std::time::Instant::now();
+                    let now = ctx.now();
                     self.auto_repeat_started = Some(now);
                     self.auto_repeat_last_fired = Some(now);
                     self.set_value(self.value - self.step_small);
@@ -397,7 +397,7 @@ impl Widget for ScrollBar {
                 } else if end.contains(*position) {
                     self.pressed_end = true;
                     self.auto_repeat_target = Some(1);
-                    let now = std::time::Instant::now();
+                    let now = ctx.now();
                     self.auto_repeat_started = Some(now);
                     self.auto_repeat_last_fired = Some(now);
                     self.set_value(self.value + self.step_small);

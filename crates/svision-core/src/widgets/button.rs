@@ -1,13 +1,13 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::time::{Duration, Instant};
 use crate::{
     impl_widget_any,
     theme::ButtonSpec,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
     ButtonState, Event, FontSpec, Insets, Key, MouseButton, Size, SizePolicy, SizePolicy2D,
 };
-use std::time::{Duration, Instant};
 
 type ClickHandler = Box<dyn FnMut(&mut EventCtx)>;
 
@@ -289,8 +289,9 @@ impl Widget for Button {
                 ctx.request_focus();
                 if self.auto_repeat {
                     self.auto_repeat_paused = false;
-                    self.auto_repeat_pressed_at = Some(Instant::now());
-                    self.auto_repeat_last_fired = Some(Instant::now());
+                    let now = ctx.now();
+                    self.auto_repeat_pressed_at = Some(now);
+                    self.auto_repeat_last_fired = Some(now);
                     self.fire(ctx);
                     ctx.invalidate();
                 }

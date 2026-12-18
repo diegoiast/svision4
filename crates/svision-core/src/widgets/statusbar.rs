@@ -1,7 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use std::time::{Duration, Instant};
+use crate::time::{Duration, Instant};
 
 use crate::{
     impl_widget_any,
@@ -147,8 +147,9 @@ pub struct StatusSection {
     id: String,
     text: String,
     visible: bool,
-    /// When the text or effect was set: effects run from there.
-    started: Instant,
+    /// When the effect started: the first animation tick after the text or
+    /// effect was set (`None` until then).
+    started: Option<Instant>,
     effect: Option<Box<dyn TextEffect>>,
 }
 
@@ -158,13 +159,13 @@ impl StatusSection {
             id,
             text,
             visible: true,
-            started: Instant::now(),
+            started: None,
             effect: None,
         }
     }
 
     fn restart(&mut self) -> &mut Self {
-        self.started = Instant::now();
+        self.started = None;
         self
     }
 
@@ -223,12 +224,16 @@ impl StatusSection {
         self.visible
     }
 
-    fn elapsed(&self, now: Instant) -> Duration {
-        now.saturating_duration_since(self.started)
+    /// How long the effect has run at `now`: nothing before it started.
+    fn elapsed(&self, now: Option<Instant>) -> Duration {
+        match (now, self.started) {
+            (Some(now), Some(started)) => now.saturating_duration_since(started),
+            _ => Duration::ZERO,
+        }
     }
 
     /// Whether an effect is still running at `now`.
-    fn is_animating(&self, now: Instant) -> bool {
+    fn is_animating(&self, now: Option<Instant>) -> bool {
         self.visible
             && self
                 .effect
@@ -238,6 +243,10 @@ impl StatusSection {
 
     /// The text as shown at `now`.
     pub fn display_text(&self, now: Instant) -> String {
+        self.text_at(Some(now))
+    }
+
+    fn text_at(&self, now: Option<Instant>) -> String {
         match &self.effect {
             Some(effect) if self.is_animating(now) => effect.apply(&self.text, self.elapsed(now)),
             _ => self.text.clone(),
@@ -279,15 +288,15 @@ impl std::fmt::Debug for StatusSection {
 pub struct StatusBar {
     sections: Vec<StatusSection>,
     /// The time effects are drawn at; moved on by
-    /// [`animation_tick`](Self::animation_tick).
-    now: Instant,
+    /// [`animation_tick`](Self::animation_tick) (`None` before the first).
+    now: Option<Instant>,
 }
 
 impl StatusBar {
     pub fn new() -> Self {
         Self {
             sections: Vec::new(),
-            now: Instant::now(),
+            now: None,
         }
     }
 
@@ -330,14 +339,18 @@ impl StatusBar {
     }
 
     /// Moves the effects on to `now`, asking for a repaint while any
-    /// runs. Returns when the next frame is due.
+    /// runs. Effects set since the last tick start at `now`. Returns when the
+    /// next frame is due.
     pub fn animation_tick(&mut self, ctx: &mut EventCtx, now: Instant) -> Option<Instant> {
         let was_animating = self.sections.iter().any(|s| s.is_animating(self.now));
-        self.now = now;
+        for section in &mut self.sections {
+            section.started.get_or_insert(now);
+        }
+        self.now = Some(now);
         let next = self
             .sections
             .iter()
-            .filter(|s| s.is_animating(now))
+            .filter(|s| s.is_animating(Some(now)))
             .filter_map(|s| s.effect.as_ref().map(|effect| now + effect.interval()))
             .min();
         if was_animating || next.is_some() {
@@ -381,7 +394,7 @@ impl Widget for StatusBar {
             .iter()
             .filter(|s| s.visible)
             .map(|s| {
-                let text = s.display_text(self.now);
+                let text = s.text_at(self.now);
                 let size = ctx.ui.measure_text(&text, &font);
                 // Sized for the whole text, so it does not jump about
                 // while an effect runs.
