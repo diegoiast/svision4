@@ -20,7 +20,7 @@ use winit::{
 };
 
 #[derive(Clone)]
-struct SoftWindow(Arc<Window>);
+struct SoftWindow(Arc<dyn Window>);
 
 impl HasWindowHandle for SoftWindow {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
@@ -53,12 +53,12 @@ impl SoftbufferBackend {
 }
 
 impl WinitBackend for SoftbufferBackend {
-    fn create(window: Arc<Window>) -> Result<Self, Box<dyn Error>> {
+    fn create(window: Arc<dyn Window>) -> Result<Self, Box<dyn Error>> {
         let handle = SoftWindow(window);
         let context = Context::new(handle.clone())?;
         let mut surface = Surface::new(&context, handle.clone())?;
 
-        let window_size = handle.0.inner_size();
+        let window_size = handle.0.surface_size();
         let size = Size::new(window_size.width as f32, window_size.height as f32);
         if let (Some(width), Some(height)) = (
             NonZeroU32::new(window_size.width),

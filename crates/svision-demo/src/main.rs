@@ -17,6 +17,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     run::<SoftbufferBackend, _>(config, build)
 }
 
+/// Adds a line input whose tooltip is its placeholder text.
+fn add_input(ui: &Ui, parent: &WidgetHandle, input: Input) -> WidgetHandle {
+    let tooltip = input.placeholder_text().unwrap_or_default().to_string();
+    let handle = ui.add_child(parent, input);
+    handle.set_tooltip(tooltip);
+    handle
+}
+
 fn placeholder(ui: &Ui, parent: &WidgetHandle, name: &str) {
     let row = ui.add_child(
         parent,
@@ -398,14 +406,15 @@ fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
     section_title(ui, &tab, "Inputs");
 
-    ui.add_child(
+    add_input(
+        ui,
         &tab,
         Input::new()
             .placeholder("Enter username")
             .on_submit(|input, _ctx| eprintln!("[demo] username: {}", input.text())),
     );
-    let password = ui
-        .add_child(&tab, Input::new().password(true).placeholder("Password"))
+    let password = Input::new().password(true).placeholder("Password");
+    let password = add_input(ui, &tab, password)
         .cast::<Input>()
         .expect("password input");
     let toggles = ui.add_child(&tab, Row::new().spacing(16.0).padding(0.0).margin(0.0));
@@ -447,7 +456,8 @@ fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
                 target.edit(|input: &mut Input| input.set_clear_button(on));
             }),
     );
-    ui.add_child(
+    add_input(
+        ui,
         &tab,
         Input::new()
             .placeholder("Numbers only (Blocking)")
@@ -458,16 +468,16 @@ fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
 
     let email_row = ui.add_child(&tab, Row::new().spacing(10.0).padding(0.0).margin(0.0));
     let email_status = Label::new("Empty").bold().color(ui.theme().warning());
-    let status = ui
-        .add_child(
-            &email_row,
-            Input::new()
-                .placeholder("Email address (Visual)")
-                .validator(|text| text.is_empty() || looks_like_email(text))
-                .validation_mode(ValidationMode::Notify),
-        )
-        .cast::<Input>()
-        .expect("email input");
+    let status = add_input(
+        ui,
+        &email_row,
+        Input::new()
+            .placeholder("Email address (Visual)")
+            .validator(|text| text.is_empty() || looks_like_email(text))
+            .validation_mode(ValidationMode::Notify),
+    )
+    .cast::<Input>()
+    .expect("email input");
     let status_label = ui
         .add_child(&email_row, email_status)
         .cast::<Label>()
@@ -508,8 +518,7 @@ fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {
     ui.add_child(&tab, ComboBox::new(["One", "Two", "Three"]).selected(0));
 
     ui.add_child(&tab, Label::new("Filterable ListView").muted());
-    let search = ui
-        .add_child(&tab, Input::new().placeholder("Filter..."))
+    let search = add_input(ui, &tab, Input::new().placeholder("Filter..."))
         .cast::<Input>()
         .expect("input");
     let list = ui

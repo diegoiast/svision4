@@ -43,6 +43,7 @@ mod text;
 mod theme;
 pub mod themes;
 pub mod time;
+pub mod tooltip;
 mod ui;
 mod undo;
 mod widget;
@@ -61,6 +62,7 @@ pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextOrientation, TextRast
 pub use clipboard::{Clipboard, MemoryClipboard};
 pub use cursor::CursorShape;
 pub use time::{Clock, Duration, Instant, ManualClock, SystemClock};
+pub use tooltip::Tooltip;
 pub use undo::{UndoCommand, UndoStack};
 pub use keybindings::{
     next_word_boundary, prev_word_start, EditAction, KeyPlatform, TextKeyBindings, WordStop,
@@ -68,7 +70,7 @@ pub use keybindings::{
 pub use theme::{
     draw_status_texts, slider_groove_rect, slider_handle_rect, BaseTheme, CheckState, CheckboxSpec, FrameKind,
     ImageViewSpec, InputButton, InputButtonKind, Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics,
-    SliderSpec, SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose, TabOrientation, TabSpec, Theme,
+    SliderSpec, SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose, TabOrientation, TabSpec, Theme, TooltipSpec,
 };
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;

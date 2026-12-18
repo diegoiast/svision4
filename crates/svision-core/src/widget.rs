@@ -266,6 +266,14 @@ pub trait Widget: Any {
         None
     }
 
+    /// The widget's own tooltip, such as its value; `None`: its parent's.
+    /// Asked again while the tooltip shows, so it follows changes. A
+    /// tooltip the program set ([`WidgetHandle::set_tooltip`]) wins over
+    /// this; see [`crate::tooltip`].
+    fn tooltip(&self) -> Option<String> {
+        None
+    }
+
     fn event(&mut self, _ctx: &mut EventCtx, _event: &Event) -> bool {
         false
     }

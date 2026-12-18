@@ -152,6 +152,16 @@ pub struct LabelSpec<'a> {
     pub align: TextAlign,
 }
 
+/// A tooltip, as drawn by [`Theme::draw_tooltip`].
+#[derive(Clone, Debug)]
+pub struct TooltipSpec<'a> {
+    /// The text; one line per `\n`.
+    pub text: &'a str,
+    pub font: FontSpec,
+    /// The height of one line of text.
+    pub line_height: f32,
+}
+
 /// A list view row, as drawn by [`Theme::draw_list_item`].
 #[derive(Clone, Debug)]
 pub struct ListItemSpec<'a> {
@@ -884,6 +894,52 @@ pub trait Theme {
     /// The background colour of a popup (a combo box drop-down, a menu).
     fn popup_surface(&self) -> Color {
         self.palette().surface
+    }
+
+    /// A tooltip's background colour.
+    fn tooltip_background(&self) -> Color {
+        self.popup_surface()
+    }
+
+    /// A tooltip's text colour.
+    fn tooltip_text(&self) -> Color {
+        self.text()
+    }
+
+    /// A tooltip's outline colour.
+    fn tooltip_border(&self) -> Color {
+        self.border()
+    }
+
+    /// A tooltip's font.
+    fn tooltip_font(&self) -> FontSpec {
+        FontSpec::new(self.font_size())
+    }
+
+    /// The space between a tooltip's outline and its text, on each side.
+    fn tooltip_padding(&self) -> Size {
+        Size::new(6.0, 4.0)
+    }
+
+    /// Draws a tooltip filling `rect`, its window: the background, an
+    /// outline and the text, a line per `\n`.
+    fn draw_tooltip(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &TooltipSpec<'_>,
+    ) {
+        rasterizer.fill_rect(rect, self.tooltip_background());
+        rasterizer.stroke_rect(rect, self.tooltip_border(), 1.0);
+        let padding = self.tooltip_padding();
+        let color = self.tooltip_text();
+        for (index, line) in spec.text.split('\n').enumerate() {
+            let origin = Point::new(
+                rect.x + 1.0 + padding.width,
+                rect.y + 1.0 + padding.height + index as f32 * spec.line_height,
+            );
+            rasterizer.draw_text(line, origin, &spec.font, color);
+        }
     }
 
     /// Color for errors, such as invalid input.

@@ -24,7 +24,7 @@ svision-backend-softbuffer = { path = "crates/svision-backend-softbuffer" }
 svision-backend-gdiplus = { path = "crates/svision-backend-gdiplus" }
 svision-image = { path = "crates/svision-image" }
 
-winit = "0.30.13"
+winit = "=0.31.0-beta.5"
 arboard = { version = "3.7", default-features = false }
 smithay-clipboard = "0.7"
 softbuffer = "0.4.8"

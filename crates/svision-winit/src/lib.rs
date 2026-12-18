@@ -6,15 +6,20 @@
 use std::{cell::RefCell, error::Error, rc::Rc, sync::Arc};
 
 use svision_core::{
-    Clipboard, CursorShape, Event, GraphicsBackend, Key, Modifiers, MouseButton, Point, Size, Ui,
+    Clipboard, CursorShape, Event, GraphicsBackend, Key, Modifiers, MouseButton, Point, Rect, Size,
+    Tooltip, Ui,
 };
 use winit::{
     application::ApplicationHandler,
+    cursor::CursorIcon,
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
-    event::{ElementState, Ime, MouseButton as WinitMouseButton, WindowEvent},
+    event::{ButtonSource, ElementState, Ime, MouseButton as WinitMouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{Key as WinitKey, ModifiersState, NamedKey},
-    window::{CursorIcon, Window, WindowId},
+    window::{
+        Window, WindowAnchor, WindowAttributes, WindowConstraintAdjustment, WindowGravity,
+        WindowId, WindowPositioner, WindowType,
+    },
 };
 
 /// The system clipboard. On Wayland it goes through the window's own
@@ -32,7 +37,7 @@ struct SystemClipboard {
 }
 
 impl SystemClipboard {
-    fn for_window(window: &Window) -> Self {
+    fn for_window(window: &dyn Window) -> Self {
         #[cfg(all(
             unix,
             not(any(target_os = "macos", target_os = "ios", target_os = "android"))
@@ -103,7 +108,7 @@ impl Clipboard for SystemClipboard {
 
 /// A graphics backend that can be created from a winit window.
 pub trait WinitBackend: GraphicsBackend + Sized + 'static {
-    fn create(window: Arc<Window>) -> Result<Self, Box<dyn Error>>;
+    fn create(window: Arc<dyn Window>) -> Result<Self, Box<dyn Error>>;
 }
 
 /// Window creation options.
@@ -157,7 +162,7 @@ pub const BACKEND_VARIABLE: &str = "SVISION_BACKEND";
     unix,
     not(any(target_os = "macos", target_os = "ios", target_os = "android"))
 ))]
-fn create_event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
+fn create_event_loop() -> Result<EventLoop, winit::error::EventLoopError> {
     use winit::platform::{wayland::EventLoopBuilderExtWayland, x11::EventLoopBuilderExtX11};
 
     let requested = std::env::var(BACKEND_VARIABLE).unwrap_or_default();
@@ -186,7 +191,7 @@ fn create_event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
     unix,
     not(any(target_os = "macos", target_os = "ios", target_os = "android"))
 )))]
-fn create_event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
+fn create_event_loop() -> Result<EventLoop, winit::error::EventLoopError> {
     EventLoop::new()
 }
 
@@ -216,7 +221,7 @@ fn cursor_icon(shape: CursorShape) -> CursorIcon {
 }
 
 /// The windowing system `event_loop` runs on, named as in svision3.
-fn platform_name(event_loop: &EventLoop<()>) -> &'static str {
+fn platform_name(event_loop: &EventLoop) -> &'static str {
     #[cfg(all(
         unix,
         not(any(target_os = "macos", target_os = "ios", target_os = "android"))
@@ -266,7 +271,7 @@ where
     F: FnOnce(&Ui) + 'static,
 {
     let event_loop = create_event_loop()?;
-    let mut app = App::<B, F> {
+    let app = App::<B, F> {
         platform_name: platform_name(&event_loop),
         config,
         build: Some(build),
@@ -278,8 +283,11 @@ where
         cursor_shape: CursorShape::Default,
         modifiers: ModifiersState::empty(),
         repeat_deadline: None,
+        tooltip: None,
+        tooltip_due: None,
+        tooltips_unsupported: false,
     };
-    event_loop.run_app(&mut app)?;
+    event_loop.run_app(Box::new(app))?;
     Ok(())
 }
 
@@ -290,7 +298,7 @@ struct App<B, F> {
     build: Option<F>,
     ui: Option<Ui>,
     backend: Option<B>,
-    window: Option<Arc<Window>>,
+    window: Option<Arc<dyn Window>>,
     /// Minimum size last given to the window, so it is only set on change.
     min_size: Size,
     cursor: Point,
@@ -301,6 +309,19 @@ struct App<B, F> {
     /// animations ([`Ui::process_auto_repeat`]). The event loop wakes for
     /// it as for timers; each redraw replaces it.
     repeat_deadline: Option<std::time::Instant>,
+    /// The tooltip showing, in its own window.
+    tooltip: Option<TooltipWindow<B>>,
+    /// When the pending tooltip shows ([`Ui::process_tooltip`]).
+    tooltip_due: Option<std::time::Instant>,
+    /// Tooltips cannot be shown here, and the user was told so.
+    tooltips_unsupported: bool,
+}
+
+/// A tooltip's window and what it shows.
+struct TooltipWindow<B> {
+    window: Arc<dyn Window>,
+    backend: B,
+    tooltip: Tooltip,
 }
 
 impl<B, F> App<B, F>
@@ -308,21 +329,21 @@ where
     B: WinitBackend,
     F: FnOnce(&Ui) + 'static,
 {
-    fn initialize(&mut self, event_loop: &ActiveEventLoop) -> Result<(), Box<dyn Error>> {
-        let attributes = Window::default_attributes()
+    fn initialize(&mut self, event_loop: &dyn ActiveEventLoop) -> Result<(), Box<dyn Error>> {
+        let attributes = WindowAttributes::default()
             .with_title(self.config.title.clone())
-            .with_inner_size(LogicalSize::new(
+            .with_surface_size(LogicalSize::new(
                 self.config.size.width as f64,
                 self.config.size.height as f64,
             ))
             .with_resizable(self.config.resizable);
 
-        let window = Arc::new(event_loop.create_window(attributes)?);
+        let window: Arc<dyn Window> = Arc::from(event_loop.create_window(attributes)?);
         let mut backend = B::create(window.clone())?;
-        let size = physical_to_size(window.inner_size());
+        let size = physical_to_size(window.surface_size());
 
         let ui = Ui::new();
-        ui.set_clipboard(Rc::new(SystemClipboard::for_window(&window)));
+        ui.set_clipboard(Rc::new(SystemClipboard::for_window(window.as_ref())));
         ui.set_platform_name(self.platform_name);
         ui.set_painter_name(backend.name());
         ui.set_size(size);
@@ -335,7 +356,7 @@ where
         }
 
         self.min_size = ui.min_size();
-        set_min_size(&window, self.min_size);
+        set_min_size(window.as_ref(), self.min_size);
 
         self.window = Some(window.clone());
         self.backend = Some(backend);
@@ -356,7 +377,7 @@ where
         let Some(window) = &self.window else {
             return;
         };
-        let size = physical_to_size(window.inner_size());
+        let size = physical_to_size(window.surface_size());
         if let Some(ui) = &self.ui {
             if ui.size() != size {
                 ui.set_size(size);
@@ -377,7 +398,116 @@ where
         let shape = ui.cursor_shape();
         if shape != self.cursor_shape {
             self.cursor_shape = shape;
-            window.set_cursor(cursor_icon(shape));
+            window.set_cursor(cursor_icon(shape).into());
+        }
+    }
+
+    /// Shows the tooltip the Ui wants, hides the one it no longer does.
+    ///
+    /// A tooltip is a window of its own. On Wayland, Windows and macOS it is
+    /// a popup anchored to the main window, which the system places (on
+    /// Wayland, an `xdg_popup`: no program may place its windows there). X11
+    /// has no popups in winit, so there it is an override-redirect window,
+    /// which the window manager leaves alone, placed by us on the screen.
+    fn sync_tooltip(&mut self, event_loop: &dyn ActiveEventLoop) {
+        let Some(ui) = &self.ui else {
+            return;
+        };
+        self.tooltip_due = ui.process_tooltip(ui.now());
+        let wanted = ui.tooltip();
+        if wanted.as_ref() == self.tooltip.as_ref().map(|shown| &shown.tooltip) {
+            return;
+        }
+        // Only the text changed (a value, say), not the size: repaint the
+        // window in place.
+        if let (Some(wanted), Some(shown)) = (&wanted, &mut self.tooltip)
+            && wanted.anchor == shown.tooltip.anchor
+            && ui.tooltip_size(wanted) == ui.tooltip_size(&shown.tooltip)
+        {
+            shown.tooltip = wanted.clone();
+            shown.window.request_redraw();
+            return;
+        }
+        // Closes the window.
+        self.tooltip = None;
+        let Some(tooltip) = wanted else {
+            return;
+        };
+        match self.open_tooltip(event_loop, tooltip) {
+            Ok(shown) => {
+                // Painted when the window is ready for it.
+                shown.window.request_redraw();
+                self.tooltip = Some(shown);
+            }
+            Err(error) => {
+                if !self.tooltips_unsupported {
+                    self.tooltips_unsupported = true;
+                    eprintln!("svision: cannot show tooltips: {error}");
+                }
+            }
+        }
+    }
+
+    fn open_tooltip(
+        &self,
+        event_loop: &dyn ActiveEventLoop,
+        tooltip: Tooltip,
+    ) -> Result<TooltipWindow<B>, Box<dyn Error>> {
+        let (Some(ui), Some(main)) = (&self.ui, &self.window) else {
+            return Err("no window".into());
+        };
+        let size = ui.tooltip_size(&tooltip);
+        let attributes = WindowAttributes::default()
+            .with_title("tooltip")
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_active(false)
+            .with_surface_size(PhysicalSize::new(size.width as u32, size.height as u32));
+        let attributes = if self.platform_name == "X11" {
+            x11_tooltip(attributes, main.as_ref(), tooltip.anchor, size)?
+        } else {
+            popup_tooltip(attributes, main.as_ref(), tooltip.anchor)?
+        };
+        let window: Arc<dyn Window> = Arc::from(event_loop.create_window(attributes)?);
+        let mut backend = B::create(window.clone())?;
+        backend.resize(size);
+        Ok(TooltipWindow {
+            window,
+            backend,
+            tooltip,
+        })
+    }
+
+    fn paint_tooltip(&mut self) {
+        let (Some(ui), Some(shown)) = (&self.ui, &mut self.tooltip) else {
+            return;
+        };
+        let size = ui.tooltip_size(&shown.tooltip);
+        if shown.backend.size() != size {
+            shown.backend.resize(size);
+        }
+        ui.paint_tooltip(&shown.tooltip, shown.backend.rasterizer());
+        if let Err(error) = shown.backend.present() {
+            eprintln!("svision: present failed: {error}");
+        }
+    }
+
+    /// Events for the tooltip's window.
+    fn handle_tooltip_event(&mut self, event: WindowEvent) {
+        match event {
+            WindowEvent::RedrawRequested => self.paint_tooltip(),
+            WindowEvent::SurfaceResized(_) => {
+                if let Some(shown) = &self.tooltip {
+                    shown.window.request_redraw();
+                }
+            }
+            // The pointer reached it: it is in the way.
+            WindowEvent::PointerEntered { .. } | WindowEvent::PointerButton { .. } => {
+                if let Some(ui) = &self.ui {
+                    ui.hide_tooltip();
+                }
+            }
+            _ => {}
         }
     }
 
@@ -395,7 +525,7 @@ where
             let min_size = ui.min_size();
             if min_size != self.min_size {
                 self.min_size = min_size;
-                set_min_size(window, min_size);
+                set_min_size(window.as_ref(), min_size);
             }
         }
 
@@ -411,7 +541,7 @@ where
         ui.record_frame(blitting - painting, blitting.elapsed());
     }
 
-    fn handle_window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {
+    fn handle_window_event(&mut self, event_loop: &dyn ActiveEventLoop, event: WindowEvent) {
         let Some(ui) = &self.ui else {
             if matches!(event, WindowEvent::CloseRequested) {
                 event_loop.exit();
@@ -421,13 +551,14 @@ where
 
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Moved(_) => ui.hide_tooltip(),
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 ui.set_scale_factor(scale_factor as f32);
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
             }
-            WindowEvent::Resized(size) => {
+            WindowEvent::SurfaceResized(size) => {
                 let size = physical_to_size(size);
                 if let Some(backend) = &mut self.backend {
                     backend.resize(size);
@@ -440,19 +571,29 @@ where
             WindowEvent::RedrawRequested => {
                 self.handle_redraw();
             }
-            WindowEvent::CursorMoved { position, .. } => {
+            WindowEvent::PointerMoved { position, .. } => {
                 self.cursor = physical_position(position);
                 ui.dispatch(Event::CursorMoved {
                     position: self.cursor,
                 });
                 self.request_redraw_if_dirty();
             }
-            WindowEvent::CursorLeft { .. } => {
+            WindowEvent::PointerLeft { .. } => {
                 ui.dispatch(Event::CursorLeft);
                 self.request_redraw_if_dirty();
             }
-            WindowEvent::MouseInput { state, button, .. } => {
-                let button = map_mouse_button(button);
+            WindowEvent::PointerButton {
+                state,
+                button,
+                position,
+                ..
+            } => {
+                self.cursor = physical_position(position);
+                let button = match button {
+                    ButtonSource::Mouse(button) => map_mouse_button(button),
+                    // A finger or a pen: as the primary button.
+                    _ => MouseButton::Left,
+                };
                 let event = match state {
                     ElementState::Pressed => Event::MouseDown {
                         position: self.cursor,
@@ -472,6 +613,7 @@ where
                     winit::event::MouseScrollDelta::PixelDelta(position) => {
                         (position.x as f32, position.y as f32)
                     }
+                    _ => return,
                 };
                 ui.dispatch(Event::MouseWheel {
                     position: self.cursor,
@@ -526,7 +668,7 @@ where
             shift: self.modifiers.shift_key(),
             ctrl: self.modifiers.control_key(),
             alt: self.modifiers.alt_key(),
-            meta: self.modifiers.super_key(),
+            meta: self.modifiers.meta_key(),
         }
     }
 }
@@ -536,7 +678,7 @@ where
     B: WinitBackend,
     F: FnOnce(&Ui) + 'static,
 {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+    fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         if self.window.is_some() {
             return;
         }
@@ -548,7 +690,7 @@ where
 
     /// Runs due timers and asks for the redraw auto-repeat wants, once the
     /// pending events are handled; then sleeps until the next of them.
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
         let Some(ui) = &self.ui else {
             return;
         };
@@ -563,7 +705,11 @@ where
         }
         self.request_redraw_if_dirty();
         self.update_cursor_shape();
-        let wake = [next, self.repeat_deadline].into_iter().flatten().min();
+        self.sync_tooltip(event_loop);
+        let wake = [next, self.repeat_deadline, self.tooltip_due]
+            .into_iter()
+            .flatten()
+            .min();
         event_loop.set_control_flow(match wake {
             Some(deadline) => ControlFlow::WaitUntil(deadline),
             None => ControlFlow::Wait,
@@ -572,21 +718,132 @@ where
 
     fn window_event(
         &mut self,
-        event_loop: &ActiveEventLoop,
-        _window_id: WindowId,
+        event_loop: &dyn ActiveEventLoop,
+        window_id: WindowId,
         event: WindowEvent,
     ) {
+        if self
+            .tooltip
+            .as_ref()
+            .is_some_and(|shown| shown.window.id() == window_id)
+        {
+            self.handle_tooltip_event(event);
+            return;
+        }
+        // Late events of a tooltip window already closed.
+        if self
+            .window
+            .as_ref()
+            .is_some_and(|window| window.id() != window_id)
+        {
+            return;
+        }
         self.handle_window_event(event_loop, event);
     }
 }
 
+/// A tooltip as a popup of `parent`, placed by the system below `anchor`
+/// (in the parent's coordinates), flipped above or slid sideways to stay
+/// on the screen. It takes no keyboard focus.
+fn popup_tooltip(
+    attributes: WindowAttributes,
+    parent: &dyn Window,
+    anchor: Rect,
+) -> Result<WindowAttributes, Box<dyn Error>> {
+    use winit::dpi::{Position, Size as WinitSize};
+    let positioner = WindowPositioner::new(
+        WindowAnchor::BottomLeft,
+        (
+            Position::Physical(PhysicalPosition::new(anchor.x as i32, anchor.y as i32)),
+            WinitSize::Physical(PhysicalSize::new(
+                anchor.width.max(1.0) as u32,
+                anchor.height.max(1.0) as u32,
+            )),
+        ),
+        Position::Physical(PhysicalPosition::new(0, 0)),
+        WindowGravity::BottomRight,
+        WindowConstraintAdjustment::FLIP_Y
+            | WindowConstraintAdjustment::SLIDE_X
+            | WindowConstraintAdjustment::SLIDE_Y,
+    );
+    use winit::raw_window_handle::HasWindowHandle;
+    let parent = parent.window_handle()?.as_raw();
+    let attributes = attributes
+        .with_window_type(WindowType::Popup)
+        .with_positioner(positioner);
+    // SAFETY: the parent is the main window, which outlives its tooltips.
+    Ok(unsafe { attributes.with_parent_window(Some(parent)) })
+}
+
+/// A tooltip on X11: an override-redirect window (the window manager leaves
+/// it alone) of the tooltip type, on top, placed by us on the screen below
+/// `anchor` (in `main`'s coordinates), or above it, within the monitor.
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
+fn x11_tooltip(
+    attributes: WindowAttributes,
+    main: &dyn Window,
+    anchor: Rect,
+    size: Size,
+) -> Result<WindowAttributes, Box<dyn Error>> {
+    use winit::{
+        platform::x11::{WindowAttributesX11, WindowType as X11WindowType},
+        window::WindowLevel,
+    };
+    // The surface's place on the screen: the frame's, plus the surface's
+    // within it.
+    let frame = main.outer_position()?;
+    let offset = main.surface_position();
+    let anchor = Rect::new(
+        anchor.x + (frame.x + offset.x) as f32,
+        anchor.y + (frame.y + offset.y) as f32,
+        anchor.width,
+        anchor.height,
+    );
+    let screen = main
+        .current_monitor()
+        .and_then(|monitor| {
+            let position = monitor.position()?;
+            let size = monitor.current_video_mode()?.size();
+            Some(Rect::new(
+                position.x as f32,
+                position.y as f32,
+                size.width as f32,
+                size.height as f32,
+            ))
+        })
+        .unwrap_or(Rect::new(-1e6, -1e6, 2e6, 2e6));
+    let at = svision_core::tooltip::place(anchor, size, screen);
+    let x11 = WindowAttributesX11::default()
+        .with_override_redirect(true)
+        .with_x11_window_type(vec![X11WindowType::Tooltip]);
+    Ok(attributes
+        .with_window_level(WindowLevel::AlwaysOnTop)
+        .with_position(PhysicalPosition::new(at.x as i32, at.y as i32))
+        .with_platform_attributes(Box::new(x11)))
+}
+
+#[cfg(not(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+)))]
+fn x11_tooltip(
+    _attributes: WindowAttributes,
+    _main: &dyn Window,
+    _anchor: Rect,
+    _size: Size,
+) -> Result<WindowAttributes, Box<dyn Error>> {
+    Err("no X11 here".into())
+}
+
 /// The Ui works in physical pixels (see [`physical_to_size`]), so its minimum
 /// size is physical as well.
-fn set_min_size(window: &Window, min_size: Size) {
-    window.set_min_inner_size(Some(PhysicalSize::new(
-        min_size.width.ceil() as u32,
-        min_size.height.ceil() as u32,
-    )));
+fn set_min_size(window: &dyn Window, min_size: Size) {
+    window.set_min_surface_size(Some(
+        PhysicalSize::new(min_size.width.ceil() as u32, min_size.height.ceil() as u32).into(),
+    ));
 }
 
 fn physical_to_size(size: PhysicalSize<u32>) -> Size {
@@ -634,7 +891,6 @@ fn caps_lock_after(key: &WinitKey, current: bool, shift: bool) -> Option<bool> {
 fn map_key(key: &WinitKey) -> Key {
     match key {
         WinitKey::Named(NamedKey::Enter) => Key::Enter,
-        WinitKey::Named(NamedKey::Space) => Key::Space,
         WinitKey::Named(NamedKey::Tab) => Key::Tab,
         WinitKey::Named(NamedKey::Escape) => Key::Escape,
         WinitKey::Named(NamedKey::Backspace) => Key::Backspace,
@@ -647,6 +903,7 @@ fn map_key(key: &WinitKey) -> Key {
         WinitKey::Named(NamedKey::End) => Key::End,
         WinitKey::Named(NamedKey::PageUp) => Key::PageUp,
         WinitKey::Named(NamedKey::PageDown) => Key::PageDown,
+        WinitKey::Character(text) if text == " " => Key::Space,
         WinitKey::Character(text) => text
             .chars()
             .next()

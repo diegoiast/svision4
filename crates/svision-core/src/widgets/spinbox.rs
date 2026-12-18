@@ -326,6 +326,11 @@ impl Default for SpinBox {
 }
 
 impl Widget for SpinBox {
+    /// The value.
+    fn tooltip(&self) -> Option<String> {
+        Some(self.value.to_string())
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         SizePolicy2D::new(SizePolicy::Preferred, SizePolicy::Fixed)
     }

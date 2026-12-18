@@ -68,6 +68,11 @@ impl ProgressBar {
 }
 
 impl Widget for ProgressBar {
+    /// The progress, in percent.
+    fn tooltip(&self) -> Option<String> {
+        Some(format!("{:.0}%", self.value * 100.0))
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Fixed)
     }

@@ -9,7 +9,7 @@ use crate::{
         draw_dotted_rect, BaseTheme, CheckboxSpec, FrameKind, Orientation, Palette, RadioButtonSpec,
         ScrollBarSpec, SliderMetrics, TabOrientation, TabSpec, Theme,
     },
-    Color, FontSpec, Point, Rect, TAB_HEIGHT,
+    Color, FontSpec, Point, Rect, Size, TAB_HEIGHT,
 };
 
 /// GNOME/Adwaita light palette.
@@ -90,6 +90,27 @@ impl GnomeTheme {
 impl Theme for GnomeTheme {
     fn slider_metrics(&self) -> SliderMetrics {
         SliderMetrics::square(22.0, 6.0)
+    }
+
+    /// libadwaita's tooltip: near-black at 80% over what is below it
+    /// (`RGB(0 0 6 / 80%)`), here over the window's background, since the
+    /// tooltip's window is opaque. Nearly black in the dark style.
+    fn tooltip_background(&self) -> Color {
+        self.background().lerp(Color::rgb(0, 0, 6), 0.8)
+    }
+
+    fn tooltip_text(&self) -> Color {
+        Color::hex(0xffffff)
+    }
+
+    /// A faint light edge, white at 10%, so the tooltip does not melt into
+    /// dark backgrounds.
+    fn tooltip_border(&self) -> Color {
+        self.tooltip_background().lerp(Color::hex(0xffffff), 0.1)
+    }
+
+    fn tooltip_padding(&self) -> Size {
+        Size::new(10.0, 6.0)
     }
 
     /// Adwaita's scroll bars have no arrow buttons.

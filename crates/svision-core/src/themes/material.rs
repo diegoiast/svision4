@@ -6,7 +6,7 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{draw_dotted_rect, BaseTheme, FrameKind, Palette, RadioButtonSpec, SliderMetrics, Theme},
-    Color, FontSpec, Point, Rect,
+    Color, FontSpec, Point, Rect, Size,
 };
 
 /// Material light palette.
@@ -85,6 +85,23 @@ impl MaterialTheme {
 }
 
 impl Theme for MaterialTheme {
+    /// Material's plain tooltip: the inverse surface.
+    fn tooltip_background(&self) -> Color {
+        Color::hex(0x313033)
+    }
+
+    fn tooltip_text(&self) -> Color {
+        Color::hex(0xf4eff4)
+    }
+
+    fn tooltip_border(&self) -> Color {
+        Color::hex(0x313033)
+    }
+
+    fn tooltip_padding(&self) -> Size {
+        Size::new(8.0, 4.0)
+    }
+
     fn slider_metrics(&self) -> SliderMetrics {
         SliderMetrics::square(18.0, 4.0)
     }

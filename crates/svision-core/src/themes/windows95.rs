@@ -11,7 +11,7 @@ use crate::{
         draw_status_texts, ProgressBarSpec, RadioButtonSpec, SliderMetrics, SliderSpec,
         StatusBarMetrics, StatusBarSpec, TabOrientation, TabSpec, Theme,
     },
-    Color, FontSpec, Point, Rect,
+    Color, FontSpec, Point, Rect, Size,
 };
 
 /// The Windows 95 light palette: silver surfaces, hard edges, navy accent.
@@ -357,6 +357,23 @@ impl Theme for Windows95Theme {
     fn popup_surface(&self) -> Color {
         // Classic popups were plain white.
         Color::hex(0xffffff)
+    }
+
+    /// The classic tooltip: pale yellow, outlined in black.
+    fn tooltip_background(&self) -> Color {
+        Color::hex(0xffffe1)
+    }
+
+    fn tooltip_text(&self) -> Color {
+        Color::hex(0x000000)
+    }
+
+    fn tooltip_border(&self) -> Color {
+        Color::hex(0x000000)
+    }
+
+    fn tooltip_padding(&self) -> Size {
+        Size::new(3.0, 1.0)
     }
 
     fn draw_frame(&self, painter: &mut dyn Painter, rect: Rect, kind: FrameKind, _focused: bool) {

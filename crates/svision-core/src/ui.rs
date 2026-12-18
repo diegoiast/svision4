@@ -54,6 +54,8 @@ struct Node {
     interaction: ButtonStateHandler,
     /// Set by the program: wins over the widget's own shape.
     cursor: Option<CursorShape>,
+    /// The widget's tooltip; `None` shows its nearest parent's.
+    tooltip: Option<String>,
 }
 
 pub(crate) struct UiInner {
@@ -88,6 +90,7 @@ pub(crate) struct UiInner {
     clipboard: Rc<dyn Clipboard>,
     clock: Rc<dyn Clock>,
     image_codecs: Rc<ImageCodecs>,
+    tooltip: crate::tooltip::TooltipState,
 }
 
 /// The retained widget tree.
@@ -145,6 +148,7 @@ impl Ui {
                 clipboard: Rc::new(MemoryClipboard::default()),
                 clock: Rc::new(SystemClock),
                 image_codecs: Rc::new(ImageCodecs::new()),
+                tooltip: Default::default(),
             })),
         }
     }
@@ -265,6 +269,8 @@ impl Ui {
         clear_if_removed(&mut inner.hovered, &removed);
         clear_if_removed(&mut inner.capture, &removed);
         clear_if_removed(&mut inner.focus, &removed);
+        let now = inner.clock.now();
+        inner.tooltip.removed(&removed, now);
         inner.needs_layout = true;
         inner.dirty = true;
     }
@@ -1063,6 +1069,119 @@ impl Ui {
     pub fn dispatch(&self, event: Event) {
         self.dispatch_event(&event);
         self.run_deferred();
+        self.update_tooltip(&event);
+    }
+
+    /// Shows, hides or moves on the tooltip after `event`; see
+    /// [`crate::tooltip`].
+    fn update_tooltip(&self, event: &Event) {
+        let now = self.now();
+        match event {
+            Event::CursorMoved { position } => {
+                if self.capture().is_some() {
+                    // Dragging.
+                    self.inner.borrow_mut().tooltip.dismiss(now);
+                    return;
+                }
+                let owner = self.tooltip_owner(self.hit_test(*position));
+                self.inner
+                    .borrow_mut()
+                    .tooltip
+                    .pointer_over(owner, *position, now);
+            }
+            Event::MouseDown { .. }
+            | Event::MouseUp { .. }
+            | Event::MouseWheel { .. }
+            | Event::KeyDown { .. }
+            | Event::TextInput(_) => self.inner.borrow_mut().tooltip.dismiss(now),
+            Event::CursorLeft | Event::FocusLost => self.inner.borrow_mut().tooltip.reset(now),
+            _ => {}
+        }
+    }
+
+    /// The widget whose tooltip shows over `widget` (it, or its nearest
+    /// parent with one), and the text.
+    fn tooltip_owner(&self, widget: Option<WidgetId>) -> Option<(WidgetId, String)> {
+        let mut current = widget;
+        while let Some(id) = current {
+            if let Some(text) = self.tooltip_text(id) {
+                return Some((id, text));
+            }
+            current = self.inner.borrow().nodes.get(&id)?.parent;
+        }
+        None
+    }
+
+    /// `id`'s tooltip: the one the program set, or the widget's own.
+    fn tooltip_text(&self, id: WidgetId) -> Option<String> {
+        let inner = self.inner.borrow();
+        let node = inner.nodes.get(&id)?;
+        node.tooltip
+            .clone()
+            .or_else(|| inner.widgets.get(&id).and_then(|widget| widget.tooltip()))
+    }
+
+    /// The tooltip to show now, if any. The host asks after handling events
+    /// and after [`process_tooltip`](Self::process_tooltip), and shows it in
+    /// a window of its own, sized by [`tooltip_size`](Self::tooltip_size)
+    /// and painted by [`paint_tooltip`](Self::paint_tooltip).
+    pub fn tooltip(&self) -> Option<crate::Tooltip> {
+        self.inner.borrow().tooltip.shown().cloned()
+    }
+
+    /// Shows the pending tooltip once the pointer has rested long enough.
+    /// Returns when to call again, while one is pending.
+    pub fn process_tooltip(&self, now: Instant) -> Option<Instant> {
+        // The text may have changed (a widget's value).
+        let owner = self.inner.borrow().tooltip.owner();
+        if let Some(owner) = owner {
+            let text = self.tooltip_text(owner).unwrap_or_default();
+            self.inner.borrow_mut().tooltip.set_text(owner, &text);
+        }
+        let scale = self.scale_factor();
+        self.inner.borrow_mut().tooltip.poll(now, scale)
+    }
+
+    /// Hides the tooltip (the host does, when the window moves).
+    pub fn hide_tooltip(&self) {
+        let now = self.now();
+        self.inner.borrow_mut().tooltip.dismiss(now);
+    }
+
+    /// The size of `tooltip`'s window.
+    pub fn tooltip_size(&self, tooltip: &crate::Tooltip) -> Size {
+        let theme = self.theme();
+        let font = theme.tooltip_font();
+        let padding = theme.tooltip_padding();
+        let line_height = self.measure_text("Ag", &font).height;
+        let mut width: f32 = 0.0;
+        let mut lines = 0;
+        for line in tooltip.text.split('\n') {
+            width = width.max(self.measure_text(line, &font).width);
+            lines += 1;
+        }
+        Size::new(
+            (width + 2.0 * (padding.width + 1.0)).ceil(),
+            (line_height * lines as f32 + 2.0 * (padding.height + 1.0)).ceil(),
+        )
+    }
+
+    /// Paints `tooltip` into `rasterizer`, as a whole frame of
+    /// [`tooltip_size`](Self::tooltip_size).
+    pub fn paint_tooltip(&self, tooltip: &crate::Tooltip, rasterizer: &mut dyn TextRasterizer) {
+        let theme = self.theme();
+        let size = self.tooltip_size(tooltip);
+        let font = theme.tooltip_font();
+        let line_height = self.measure_text("Ag", &font).height;
+        rasterizer.begin_frame(size);
+        rasterizer.clear(theme.tooltip_background());
+        let spec = crate::theme::TooltipSpec {
+            text: &tooltip.text,
+            font,
+            line_height,
+        };
+        let rect = Rect::new(0.0, 0.0, size.width, size.height);
+        theme.draw_tooltip(rasterizer, rect, &spec);
     }
 
     fn dispatch_event(&self, event: &Event) {
@@ -1230,6 +1349,7 @@ fn alloc_node(inner: &mut UiInner, widget: Box<dyn Widget>, parent: Option<Widge
             enabled: true,
             interaction: ButtonStateHandler::new(),
             cursor: None,
+            tooltip: None,
         },
     );
     inner.widgets.insert(id, widget);
@@ -1384,6 +1504,28 @@ impl WidgetHandle {
         inner.nodes.get(&self.id).and_then(|node| node.cursor)
     }
 
+    /// Sets the tooltip shown when the pointer rests on this widget, or on
+    /// a widget inside it without one; see [`crate::tooltip`]. Empty: none.
+    /// A tooltip showing changes with it.
+    pub fn set_tooltip(&self, text: impl Into<String>) {
+        let text = text.into();
+        let mut inner = self.ui.inner.borrow_mut();
+        let Some(node) = inner.nodes.get_mut(&self.id) else {
+            return;
+        };
+        node.tooltip = (!text.is_empty()).then(|| text.clone());
+        inner.tooltip.set_text(self.id, &text);
+    }
+
+    /// The tooltip set with [`WidgetHandle::set_tooltip`].
+    pub fn tooltip(&self) -> Option<String> {
+        let inner = self.ui.inner.borrow();
+        inner
+            .nodes
+            .get(&self.id)
+            .and_then(|node| node.tooltip.clone())
+    }
+
     pub fn set_enabled(&self, enabled: bool) {
         let mut inner = self.ui.inner.borrow_mut();
         if let Some(node) = inner.nodes.get_mut(&self.id) {
@@ -1531,6 +1673,14 @@ impl<T: Widget> TypedWidgetHandle<T> {
 
     pub fn cursor_shape(&self) -> Option<CursorShape> {
         self.handle.cursor_shape()
+    }
+
+    pub fn set_tooltip(&self, text: impl Into<String>) {
+        self.handle.set_tooltip(text);
+    }
+
+    pub fn tooltip(&self) -> Option<String> {
+        self.handle.tooltip()
     }
 
     pub fn set_enabled(&self, enabled: bool) {

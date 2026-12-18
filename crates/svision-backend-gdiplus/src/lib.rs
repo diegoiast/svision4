@@ -482,13 +482,13 @@ impl Drop for GdiPlusRasterizer {
 }
 
 pub struct GdiPlusBackend {
-    _window: Arc<Window>,
+    _window: Arc<dyn Window>,
     rasterizer: GdiPlusRasterizer,
     size: Size,
 }
 
 impl GdiPlusBackend {
-    fn hwnd(window: &Window) -> Result<HWND, Box<dyn Error>> {
+    fn hwnd(window: &dyn Window) -> Result<HWND, Box<dyn Error>> {
         let handle = window.window_handle()?;
         let RawWindowHandle::Win32(handle) = handle.as_raw() else {
             return Err("svision-backend-gdiplus requires a Win32 window".into());
@@ -498,10 +498,10 @@ impl GdiPlusBackend {
 }
 
 impl WinitBackend for GdiPlusBackend {
-    fn create(window: Arc<Window>) -> Result<Self, Box<dyn Error>> {
+    fn create(window: Arc<dyn Window>) -> Result<Self, Box<dyn Error>> {
         ensure_gdiplus()?;
-        let hwnd = Self::hwnd(&window)?;
-        let inner = window.inner_size();
+        let hwnd = Self::hwnd(window.as_ref())?;
+        let inner = window.surface_size();
         let size = Size::new(inner.width as f32, inner.height as f32);
         Ok(Self {
             _window: window,
