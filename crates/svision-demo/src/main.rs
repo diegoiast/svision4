@@ -228,33 +228,119 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle) {
     placeholder(ui, &tab, "ImageWidget / pixmap icon");
 }
 
+/// A loose email check, like the C++ demo's pattern
+/// `[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}`.
+fn looks_like_email(text: &str) -> bool {
+    let Some((local, domain)) = text.split_once('@') else {
+        return false;
+    };
+    let Some((host, tld)) = domain.rsplit_once('.') else {
+        return false;
+    };
+    let local_ok = !local.is_empty()
+        && local
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._%+-".contains(c));
+    let host_ok = !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || ".-".contains(c));
+    let tld_ok = tld.len() >= 2 && tld.chars().all(|c| c.is_ascii_alphabetic());
+    local_ok && host_ok && tld_ok
+}
+
 fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
     section_title(ui, &tab, "Inputs");
 
-    ui.add_child(&tab, Label::new("Username (label buddy missing)").muted());
-    ui.add_child(&tab, Input::new().placeholder("Enter username"));
-
-    ui.add_child(&tab, Input::new().placeholder("Regular input"));
-    placeholder(ui, &tab, "LineInput password mode");
-    ui.add_child(&tab, Input::with_text("Read-only input")); // not actually read-only
-    placeholder(ui, &tab, "LineInput read-only mode");
-    placeholder(ui, &tab, "LineInput validation (numbers only)");
-    placeholder(ui, &tab, "LineInput validation (email, visual)");
-
-    ui.add_child(&tab, Label::new("Live input value:").muted());
-    let status = ui
-        .add_child(&tab, Label::new("(type below)"))
-        .cast::<Label>()
-        .expect("label");
-    let input = ui
-        .add_child(&tab, Input::new().placeholder("Type here..."))
+    ui.add_child(
+        &tab,
+        Input::new()
+            .placeholder("Enter username")
+            .on_submit(|input, _ctx| eprintln!("[demo] username: {}", input.text())),
+    );
+    let password = ui
+        .add_child(&tab, Input::new().password(true).placeholder("Password"))
         .cast::<Input>()
-        .expect("input");
-    let status_for_input = status.clone();
-    input.edit(|inp: &mut Input| {
-        inp.set_on_change(move |text, _ctx| {
-            status_for_input.edit(|l: &mut Label| l.set_text(text.to_string()));
+        .expect("password input");
+    let toggles = ui.add_child(&tab, Row::new().spacing(16.0).padding(0.0).margin(0.0));
+    let target = password.clone();
+    ui.add_child(
+        &toggles,
+        Checkbox::new("Reveal button")
+            .selected(true)
+            .on_change(move |state, _ctx| {
+                let on = state == CheckState::Checked;
+                target.edit(|input: &mut Input| input.set_reveal_button(on));
+            }),
+    );
+    let target = password.clone();
+    ui.add_child(
+        &toggles,
+        Checkbox::new("Sticky eye").on_change(move |state, _ctx| {
+            let sticky = state == CheckState::Checked;
+            target.edit(|input: &mut Input| input.set_reveal_sticky(sticky));
+        }),
+    );
+    let target = password.clone();
+    ui.add_child(
+        &toggles,
+        Checkbox::new("Caps lock icon")
+            .selected(true)
+            .on_change(move |state, _ctx| {
+                let on = state == CheckState::Checked;
+                target.edit(|input: &mut Input| input.set_caps_lock_icon(on));
+            }),
+    );
+    let target = password.clone();
+    ui.add_child(
+        &toggles,
+        Checkbox::new("Clear button")
+            .selected(true)
+            .on_change(move |state, _ctx| {
+                let on = state == CheckState::Checked;
+                target.edit(|input: &mut Input| input.set_clear_button(on));
+            }),
+    );
+    ui.add_child(
+        &tab,
+        Input::new()
+            .placeholder("Numbers only (Blocking)")
+            .caps_lock_icon(false)
+            .validator(|text| text.chars().all(|c| c.is_ascii_digit()))
+            .validation_mode(ValidationMode::Block),
+    );
+
+    let email_row = ui.add_child(&tab, Row::new().spacing(10.0).padding(0.0).margin(0.0));
+    let email_status = Label::new("Empty").bold().color(ui.theme().warning());
+    let status = ui
+        .add_child(
+            &email_row,
+            Input::new()
+                .placeholder("Email address (Visual)")
+                .validator(|text| text.is_empty() || looks_like_email(text))
+                .validation_mode(ValidationMode::Notify),
+        )
+        .cast::<Input>()
+        .expect("email input");
+    let status_label = ui
+        .add_child(&email_row, email_status)
+        .cast::<Label>()
+        .expect("status label");
+    status.edit(|input: &mut Input| {
+        input.set_on_change(move |input, ctx| {
+            let theme = ctx.theme();
+            let (word, color) = if input.text().is_empty() {
+                ("Empty", theme.warning())
+            } else if input.is_valid() {
+                ("Valid", theme.success())
+            } else {
+                ("Invalid", theme.error())
+            };
+            status_label.edit(|label: &mut Label| {
+                label.set_text(word);
+                label.set_color(Some(color));
+            });
         });
     });
 
@@ -285,8 +371,8 @@ fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {
         .expect("list");
     let list_for_input = list.clone();
     search.edit(|inp: &mut Input| {
-        inp.set_on_change(move |text, _ctx| {
-            list_for_input.edit(|lv: &mut ListView| lv.set_filter(text));
+        inp.set_on_change(move |input, _ctx| {
+            list_for_input.edit(|lv: &mut ListView| lv.set_filter(input.text()));
         });
     });
 

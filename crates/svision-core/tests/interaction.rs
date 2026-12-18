@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use svision_core::prelude::*;
+use svision_core::{next_word_boundary, prelude::*, prev_word_start};
 
 fn build_counter(ui: &Ui) -> (TypedWidgetHandle<Label>, Rc<Cell<i32>>) {
     ui.set_size(Size::new(320.0, 200.0));
@@ -1149,8 +1149,8 @@ fn input_on_change_fires_when_text_is_edited() {
     let input = ui
         .add_child(
             &root,
-            Input::with_text("").on_change(move |text, _ctx| {
-                *seen_cb.borrow_mut() = text.to_string();
+            Input::with_text("").on_change(move |input, _ctx| {
+                *seen_cb.borrow_mut() = input.text().to_string();
             }),
         )
         .cast::<Input>()
@@ -3267,4 +3267,1826 @@ fn set_value_does_not_fire_on_change() {
     slider.edit(|s: &mut Slider| s.set_value(30.0));
     assert_eq!(slider_value(&slider), 30.0);
     assert!(changes.borrow().is_empty());
+}
+
+// ---- Input: password mode and side buttons ----
+
+/// Records the strings drawn.
+#[derive(Default)]
+struct TextRecorder {
+    texts: Vec<String>,
+}
+
+impl Painter for TextRecorder {
+    fn begin_frame(&mut self, _size: Size) {}
+    fn clear(&mut self, _color: Color) {}
+    fn fill_rect(&mut self, _rect: Rect, _color: Color) {}
+    fn stroke_rect(&mut self, _rect: Rect, _color: Color, _width: f32) {}
+    fn fill_round_rect(&mut self, _rect: Rect, _radius: f32, _color: Color) {}
+    fn stroke_round_rect(&mut self, _rect: Rect, _radius: f32, _color: Color, _width: f32) {}
+    fn fill_ellipse(&mut self, _rect: Rect, _color: Color) {}
+    fn draw_line(&mut self, _from: Point, _to: Point, _color: Color, _width: f32) {}
+    fn push_clip(&mut self, _rect: Rect) {}
+    fn pop_clip(&mut self) {}
+}
+
+impl TextRasterizer for TextRecorder {
+    fn draw_text(&mut self, text: &str, _origin: Point, _font: &FontSpec, _color: Color) {
+        self.texts.push(text.to_string());
+    }
+}
+
+fn drawn_texts(ui: &Ui) -> Vec<String> {
+    let mut recorder = TextRecorder::default();
+    ui.paint(&mut recorder);
+    recorder.texts
+}
+
+/// An input in a padded column, plus how many times it reported a change.
+fn single_input(ui: &Ui, input: Input) -> (TypedWidgetHandle<Input>, Rc<Cell<u32>>) {
+    ui.set_size(Size::new(300.0, 120.0));
+    let root = ui.set_root(Column::new().padding(10.0));
+    let changes = Rc::new(Cell::new(0));
+    let count = changes.clone();
+    let input = ui
+        .add_child(
+            &root,
+            input.on_change(move |_, _| count.set(count.get() + 1)),
+        )
+        .cast::<Input>()
+        .expect("input");
+    ui.layout();
+    (input, changes)
+}
+
+fn input_button(ui: &Ui, input: &TypedWidgetHandle<Input>, kind: InputButtonKind) -> Option<Rect> {
+    let bounds = input.bounds();
+    let theme = ui.theme();
+    input.with(|i: &Input| {
+        let caps_lock = ui.caps_lock() && ui.focused() == Some(input.id());
+        i.button_rects(bounds, theme.as_ref(), caps_lock)
+            .into_iter()
+            .find(|(k, _)| *k == kind)
+            .map(|(_, rect)| rect)
+    })
+}
+
+fn input_text(input: &TypedWidgetHandle<Input>) -> String {
+    input.with(|i: &Input| i.text().to_string())
+}
+
+#[test]
+fn password_input_draws_masked_text() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("héllo").password(true));
+    assert!(input.with(|i: &Input| i.is_masked()));
+    let mask = ui.theme().password_mask();
+    let texts = drawn_texts(&ui);
+    assert!(
+        texts.contains(&mask.to_string().repeat(5)),
+        "one mask per character: {texts:?}"
+    );
+    assert!(
+        !texts.iter().any(|t| t.contains("héllo")),
+        "never the password"
+    );
+
+    input.edit(|i: &mut Input| i.set_revealed(true));
+    assert!(drawn_texts(&ui).contains(&"héllo".to_string()));
+}
+
+#[test]
+fn windows95_masks_with_asterisks() {
+    let ui = Ui::new();
+    ui.set_theme(Rc::new(Windows95Theme::light()));
+    let (_input, _) = single_input(&ui, Input::with_text("abc").password(true));
+    assert!(drawn_texts(&ui).contains(&"***".to_string()));
+}
+
+#[test]
+fn typing_into_a_password_field_keeps_the_real_text() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::new().password(true));
+    click(&ui, input.bounds().center());
+    ui.dispatch(Event::TextInput("sécret".into()));
+    key(&ui, Key::Left);
+    key(&ui, Key::Backspace);
+    assert_eq!(input_text(&input), "sécrt");
+    assert_eq!(input.with(|i: &Input| i.cursor()), "sécr".len());
+}
+
+#[test]
+fn reveal_button_shows_the_password_only_while_held() {
+    let ui = Ui::new();
+    let (input, changes) = single_input(&ui, Input::with_text("pw").password(true));
+    assert!(
+        !input.with(|i: &Input| i.is_reveal_sticky()),
+        "not sticky by default"
+    );
+    let reveal = input_button(&ui, &input, InputButtonKind::Reveal).expect("reveal button");
+
+    press(&ui, reveal.center());
+    assert!(input.with(|i: &Input| i.is_revealed()), "shown while held");
+    assert!(drawn_texts(&ui).contains(&"pw".to_string()));
+    move_to(&ui, input.bounds().center());
+    assert!(input.with(|i: &Input| i.is_revealed()), "still held");
+    release(&ui, input.bounds().center());
+    assert!(
+        input.with(|i: &Input| i.is_masked()),
+        "hidden on release, anywhere"
+    );
+
+    click(&ui, reveal.center());
+    assert!(
+        input.with(|i: &Input| i.is_masked()),
+        "a click does not keep it shown"
+    );
+    assert_eq!(changes.get(), 0);
+}
+
+#[test]
+fn sticky_reveal_button_toggles_the_mask() {
+    let ui = Ui::new();
+    let (input, changes) = single_input(
+        &ui,
+        Input::with_text("pw").password(true).reveal_sticky(true),
+    );
+    let reveal = input_button(&ui, &input, InputButtonKind::Reveal).expect("reveal button");
+    assert!(reveal.right() <= input.bounds().right(), "inside the field");
+
+    click(&ui, reveal.center());
+    assert!(input.with(|i: &Input| i.is_revealed()));
+    click(&ui, reveal.center());
+    assert!(input.with(|i: &Input| i.is_masked()));
+    assert_eq!(input_text(&input), "pw", "the text is untouched");
+    assert_eq!(changes.get(), 0);
+}
+
+#[test]
+fn normal_inputs_have_no_reveal_button() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("text"));
+    assert!(input_button(&ui, &input, InputButtonKind::Reveal).is_none());
+    assert!(!input.with(|i: &Input| i.is_masked()));
+}
+
+#[test]
+fn clear_button_empties_the_field() {
+    let ui = Ui::new();
+    let (input, changes) = single_input(&ui, Input::with_text("some text"));
+    let clear = input_button(&ui, &input, InputButtonKind::Clear).expect("clear button");
+
+    click(&ui, clear.center());
+    assert_eq!(input_text(&input), "");
+    assert_eq!(input.with(|i: &Input| i.cursor()), 0);
+    assert_eq!(changes.get(), 1);
+    assert!(
+        input_button(&ui, &input, InputButtonKind::Clear).is_none(),
+        "nothing left to clear"
+    );
+}
+
+#[test]
+fn clear_button_shows_only_with_text_and_when_editable() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::new());
+    assert!(
+        input_button(&ui, &input, InputButtonKind::Clear).is_none(),
+        "empty"
+    );
+
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("x").readonly(true));
+    assert!(
+        input_button(&ui, &input, InputButtonKind::Clear).is_none(),
+        "read-only"
+    );
+}
+
+#[test]
+fn side_button_click_needs_press_and_release_on_it() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("keep"));
+    let clear = input_button(&ui, &input, InputButtonKind::Clear).expect("clear button");
+    press(&ui, clear.center());
+    release(&ui, input.bounds().center());
+    assert_eq!(input_text(&input), "keep", "released elsewhere");
+}
+
+#[test]
+fn clear_button_is_always_last() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("pw").password(true));
+    let reveal = input_button(&ui, &input, InputButtonKind::Reveal).expect("reveal");
+    let clear = input_button(&ui, &input, InputButtonKind::Clear).expect("clear");
+    assert!(reveal.right() <= clear.x, "clear is rightmost");
+
+    // With the field emptied the reveal button takes the last slot.
+    input.edit(|i: &mut Input| i.set_text(""));
+    let alone = input_button(&ui, &input, InputButtonKind::Reveal).expect("reveal");
+    assert_eq!(alone.right(), clear.right());
+}
+
+#[test]
+fn turning_sticky_off_hides_a_shown_password() {
+    let ui = Ui::new();
+    let (input, _) = single_input(
+        &ui,
+        Input::with_text("pw").password(true).reveal_sticky(true),
+    );
+    input.edit(|i: &mut Input| i.set_revealed(true));
+    input.edit(|i: &mut Input| i.set_reveal_sticky(false));
+    assert!(input.with(|i: &Input| i.is_masked()));
+}
+
+#[test]
+fn side_buttons_can_be_disabled() {
+    let ui = Ui::new();
+    let (input, _) = single_input(
+        &ui,
+        Input::with_text("pw")
+            .password(true)
+            .clear_button(false)
+            .reveal_button(false),
+    );
+    assert!(input_button(&ui, &input, InputButtonKind::Clear).is_none());
+    assert!(input_button(&ui, &input, InputButtonKind::Reveal).is_none());
+    assert!(
+        input.with(|i: &Input| i.is_masked()),
+        "still a password field"
+    );
+
+    input.edit(|i: &mut Input| {
+        i.set_clear_button(true);
+        i.set_reveal_button(true);
+    });
+    assert!(input_button(&ui, &input, InputButtonKind::Clear).is_some());
+    assert!(input_button(&ui, &input, InputButtonKind::Reveal).is_some());
+}
+
+#[test]
+fn clicking_text_left_of_the_buttons_still_moves_the_cursor() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("abcdef"));
+    let b = input.bounds();
+    click(&ui, Point::new(b.x + 2.0, b.center().y));
+    assert_eq!(input.with(|i: &Input| i.cursor()), 0);
+    assert_eq!(input_text(&input), "abcdef");
+}
+
+// ---- Input: read-only ----
+
+#[test]
+fn readonly_input_blocks_edits() {
+    let ui = Ui::new();
+    let (input, changes) = single_input(&ui, Input::with_text("fixed").readonly(true));
+    click(&ui, input.bounds().center());
+    assert_eq!(ui.focused(), Some(input.id()), "still takes focus");
+
+    ui.dispatch(Event::TextInput("x".into()));
+    key(&ui, Key::Character('y'));
+    key(&ui, Key::Space);
+    key(&ui, Key::Backspace);
+    key(&ui, Key::End);
+    key(&ui, Key::Backspace);
+    key(&ui, Key::Home);
+    key(&ui, Key::Delete);
+    assert_eq!(input_text(&input), "fixed");
+    assert_eq!(changes.get(), 0);
+}
+
+#[test]
+fn readonly_input_cursor_still_moves() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("one two").readonly(true));
+    ui.set_focus(Some(input.id()));
+    key(&ui, Key::Home);
+    assert_eq!(input.with(|i: &Input| i.cursor()), 0);
+    key(&ui, Key::Right);
+    assert_eq!(input.with(|i: &Input| i.cursor()), 1);
+    key(&ui, Key::End);
+    assert_eq!(input.with(|i: &Input| i.cursor()), "one two".len());
+
+    let b = input.bounds();
+    click(&ui, Point::new(b.x + 2.0, b.center().y));
+    assert_eq!(
+        input.with(|i: &Input| i.cursor()),
+        0,
+        "clicks place the cursor"
+    );
+}
+
+#[test]
+fn readonly_can_be_switched_and_text_set_from_code() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("abc"));
+    assert!(input_button(&ui, &input, InputButtonKind::Clear).is_some());
+
+    input.edit(|i: &mut Input| i.set_readonly(true));
+    assert!(input.with(|i: &Input| i.is_readonly()));
+    assert!(
+        input_button(&ui, &input, InputButtonKind::Clear).is_none(),
+        "nothing to clear"
+    );
+    input.edit(|i: &mut Input| i.set_text("from code"));
+    assert_eq!(input_text(&input), "from code");
+
+    input.edit(|i: &mut Input| i.set_readonly(false));
+    ui.set_focus(Some(input.id()));
+    key(&ui, Key::Backspace);
+    assert_eq!(input_text(&input), "from cod", "editable again");
+}
+
+#[test]
+fn readonly_password_can_still_be_revealed() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("pw").password(true).readonly(true));
+    let reveal = input_button(&ui, &input, InputButtonKind::Reveal).expect("reveal");
+    press(&ui, reveal.center());
+    assert!(input.with(|i: &Input| i.is_revealed()));
+    release(&ui, reveal.center());
+}
+
+#[test]
+fn readonly_input_is_drawn_on_the_window_background() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("x").readonly(true));
+    let theme = ui.theme();
+    let mut recorder = FillRecorder::default();
+    ui.paint(&mut recorder);
+    let bounds = input.bounds();
+    let field = |color: Color| {
+        recorder
+            .fills
+            .iter()
+            .any(|(r, c)| *r == bounds && *c == color)
+    };
+    assert!(field(theme.background()));
+
+    input.edit(|i: &mut Input| i.set_readonly(false));
+    let mut recorder = FillRecorder::default();
+    ui.paint(&mut recorder);
+    assert!(recorder
+        .fills
+        .iter()
+        .any(|(r, c)| *r == bounds && *c == theme.surface()));
+}
+
+#[test]
+fn right_arrow_and_delete_step_over_one_character() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("héllo"));
+    ui.set_focus(Some(input.id()));
+    key(&ui, Key::Home);
+    key(&ui, Key::Right);
+    key(&ui, Key::Right);
+    assert_eq!(
+        input.with(|i: &Input| i.cursor()),
+        "hé".len(),
+        "over a two-byte char"
+    );
+    key(&ui, Key::Delete);
+    assert_eq!(input_text(&input), "hélo");
+}
+
+// ---- Input: caps lock indicator ----
+
+#[test]
+fn caps_lock_indicator_shows_on_the_focused_input_only() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::new().password(true));
+    ui.set_caps_lock(true);
+    assert!(
+        input_button(&ui, &input, InputButtonKind::CapsLock).is_none(),
+        "not focused"
+    );
+
+    ui.set_focus(Some(input.id()));
+    let caps = input_button(&ui, &input, InputButtonKind::CapsLock).expect("indicator");
+    let reveal = input_button(&ui, &input, InputButtonKind::Reveal).expect("reveal");
+    assert!(caps.right() <= reveal.x, "nearest the text, before the eye");
+
+    ui.set_caps_lock(false);
+    assert!(
+        input_button(&ui, &input, InputButtonKind::CapsLock).is_none(),
+        "caps off"
+    );
+}
+
+#[test]
+fn caps_lock_indicator_can_be_disabled_and_hides_when_readonly() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::new().caps_lock_icon(false));
+    ui.set_caps_lock(true);
+    ui.set_focus(Some(input.id()));
+    assert!(input_button(&ui, &input, InputButtonKind::CapsLock).is_none());
+
+    input.edit(|i: &mut Input| i.set_caps_lock_icon(true));
+    assert!(input_button(&ui, &input, InputButtonKind::CapsLock).is_some());
+    input.edit(|i: &mut Input| i.set_readonly(true));
+    assert!(
+        input_button(&ui, &input, InputButtonKind::CapsLock).is_none(),
+        "nothing to type"
+    );
+}
+
+#[test]
+fn caps_lock_indicator_is_not_clickable() {
+    let ui = Ui::new();
+    let (input, changes) = single_input(&ui, Input::with_text("abc"));
+    ui.set_caps_lock(true);
+    click(&ui, input.bounds().center());
+    let caps = input_button(&ui, &input, InputButtonKind::CapsLock).expect("indicator");
+    let clear = input_button(&ui, &input, InputButtonKind::Clear).expect("clear");
+    assert!(caps.right() <= clear.x);
+    click(&ui, caps.center());
+    assert_eq!(input_text(&input), "abc");
+    assert_eq!(changes.get(), 0);
+    let theme = ui.theme();
+    assert_eq!(
+        input.with(|i: &Input| i.button_at(caps.center(), input.bounds(), theme.as_ref())),
+        None
+    );
+}
+
+#[test]
+fn caps_lock_change_asks_for_a_repaint() {
+    let ui = Ui::new();
+    ui.take_dirty();
+    ui.set_caps_lock(true);
+    assert!(ui.take_dirty());
+    ui.set_caps_lock(true);
+    assert!(!ui.take_dirty(), "no change, no repaint");
+}
+
+/// Fills drawn inside the caps lock indicator of a focused input.
+fn caps_lock_tile_fills(ui: &Ui) -> Vec<(Rect, Color)> {
+    let (input, _) = single_input(ui, Input::new());
+    ui.set_caps_lock(true);
+    ui.set_focus(Some(input.id()));
+    let caps = input_button(ui, &input, InputButtonKind::CapsLock).expect("indicator");
+    let mut recorder = FillRecorder::default();
+    ui.paint(&mut recorder);
+    recorder
+        .fills
+        .into_iter()
+        .filter(|(rect, _)| inside(caps, *rect))
+        .collect()
+}
+
+#[test]
+fn macos_caps_lock_indicator_is_a_grey_tile() {
+    let ui = Ui::new();
+    ui.set_theme(Rc::new(MacOSTheme::light()));
+    let fills = caps_lock_tile_fills(&ui);
+    assert!(
+        fills
+            .iter()
+            .any(|(_, color)| *color == ui.theme().text_muted()),
+        "macOS draws the glyph on a tile: {fills:?}"
+    );
+
+    let ui = Ui::new();
+    assert!(
+        caps_lock_tile_fills(&ui).is_empty(),
+        "the default glyph is just lines"
+    );
+}
+
+// ---- Input: validation ----
+
+fn digits_only(text: &str) -> bool {
+    text.chars().all(|c| c.is_ascii_digit())
+}
+
+#[test]
+fn block_validation_refuses_invalid_edits() {
+    let ui = Ui::new();
+    let (input, changes) = single_input(
+        &ui,
+        Input::with_text("12")
+            .validator(digits_only)
+            .validation_mode(ValidationMode::Block),
+    );
+    ui.set_focus(Some(input.id()));
+    key(&ui, Key::Character('a'));
+    key(&ui, Key::Space);
+    ui.dispatch(Event::TextInput("3x".into()));
+    assert_eq!(input_text(&input), "12", "nothing invalid got in");
+    assert_eq!(input.with(|i: &Input| i.cursor()), 2, "cursor stays");
+    assert_eq!(changes.get(), 0, "refused edits are not changes");
+
+    key(&ui, Key::Character('3'));
+    ui.dispatch(Event::TextInput("45".into()));
+    assert_eq!(input_text(&input), "12345");
+    assert_eq!(changes.get(), 2);
+}
+
+#[test]
+fn block_validation_also_guards_deleting_and_clearing() {
+    let ui = Ui::new();
+    let (input, changes) = single_input(
+        &ui,
+        Input::with_text("ab")
+            .validator(|text| !text.is_empty())
+            .validation_mode(ValidationMode::Block),
+    );
+    ui.set_focus(Some(input.id()));
+    key(&ui, Key::Backspace);
+    assert_eq!(input_text(&input), "a");
+    key(&ui, Key::Backspace);
+    assert_eq!(input_text(&input), "a", "would leave it empty");
+    key(&ui, Key::Home);
+    key(&ui, Key::Delete);
+    assert_eq!(input_text(&input), "a");
+
+    let clear = input_button(&ui, &input, InputButtonKind::Clear).expect("clear");
+    click(&ui, clear.center());
+    assert_eq!(input_text(&input), "a", "clearing is an edit too");
+    assert_eq!(changes.get(), 1);
+}
+
+#[test]
+fn notify_validation_allows_edits_and_reports_validity() {
+    let ui = Ui::new();
+    let (input, changes) = single_input(
+        &ui,
+        Input::new()
+            .validator(digits_only)
+            .validation_mode(ValidationMode::Notify),
+    );
+    ui.set_focus(Some(input.id()));
+    key(&ui, Key::Character('1'));
+    assert!(input.with(|i: &Input| i.is_valid()));
+    key(&ui, Key::Character('x'));
+    assert_eq!(input_text(&input), "1x", "notify never blocks");
+    assert!(!input.with(|i: &Input| i.is_valid()));
+    assert_eq!(changes.get(), 2);
+}
+
+fn field_fill(ui: &Ui, input: &TypedWidgetHandle<Input>) -> Color {
+    let mut recorder = FillRecorder::default();
+    ui.paint(&mut recorder);
+    recorder
+        .fills
+        .iter()
+        .find(|(rect, _)| *rect == input.bounds())
+        .map(|(_, color)| *color)
+        .expect("field background")
+}
+
+#[test]
+fn notify_validation_marks_invalid_text() {
+    let ui = Ui::new();
+    let (input, _) = single_input(
+        &ui,
+        Input::with_text("12")
+            .validator(digits_only)
+            .validation_mode(ValidationMode::Notify),
+    );
+    let valid = field_fill(&ui, &input);
+    assert_eq!(valid, ui.theme().surface());
+    input.edit(|i: &mut Input| i.set_text("12a"));
+    assert_ne!(field_fill(&ui, &input), valid, "invalid text is tinted");
+}
+
+#[test]
+fn validator_without_a_mode_changes_nothing() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::new().validator(digits_only));
+    assert_eq!(
+        input.with(|i: &Input| i.current_validation_mode()),
+        ValidationMode::None
+    );
+    ui.set_focus(Some(input.id()));
+    key(&ui, Key::Character('x'));
+    assert_eq!(input_text(&input), "x");
+    assert!(
+        !input.with(|i: &Input| i.is_valid()),
+        "but it still answers"
+    );
+    assert_eq!(
+        field_fill(&ui, &input),
+        ui.theme().surface(),
+        "and is not marked"
+    );
+}
+
+#[test]
+fn set_text_is_not_validated_and_validators_can_be_removed() {
+    let ui = Ui::new();
+    let (input, _) = single_input(
+        &ui,
+        Input::new()
+            .validator(digits_only)
+            .validation_mode(ValidationMode::Block),
+    );
+    input.edit(|i: &mut Input| i.set_text("abc"));
+    assert_eq!(input_text(&input), "abc");
+    assert!(!input.with(|i: &Input| i.is_valid()));
+    input.edit(|i: &mut Input| i.clear_validator());
+    assert!(input.with(|i: &Input| i.is_valid()));
+}
+
+// ---- Input: text area and scrolling ----
+
+/// Records, for each text drawn, the clip it was drawn in.
+#[derive(Default)]
+struct ClipRecorder {
+    clips: Vec<Rect>,
+    texts: Vec<(String, Point, Option<Rect>)>,
+}
+
+impl Painter for ClipRecorder {
+    fn begin_frame(&mut self, _size: Size) {}
+    fn clear(&mut self, _color: Color) {}
+    fn fill_rect(&mut self, _rect: Rect, _color: Color) {}
+    fn stroke_rect(&mut self, _rect: Rect, _color: Color, _width: f32) {}
+    fn fill_round_rect(&mut self, _rect: Rect, _radius: f32, _color: Color) {}
+    fn stroke_round_rect(&mut self, _rect: Rect, _radius: f32, _color: Color, _width: f32) {}
+    fn fill_ellipse(&mut self, _rect: Rect, _color: Color) {}
+    fn draw_line(&mut self, _from: Point, _to: Point, _color: Color, _width: f32) {}
+    fn push_clip(&mut self, rect: Rect) {
+        self.clips.push(rect);
+    }
+    fn pop_clip(&mut self) {
+        self.clips.pop();
+    }
+}
+
+impl TextRasterizer for ClipRecorder {
+    fn draw_text(&mut self, text: &str, origin: Point, _font: &FontSpec, _color: Color) {
+        self.texts
+            .push((text.to_string(), origin, self.clips.last().copied()));
+    }
+}
+
+fn text_width(ui: &Ui, text: &str) -> f32 {
+    ui.measure_text(text, &FontSpec::new(ui.theme().font_size()))
+        .width
+}
+
+const LONG: &str = "the quick brown fox jumps over the lazy dog again and again";
+
+/// Where `text` was drawn and the clip it was drawn in.
+fn drawn(ui: &Ui, text: &str) -> (Point, Rect) {
+    let mut recorder = ClipRecorder::default();
+    ui.paint(&mut recorder);
+    recorder
+        .texts
+        .into_iter()
+        .find(|(t, _, _)| t == text)
+        .map(|(_, origin, clip)| (origin, clip.expect("clipped")))
+        .expect("text drawn")
+}
+
+#[test]
+fn input_text_stops_before_the_side_buttons() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text(LONG).password(true));
+    ui.set_caps_lock(true);
+    ui.set_focus(Some(input.id()));
+    let mask: String = LONG.chars().map(|_| ui.theme().password_mask()).collect();
+    let (_, clip) = drawn(&ui, &mask);
+    for kind in [
+        InputButtonKind::CapsLock,
+        InputButtonKind::Reveal,
+        InputButtonKind::Clear,
+    ] {
+        let button = input_button(&ui, &input, kind).expect("button");
+        assert!(
+            clip.right() < button.x,
+            "{kind:?}: text clip {clip:?} reaches {button:?}"
+        );
+    }
+}
+
+fn focused_long_input(ui: &Ui) -> TypedWidgetHandle<Input> {
+    let (input, _) = single_input(ui, Input::with_text(LONG).clear_button(false));
+    ui.set_focus(Some(input.id()));
+    input
+}
+
+fn scroll_of(input: &TypedWidgetHandle<Input>) -> f32 {
+    input.with(|i: &Input| i.scroll_offset())
+}
+
+#[test]
+fn typing_at_the_end_scrolls_the_start_out_of_view() {
+    let ui = Ui::new();
+    let input = focused_long_input(&ui);
+    key(&ui, Key::End);
+    key(&ui, Key::Character('!'));
+    let scroll = scroll_of(&input);
+    assert!(scroll > 0.0, "long text scrolls");
+
+    let text = format!("{LONG}!");
+    let (origin, clip) = drawn(&ui, &text);
+    assert!(origin.x < clip.x, "the start is left of the visible area");
+    // The end of the text, where the cursor is, sits at the right edge.
+    let width = text_width(&ui, &text);
+    assert!((origin.x + width - clip.right()).abs() < 0.5);
+}
+
+#[test]
+fn moving_home_scrolls_back() {
+    let ui = Ui::new();
+    let input = focused_long_input(&ui);
+    key(&ui, Key::End);
+    assert!(scroll_of(&input) > 0.0);
+    key(&ui, Key::Home);
+    assert_eq!(scroll_of(&input), 0.0);
+    let (origin, clip) = drawn(&ui, LONG);
+    assert_eq!(origin.x, clip.x);
+}
+
+#[test]
+fn scroll_only_moves_as_far_as_the_cursor_needs() {
+    let ui = Ui::new();
+    let input = focused_long_input(&ui);
+    key(&ui, Key::End);
+    let at_end = scroll_of(&input);
+    key(&ui, Key::Left);
+    key(&ui, Key::Left);
+    assert_eq!(scroll_of(&input), at_end, "still in view, no jump");
+}
+
+#[test]
+fn deleting_does_not_leave_space_after_the_text() {
+    let ui = Ui::new();
+    let input = focused_long_input(&ui);
+    key(&ui, Key::End);
+    let before = scroll_of(&input);
+    for _ in 0..10 {
+        key(&ui, Key::Backspace);
+    }
+    let after = scroll_of(&input);
+    assert!(after < before, "the text slides back as it gets shorter");
+    let text = input_text(&input);
+    let (origin, clip) = drawn(&ui, &text);
+    let width = text_width(&ui, &text);
+    assert!(
+        origin.x + width >= clip.right() - 0.5,
+        "no gap after the end"
+    );
+}
+
+#[test]
+fn short_text_never_scrolls() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("short"));
+    ui.set_focus(Some(input.id()));
+    key(&ui, Key::End);
+    assert_eq!(scroll_of(&input), 0.0);
+}
+
+#[test]
+fn clicking_a_scrolled_input_places_the_cursor_under_the_pointer() {
+    let ui = Ui::new();
+    let input = focused_long_input(&ui);
+    key(&ui, Key::End);
+    let (_, clip) = drawn(&ui, LONG);
+    click(&ui, Point::new(clip.x + 1.0, clip.center().y));
+    let cursor = input.with(|i: &Input| i.cursor());
+    assert!(cursor > 0, "not the start of the text: it is scrolled out");
+    assert!(scroll_of(&input) > 0.0, "clicking does not jump");
+}
+
+// ---- Key bindings ----
+
+#[test]
+fn platform_word_bindings() {
+    let windows = TextKeyBindings::for_platform(KeyPlatform::Windows);
+    let mac = TextKeyBindings::for_platform(KeyPlatform::MacOS);
+    let linux = TextKeyBindings::for_platform(KeyPlatform::Linux);
+    for bindings in [&windows, &linux] {
+        assert_eq!(
+            bindings.action(Key::Left, Modifiers::CTRL),
+            Some(EditAction::MoveWordLeft)
+        );
+        assert_eq!(
+            bindings.action(Key::Right, Modifiers::CTRL),
+            Some(EditAction::MoveWordRight)
+        );
+        assert_eq!(
+            bindings.action(Key::Backspace, Modifiers::CTRL),
+            Some(EditAction::DeleteWordBackward)
+        );
+        assert_eq!(bindings.action(Key::Left, Modifiers::ALT), None);
+    }
+    assert_eq!(
+        mac.action(Key::Left, Modifiers::ALT),
+        Some(EditAction::MoveWordLeft)
+    );
+    assert_eq!(
+        mac.action(Key::Left, Modifiers::META),
+        Some(EditAction::MoveLineStart)
+    );
+    assert_eq!(
+        mac.action(Key::Backspace, Modifiers::META),
+        Some(EditAction::DeleteToLineStart)
+    );
+    assert_eq!(
+        mac.action(Key::Character('e'), Modifiers::CTRL),
+        Some(EditAction::MoveLineEnd)
+    );
+    assert_eq!(mac.action(Key::Left, Modifiers::CTRL), None);
+
+    assert_eq!(windows.word_forward_stop(), WordStop::NextStart);
+    assert_eq!(linux.word_forward_stop(), WordStop::End);
+    assert_eq!(mac.word_forward_stop(), WordStop::End);
+}
+
+#[test]
+fn bindings_match_shift_exactly_except_for_moves_and_can_be_changed() {
+    let bindings = TextKeyBindings::for_platform(KeyPlatform::Windows)
+        .bind(
+            Key::Character('u'),
+            Modifiers::CTRL,
+            EditAction::DeleteToLineStart,
+        )
+        .unbind(Key::Left, Modifiers::CTRL);
+    let shift_ctrl = Modifiers {
+        shift: true,
+        ctrl: true,
+        ..Modifiers::NONE
+    };
+    assert_eq!(
+        bindings.action(Key::Character('u'), Modifiers::CTRL),
+        Some(EditAction::DeleteToLineStart)
+    );
+    assert_eq!(
+        bindings.action(Key::Character('U'), shift_ctrl),
+        None,
+        "Shift is part of the binding"
+    );
+    assert_eq!(
+        bindings.action(Key::Right, shift_ctrl),
+        Some(EditAction::MoveWordRight),
+        "except that Shift extends moves"
+    );
+    assert_eq!(bindings.action(Key::Left, Modifiers::CTRL), None, "unbound");
+    assert_eq!(
+        bindings
+            .clone()
+            .bind(Key::Home, Modifiers::NONE, EditAction::MoveLineEnd)
+            .action(Key::Home, Modifiers::NONE),
+        Some(EditAction::MoveLineEnd),
+        "rebinding replaces"
+    );
+    assert_eq!(
+        TextKeyBindings::native(),
+        TextKeyBindings::for_platform(KeyPlatform::native())
+    );
+}
+
+#[test]
+fn word_boundaries() {
+    let text = "hello, big  world";
+    assert_eq!(prev_word_start(text, text.len()), 12);
+    assert_eq!(
+        prev_word_start(text, 12),
+        7,
+        "over the spaces, then the word"
+    );
+    assert_eq!(prev_word_start(text, 6), 5, "punctuation is its own word");
+    assert_eq!(prev_word_start(text, 0), 0);
+
+    assert_eq!(next_word_boundary(text, 0, WordStop::End), 5);
+    assert_eq!(next_word_boundary(text, 5, WordStop::End), 6);
+    assert_eq!(
+        next_word_boundary(text, 6, WordStop::End),
+        10,
+        "skips the space first"
+    );
+    assert_eq!(next_word_boundary(text, 0, WordStop::NextStart), 5);
+    assert_eq!(
+        next_word_boundary(text, 7, WordStop::NextStart),
+        12,
+        "past the spaces"
+    );
+    assert_eq!(
+        next_word_boundary(text, text.len(), WordStop::End),
+        text.len()
+    );
+    assert_eq!(
+        prev_word_start("héllo wörld", "héllo wörld".len()),
+        "héllo ".len()
+    );
+}
+
+fn input_with_keys(ui: &Ui, text: &str, platform: KeyPlatform) -> TypedWidgetHandle<Input> {
+    let (input, _) = single_input(
+        ui,
+        Input::with_text(text).key_bindings(TextKeyBindings::for_platform(platform)),
+    );
+    ui.set_focus(Some(input.id()));
+    input
+}
+
+fn press_with(ui: &Ui, key: Key, modifiers: Modifiers) {
+    ui.dispatch(Event::KeyDown { key, modifiers });
+}
+
+fn cursor_of(input: &TypedWidgetHandle<Input>) -> usize {
+    input.with(|i: &Input| i.cursor())
+}
+
+#[test]
+fn windows_word_keys_in_an_input() {
+    let ui = Ui::new();
+    let input = input_with_keys(&ui, "one two three", KeyPlatform::Windows);
+    press_with(&ui, Key::Left, Modifiers::CTRL);
+    assert_eq!(cursor_of(&input), 8);
+    press_with(&ui, Key::Left, Modifiers::CTRL);
+    assert_eq!(cursor_of(&input), 4);
+    press_with(&ui, Key::Right, Modifiers::CTRL);
+    assert_eq!(
+        cursor_of(&input),
+        8,
+        "Windows stops at the next word's start"
+    );
+    press_with(&ui, Key::Backspace, Modifiers::CTRL);
+    assert_eq!(input_text(&input), "one three");
+    press_with(&ui, Key::Delete, Modifiers::CTRL);
+    assert_eq!(input_text(&input), "one ");
+}
+
+#[test]
+fn macos_word_and_line_keys_in_an_input() {
+    let ui = Ui::new();
+    let input = input_with_keys(&ui, "one two three", KeyPlatform::MacOS);
+    press_with(&ui, Key::Left, Modifiers::ALT);
+    assert_eq!(cursor_of(&input), 8);
+    press_with(&ui, Key::Left, Modifiers::META);
+    assert_eq!(cursor_of(&input), 0);
+    press_with(&ui, Key::Right, Modifiers::ALT);
+    assert_eq!(cursor_of(&input), 3, "macOS stops at the word's end");
+    press_with(&ui, Key::Left, Modifiers::CTRL);
+    assert_eq!(cursor_of(&input), 3, "Ctrl+Left is not a Mac binding");
+    press_with(&ui, Key::Character('k'), Modifiers::CTRL);
+    assert_eq!(input_text(&input), "one");
+    press_with(&ui, Key::Backspace, Modifiers::META);
+    assert_eq!(input_text(&input), "");
+}
+
+#[test]
+fn shortcuts_do_not_type() {
+    let ui = Ui::new();
+    let input = input_with_keys(&ui, "x", KeyPlatform::Linux);
+    press_with(&ui, Key::Character('s'), Modifiers::CTRL);
+    press_with(&ui, Key::Character('q'), Modifiers::META);
+    assert_eq!(input_text(&input), "x");
+    let altgr = Modifiers {
+        ctrl: true,
+        alt: true,
+        ..Modifiers::NONE
+    };
+    press_with(&ui, Key::Character('@'), altgr);
+    assert_eq!(input_text(&input), "x@", "AltGr still types");
+}
+
+#[test]
+fn masked_password_words_are_the_whole_text() {
+    let ui = Ui::new();
+    let (input, _) = single_input(
+        &ui,
+        Input::with_text("my secret pw")
+            .password(true)
+            .key_bindings(TextKeyBindings::for_platform(KeyPlatform::Windows)),
+    );
+    ui.set_focus(Some(input.id()));
+    press_with(&ui, Key::Left, Modifiers::CTRL);
+    assert_eq!(cursor_of(&input), 0, "no hint where the spaces are");
+    press_with(&ui, Key::Right, Modifiers::CTRL);
+    assert_eq!(cursor_of(&input), "my secret pw".len());
+}
+
+#[test]
+fn readonly_blocks_word_deletes_but_not_word_moves() {
+    let ui = Ui::new();
+    let (input, _) = single_input(
+        &ui,
+        Input::with_text("one two")
+            .readonly(true)
+            .key_bindings(TextKeyBindings::for_platform(KeyPlatform::Windows)),
+    );
+    ui.set_focus(Some(input.id()));
+    press_with(&ui, Key::Backspace, Modifiers::CTRL);
+    assert_eq!(input_text(&input), "one two");
+    press_with(&ui, Key::Left, Modifiers::CTRL);
+    assert_eq!(cursor_of(&input), 4);
+}
+
+// ---- Input: copy and paste ----
+
+fn clipboard_text(ui: &Ui) -> Option<String> {
+    ui.clipboard().text()
+}
+
+#[test]
+fn ctrl_c_copies_the_selection() {
+    let ui = Ui::new();
+    let input = input_with_keys(&ui, "copy me", KeyPlatform::Linux);
+    press_with(&ui, Key::Character('c'), Modifiers::CTRL);
+    assert_eq!(
+        clipboard_text(&ui),
+        None,
+        "nothing selected, nothing copied"
+    );
+
+    press_with(&ui, Key::Left, Modifiers::SHIFT);
+    press_with(&ui, Key::Left, Modifiers::SHIFT);
+    press_with(&ui, Key::Character('c'), Modifiers::CTRL);
+    assert_eq!(clipboard_text(&ui).as_deref(), Some("me"));
+    assert_eq!(input_text(&input), "copy me", "copying does not type");
+}
+
+#[test]
+fn masked_passwords_are_not_copied() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("secret").password(true));
+    ui.set_focus(Some(input.id()));
+    press_with(&ui, Key::Character('a'), Modifiers::CTRL);
+    press_with(&ui, Key::Character('c'), Modifiers::CTRL);
+    assert_eq!(clipboard_text(&ui), None);
+    press_with(&ui, Key::Character('x'), Modifiers::CTRL);
+    assert_eq!(input_text(&input), "secret", "nor cut");
+
+    input.edit(|i: &mut Input| i.set_revealed(true));
+    press_with(&ui, Key::Character('c'), Modifiers::CTRL);
+    assert_eq!(
+        clipboard_text(&ui).as_deref(),
+        Some("secret"),
+        "shown, so copyable"
+    );
+}
+
+#[test]
+fn ctrl_v_pastes_at_the_cursor() {
+    let ui = Ui::new();
+    let (input, changes) = single_input(&ui, Input::with_text("ab"));
+    ui.set_focus(Some(input.id()));
+    ui.clipboard().set_text("XY");
+    press_with(&ui, Key::Left, Modifiers::NONE);
+    press_with(&ui, Key::Character('v'), Modifiers::CTRL);
+    assert_eq!(input_text(&input), "aXYb");
+    assert_eq!(cursor_of(&input), 3, "after the pasted text");
+    assert_eq!(changes.get(), 1);
+}
+
+#[test]
+fn command_keys_work_too() {
+    let ui = Ui::new();
+    let input = input_with_keys(&ui, "mac", KeyPlatform::MacOS);
+    press_with(&ui, Key::Character('a'), Modifiers::META);
+    press_with(&ui, Key::Character('c'), Modifiers::META);
+    press_with(&ui, Key::Right, Modifiers::NONE);
+    press_with(&ui, Key::Character('v'), Modifiers::META);
+    assert_eq!(input_text(&input), "macmac");
+}
+
+#[test]
+fn pasted_line_breaks_become_spaces() {
+    let ui = Ui::new();
+    let input = input_with_keys(&ui, "", KeyPlatform::Linux);
+    ui.clipboard().set_text("one\r\ntwo\nthree\rfour");
+    press_with(&ui, Key::Character('v'), Modifiers::CTRL);
+    assert_eq!(input_text(&input), "one two three four");
+}
+
+#[test]
+fn paste_respects_readonly_and_blocking_validation() {
+    let ui = Ui::new();
+    ui.clipboard().set_text("12a");
+    let (readonly, _) = single_input(&ui, Input::with_text("x").readonly(true));
+    ui.set_focus(Some(readonly.id()));
+    press_with(&ui, Key::Character('v'), Modifiers::CTRL);
+    assert_eq!(input_text(&readonly), "x");
+
+    let ui = Ui::new();
+    ui.clipboard().set_text("12a");
+    let (digits, changes) = single_input(
+        &ui,
+        Input::new()
+            .validator(digits_only)
+            .validation_mode(ValidationMode::Block),
+    );
+    ui.set_focus(Some(digits.id()));
+    press_with(&ui, Key::Character('v'), Modifiers::CTRL);
+    assert_eq!(input_text(&digits), "", "the whole paste is refused");
+    assert_eq!(changes.get(), 0);
+    ui.clipboard().set_text("123");
+    press_with(&ui, Key::Character('v'), Modifiers::CTRL);
+    assert_eq!(input_text(&digits), "123");
+}
+
+#[test]
+fn empty_clipboard_pastes_nothing() {
+    let ui = Ui::new();
+    let (input, changes) = single_input(&ui, Input::with_text("keep"));
+    ui.set_focus(Some(input.id()));
+    press_with(&ui, Key::Character('v'), Modifiers::CTRL);
+    assert_eq!(input_text(&input), "keep");
+    assert_eq!(changes.get(), 0);
+}
+
+#[test]
+fn pasting_long_text_scrolls_to_the_cursor() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::new().clear_button(false));
+    ui.set_focus(Some(input.id()));
+    ui.clipboard().set_text(LONG);
+    press_with(&ui, Key::Character('v'), Modifiers::CTRL);
+    assert!(scroll_of(&input) > 0.0);
+}
+
+#[test]
+fn apps_can_install_their_own_clipboard() {
+    #[derive(Default)]
+    struct Fixed;
+    impl Clipboard for Fixed {
+        fn text(&self) -> Option<String> {
+            Some("fixed".into())
+        }
+        fn set_text(&self, _text: &str) {}
+    }
+    let ui = Ui::new();
+    ui.set_clipboard(Rc::new(Fixed));
+    let (input, _) = single_input(&ui, Input::new());
+    ui.set_focus(Some(input.id()));
+    press_with(&ui, Key::Character('v'), Modifiers::CTRL);
+    assert_eq!(input_text(&input), "fixed");
+}
+
+// ---- Input: selection (UTF-8 throughout) ----
+
+/// Mixed-width UTF-8: 2-byte é, 3-byte 世/界, 4-byte 🎉.
+const MIXED: &str = "héllo 世界 🎉 wörld";
+
+fn selection_of(input: &TypedWidgetHandle<Input>) -> Option<String> {
+    input.with(|i: &Input| i.selected_text().map(str::to_string))
+}
+
+fn shift(key: Key) -> (Key, Modifiers) {
+    (key, Modifiers::SHIFT)
+}
+
+fn press_all(ui: &Ui, keys: &[(Key, Modifiers)]) {
+    for (key, modifiers) in keys {
+        press_with(ui, *key, *modifiers);
+    }
+}
+
+#[test]
+fn shift_arrows_select_whole_characters() {
+    let ui = Ui::new();
+    let input = input_with_keys(&ui, MIXED, KeyPlatform::Linux);
+    press_with(&ui, Key::Home, Modifiers::NONE);
+    press_all(&ui, &[shift(Key::Right), shift(Key::Right)]);
+    assert_eq!(selection_of(&input).as_deref(), Some("hé"));
+
+    press_with(&ui, Key::End, Modifiers::NONE);
+    press_all(&ui, &[shift(Key::Left); 7]);
+    assert_eq!(
+        selection_of(&input).as_deref(),
+        Some("🎉 wörld"),
+        "a 4-byte emoji is one step"
+    );
+    let range = input.with(|i: &Input| i.selection()).expect("range");
+    assert!(MIXED.is_char_boundary(range.start) && MIXED.is_char_boundary(range.end));
+}
+
+#[test]
+fn shift_word_and_line_keys_select() {
+    let ui = Ui::new();
+    let input = input_with_keys(&ui, MIXED, KeyPlatform::Linux);
+    press_with(
+        &ui,
+        Key::Left,
+        Modifiers {
+            shift: true,
+            ctrl: true,
+            ..Modifiers::NONE
+        },
+    );
+    assert_eq!(selection_of(&input).as_deref(), Some("wörld"));
+    press_with(&ui, Key::Home, Modifiers::SHIFT);
+    assert_eq!(selection_of(&input).as_deref(), Some(MIXED));
+    press_with(&ui, Key::End, Modifiers::SHIFT);
+    assert_eq!(
+        selection_of(&input),
+        None,
+        "back to the anchor: nothing selected"
+    );
+}
+
+#[test]
+fn arrows_without_shift_collapse_the_selection() {
+    let ui = Ui::new();
+    let input = input_with_keys(&ui, "abc世界", KeyPlatform::Linux);
+    input.edit(|i: &mut Input| i.set_selection(1.."abc世".len()));
+    press_with(&ui, Key::Left, Modifiers::NONE);
+    assert_eq!(cursor_of(&input), 1, "to the selection's start");
+    assert_eq!(selection_of(&input), None);
+
+    input.edit(|i: &mut Input| i.set_selection(1.."abc世".len()));
+    press_with(&ui, Key::Right, Modifiers::NONE);
+    assert_eq!(cursor_of(&input), "abc世".len(), "to its end");
+}
+
+#[test]
+fn select_all_by_platform() {
+    let ui = Ui::new();
+    let input = input_with_keys(&ui, MIXED, KeyPlatform::Windows);
+    press_with(&ui, Key::Character('a'), Modifiers::CTRL);
+    assert_eq!(selection_of(&input).as_deref(), Some(MIXED));
+
+    let ui = Ui::new();
+    let input = input_with_keys(&ui, MIXED, KeyPlatform::MacOS);
+    press_with(&ui, Key::Character('a'), Modifiers::META);
+    assert_eq!(selection_of(&input).as_deref(), Some(MIXED));
+    press_with(&ui, Key::Character('a'), Modifiers::CTRL);
+    assert_eq!(cursor_of(&input), 0, "Ctrl+A on a Mac is line start");
+}
+
+#[test]
+fn typing_replaces_the_selection() {
+    let ui = Ui::new();
+    let (input, changes) = single_input(&ui, Input::with_text("héllo 世界"));
+    ui.set_focus(Some(input.id()));
+    input.edit(|i: &mut Input| i.set_selection("héllo ".len().."héllo 世界".len()));
+    press_with(&ui, Key::Character('ü'), Modifiers::NONE);
+    assert_eq!(input_text(&input), "héllo ü");
+    assert_eq!(selection_of(&input), None);
+    ui.dispatch(Event::TextInput("🎉".into()));
+    assert_eq!(input_text(&input), "héllo ü🎉");
+    assert_eq!(changes.get(), 2);
+}
+
+#[test]
+fn deleting_with_a_selection_deletes_only_it() {
+    for (action, modifiers) in [
+        (Key::Backspace, Modifiers::NONE),
+        (Key::Delete, Modifiers::NONE),
+        (Key::Backspace, Modifiers::CTRL),
+    ] {
+        let ui = Ui::new();
+        let input = input_with_keys(&ui, "a世界b", KeyPlatform::Linux);
+        input.edit(|i: &mut Input| i.set_selection(1.."a世界".len()));
+        press_with(&ui, action, modifiers);
+        assert_eq!(input_text(&input), "ab", "{action:?} {modifiers:?}");
+        assert_eq!(cursor_of(&input), 1);
+    }
+}
+
+#[test]
+fn cut_and_paste_over_a_selection() {
+    let ui = Ui::new();
+    let input = input_with_keys(&ui, "one 🎉 two", KeyPlatform::Linux);
+    input.edit(|i: &mut Input| i.set_selection("one ".len().."one 🎉".len()));
+    press_with(&ui, Key::Character('x'), Modifiers::CTRL);
+    assert_eq!(clipboard_text(&ui).as_deref(), Some("🎉"));
+    assert_eq!(input_text(&input), "one  two");
+
+    press_with(&ui, Key::Character('a'), Modifiers::CTRL);
+    press_with(&ui, Key::Character('v'), Modifiers::CTRL);
+    assert_eq!(input_text(&input), "🎉", "paste replaces the selection");
+}
+
+#[test]
+fn readonly_can_select_and_copy_but_not_cut() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("só lido").readonly(true));
+    ui.set_focus(Some(input.id()));
+    press_with(&ui, Key::Character('a'), Modifiers::CTRL);
+    press_with(&ui, Key::Character('x'), Modifiers::CTRL);
+    assert_eq!(input_text(&input), "só lido");
+    press_with(&ui, Key::Character('c'), Modifiers::CTRL);
+    assert_eq!(clipboard_text(&ui).as_deref(), Some("só lido"));
+}
+
+#[test]
+fn set_selection_snaps_to_character_boundaries() {
+    let mut input = Input::with_text("a世b");
+    // Byte 2 is inside 世 (bytes 1..4): it moves back to 1.
+    input.set_selection(2..9);
+    assert_eq!(input.selection(), Some(1.."a世b".len()));
+    assert_eq!(input.selected_text(), Some("世b"));
+    input.clear_selection();
+    assert!(!input.has_selection());
+    input.set_text("new");
+    assert!(!input.has_selection(), "new text drops the selection");
+}
+
+/// Left of character `index` (in chars) of `text`, in an input laid out by
+/// `single_input`, as the pointer would hit it.
+fn point_before_char(ui: &Ui, input: &TypedWidgetHandle<Input>, text: &str, index: usize) -> Point {
+    let (origin, _) = drawn(ui, text);
+    let prefix: String = text.chars().take(index).collect();
+    Point::new(
+        origin.x + text_width(ui, &prefix) + 0.5,
+        input.bounds().center().y,
+    )
+}
+
+#[test]
+fn dragging_selects() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("héllo 世界").clear_button(false));
+    let from = point_before_char(&ui, &input, "héllo 世界", 1);
+    let to = point_before_char(&ui, &input, "héllo 世界", 7);
+    press(&ui, from);
+    move_to(&ui, to);
+    assert_eq!(selection_of(&input).as_deref(), Some("éllo 世"));
+    release(&ui, to);
+    move_to(&ui, from);
+    assert_eq!(
+        selection_of(&input).as_deref(),
+        Some("éllo 世"),
+        "released: no more dragging"
+    );
+}
+
+#[test]
+fn dragging_backwards_selects_too() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("abc世界").clear_button(false));
+    let from = point_before_char(&ui, &input, "abc世界", 5);
+    let to = point_before_char(&ui, &input, "abc世界", 2);
+    press(&ui, from);
+    move_to(&ui, to);
+    release(&ui, to);
+    assert_eq!(selection_of(&input).as_deref(), Some("c世界"));
+    assert_eq!(cursor_of(&input), 2, "the cursor follows the pointer");
+}
+
+#[test]
+fn dragging_past_the_end_scrolls_and_selects_to_the_end() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text(LONG).clear_button(false));
+    ui.set_focus(Some(input.id()));
+    key(&ui, Key::Home);
+    let b = input.bounds();
+    press(&ui, Point::new(b.x + 6.0, b.center().y));
+    move_to(&ui, Point::new(b.right() + 400.0, b.center().y));
+    move_to(&ui, Point::new(b.right() + 800.0, b.center().y));
+    release(&ui, Point::new(b.right() + 800.0, b.center().y));
+    assert!(scroll_of(&input) > 0.0, "scrolled along");
+    assert_eq!(cursor_of(&input), LONG.len());
+}
+
+#[test]
+fn double_click_selects_a_word() {
+    let ui = Ui::new();
+    let (input, _) = single_input(
+        &ui,
+        Input::with_text("héllo wörld 世界").clear_button(false),
+    );
+    let at = point_before_char(&ui, &input, "héllo wörld 世界", 8);
+    click(&ui, at);
+    click(&ui, at);
+    assert_eq!(selection_of(&input).as_deref(), Some("wörld"));
+}
+
+#[test]
+fn double_click_on_a_password_selects_it_all() {
+    let ui = Ui::new();
+    let (input, _) = single_input(
+        &ui,
+        Input::with_text("my pass")
+            .password(true)
+            .clear_button(false),
+    );
+    let b = input.bounds();
+    let at = Point::new(b.x + 12.0, b.center().y);
+    click(&ui, at);
+    click(&ui, at);
+    assert_eq!(
+        selection_of(&input).as_deref(),
+        Some("my pass"),
+        "no word hints"
+    );
+}
+
+#[test]
+fn selection_is_drawn_behind_and_over_the_text() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("héllo").clear_button(false));
+    ui.set_focus(Some(input.id()));
+    input.edit(|i: &mut Input| i.set_selection(0.."hé".len()));
+    let accent = ui.theme().accent();
+    let mut recorder = FillRecorder::default();
+    ui.paint(&mut recorder);
+    let highlight: Vec<Rect> = recorder
+        .fills
+        .iter()
+        .filter(|(_, c)| *c == accent)
+        .map(|(r, _)| *r)
+        .collect();
+    assert_eq!(highlight.len(), 1);
+    let (origin, _) = drawn(&ui, "héllo");
+    assert!((highlight[0].x - origin.x).abs() < 0.5);
+    assert!((highlight[0].width - text_width(&ui, "hé")).abs() < 0.5);
+
+    let mut clips = ClipRecorder::default();
+    ui.paint(&mut clips);
+    let draws = clips.texts.iter().filter(|(t, _, _)| t == "héllo").count();
+    assert_eq!(draws, 2, "once normally, once in the selection's color");
+}
+
+// ---- Input: submit ----
+
+#[test]
+fn enter_submits_the_text() {
+    let ui = Ui::new();
+    let submitted = Rc::new(RefCell::new(Vec::new()));
+    let log = submitted.clone();
+    let (input, changes) = single_input(
+        &ui,
+        Input::with_text("diego")
+            .on_submit(move |input, _| log.borrow_mut().push(input.text().to_string())),
+    );
+    ui.set_focus(Some(input.id()));
+    key(&ui, Key::Enter);
+    key(&ui, Key::Character('!'));
+    key(&ui, Key::Enter);
+    assert_eq!(submitted.borrow().as_slice(), &["diego", "diego!"]);
+    assert_eq!(changes.get(), 1, "submitting is not a change");
+    assert_eq!(input_text(&input), "diego!", "Enter types nothing");
+}
+
+#[test]
+fn enter_without_a_submit_callback_changes_nothing() {
+    let ui = Ui::new();
+    let (input, changes) = single_input(&ui, Input::with_text("x"));
+    ui.set_focus(Some(input.id()));
+    key(&ui, Key::Enter);
+    assert_eq!(input_text(&input), "x");
+    assert_eq!(changes.get(), 0);
+}
+
+#[test]
+fn shift_click_extends_the_selection() {
+    let ui = Ui::new();
+    let text = "héllo wörld 世界";
+    let (input, _) = single_input(&ui, Input::with_text(text).clear_button(false));
+    let first = point_before_char(&ui, &input, text, 1);
+    let second = point_before_char(&ui, &input, text, 9);
+    click(&ui, first);
+    ui.dispatch(Event::ModifiersChanged(Modifiers::SHIFT));
+    assert_eq!(ui.modifiers(), Modifiers::SHIFT);
+    click(&ui, second);
+    assert_eq!(selection_of(&input).as_deref(), Some("éllo wör"));
+
+    // Shift released: a plain click drops the selection again.
+    ui.dispatch(Event::ModifiersChanged(Modifiers::NONE));
+    let third = point_before_char(&ui, &input, text, 3);
+    std::thread::sleep(std::time::Duration::from_millis(450)); // not a double click
+    click(&ui, third);
+    assert_eq!(selection_of(&input), None);
+    assert_eq!(cursor_of(&input), "hél".len());
+}
+
+// ---- Undo ----
+
+/// Appends to a string; undo trims it back.
+struct Append(String);
+
+impl UndoCommand<String> for Append {
+    fn undo(&self, text: &mut String) {
+        text.truncate(text.len() - self.0.len());
+    }
+    fn redo(&self, text: &mut String) {
+        text.push_str(&self.0);
+    }
+    fn merge(&mut self, next: &Self) -> bool {
+        // Merge while the run stays short.
+        let merges = self.0.len() + next.0.len() <= 3;
+        if merges {
+            self.0.push_str(&next.0);
+        }
+        merges
+    }
+    fn text(&self) -> String {
+        format!("append {}", self.0)
+    }
+}
+
+fn append(stack: &mut UndoStack<Append>, text: &mut String, piece: &str) {
+    text.push_str(piece);
+    stack.push(Append(piece.to_string()));
+}
+
+#[test]
+fn undo_stack_undoes_and_redoes() {
+    let mut text = String::new();
+    let mut stack = UndoStack::new(0);
+    append(&mut stack, &mut text, "ab");
+    stack.seal();
+    append(&mut stack, &mut text, "cd");
+    assert_eq!(stack.undo_text().as_deref(), Some("append cd"));
+    assert!(stack.undo(&mut text));
+    assert_eq!(text, "ab");
+    assert_eq!(stack.redo_text().as_deref(), Some("append cd"));
+    assert!(stack.undo(&mut text));
+    assert_eq!(text, "");
+    assert!(!stack.undo(&mut text), "nothing left");
+    assert!(stack.redo(&mut text));
+    assert!(stack.redo(&mut text));
+    assert_eq!(text, "abcd");
+    assert!(!stack.redo(&mut text));
+}
+
+#[test]
+fn undo_stack_merges_until_sealed() {
+    let mut text = String::new();
+    let mut stack = UndoStack::new(0);
+    append(&mut stack, &mut text, "a");
+    append(&mut stack, &mut text, "b");
+    append(&mut stack, &mut text, "c");
+    append(&mut stack, &mut text, "d"); // the run is full: a new step
+    assert_eq!(stack.len(), 2);
+    stack.seal();
+    append(&mut stack, &mut text, "e"); // sealed: no merge into "d"
+    assert_eq!(stack.len(), 3);
+    stack.undo(&mut text);
+    stack.undo(&mut text);
+    assert_eq!(text, "abc");
+}
+
+#[test]
+fn pushing_drops_the_redo_history() {
+    let mut text = String::new();
+    let mut stack = UndoStack::new(0);
+    append(&mut stack, &mut text, "ab");
+    stack.seal();
+    append(&mut stack, &mut text, "cd");
+    stack.undo(&mut text);
+    append(&mut stack, &mut text, "x");
+    assert!(!stack.can_redo());
+    assert_eq!(text, "abx");
+    stack.undo(&mut text);
+    assert_eq!(text, "ab", "\"x\" did not merge into an undone step");
+}
+
+#[test]
+fn undo_stack_keeps_its_limit() {
+    let mut text = String::new();
+    let mut stack = UndoStack::new(2);
+    for piece in ["aaa", "bbb", "ccc"] {
+        append(&mut stack, &mut text, piece);
+    }
+    assert_eq!(stack.len(), 2);
+    while stack.undo(&mut text) {}
+    assert_eq!(text, "aaa", "the oldest step was dropped");
+    stack.set_limit(1);
+    assert_eq!(stack.len(), 1);
+    assert_eq!(UndoStack::<Append>::default().limit(), 100);
+}
+
+fn undo_input(ui: &Ui, text: &str) -> (TypedWidgetHandle<Input>, Rc<Cell<u32>>) {
+    let (input, changes) = single_input(
+        ui,
+        Input::with_text(text).key_bindings(TextKeyBindings::for_platform(KeyPlatform::Linux)),
+    );
+    ui.set_focus(Some(input.id()));
+    (input, changes)
+}
+
+fn type_text(ui: &Ui, text: &str) {
+    for c in text.chars() {
+        press_with(ui, Key::Character(c), Modifiers::NONE);
+    }
+}
+
+fn undo_key(ui: &Ui) {
+    press_with(ui, Key::Character('z'), Modifiers::CTRL);
+}
+
+fn redo_key(ui: &Ui) {
+    press_with(ui, Key::Character('y'), Modifiers::CTRL);
+}
+
+#[test]
+fn a_run_of_typing_undoes_at_once() {
+    let ui = Ui::new();
+    let (input, changes) = undo_input(&ui, "");
+    type_text(&ui, "héllo 世界🎉");
+    undo_key(&ui);
+    assert_eq!(input_text(&input), "");
+    assert_eq!(cursor_of(&input), 0);
+    redo_key(&ui);
+    assert_eq!(input_text(&input), "héllo 世界🎉");
+    assert_eq!(
+        cursor_of(&input),
+        "héllo 世界🎉".len(),
+        "cursor back after it"
+    );
+    assert_eq!(
+        changes.get(),
+        "héllo 世界🎉".chars().count() as u32 + 2,
+        "undo and redo are changes"
+    );
+}
+
+#[test]
+fn moving_the_cursor_starts_a_new_undo_step() {
+    let ui = Ui::new();
+    let (input, _) = undo_input(&ui, "");
+    type_text(&ui, "ab");
+    press_with(&ui, Key::Left, Modifiers::NONE);
+    press_with(&ui, Key::Right, Modifiers::NONE);
+    type_text(&ui, "cd");
+    undo_key(&ui);
+    assert_eq!(input_text(&input), "ab");
+    undo_key(&ui);
+    assert_eq!(input_text(&input), "");
+}
+
+#[test]
+fn backspaces_and_deletes_undo_as_runs() {
+    let ui = Ui::new();
+    let (input, _) = undo_input(&ui, "a世界🎉b");
+    for _ in 0..3 {
+        press_with(&ui, Key::Left, Modifiers::NONE);
+    }
+    // Cursor before 界: two backspaces left, then two deletes right.
+    press_with(&ui, Key::Backspace, Modifiers::NONE);
+    press_with(&ui, Key::Backspace, Modifiers::NONE);
+    assert_eq!(input_text(&input), "界🎉b");
+    undo_key(&ui);
+    assert_eq!(input_text(&input), "a世界🎉b", "both backspaces at once");
+    assert_eq!(cursor_of(&input), "a世".len());
+
+    press_with(&ui, Key::Delete, Modifiers::NONE);
+    press_with(&ui, Key::Delete, Modifiers::NONE);
+    assert_eq!(input_text(&input), "a世b");
+    undo_key(&ui);
+    assert_eq!(input_text(&input), "a世界🎉b");
+}
+
+#[test]
+fn undo_restores_a_replaced_selection() {
+    let ui = Ui::new();
+    let (input, _) = undo_input(&ui, "héllo wörld");
+    input.edit(|i: &mut Input| i.set_selection("héllo ".len().."héllo wörld".len()));
+    type_text(&ui, "世界");
+    assert_eq!(input_text(&input), "héllo 世界");
+    undo_key(&ui);
+    assert_eq!(input_text(&input), "héllo wörld");
+    assert_eq!(
+        selection_of(&input).as_deref(),
+        Some("wörld"),
+        "selected again"
+    );
+}
+
+#[test]
+fn paste_cut_clear_and_word_deletes_are_their_own_steps() {
+    let ui = Ui::new();
+    let (input, _) = undo_input(&ui, "");
+    type_text(&ui, "one");
+    ui.clipboard().set_text(" two");
+    press_with(&ui, Key::Character('v'), Modifiers::CTRL);
+    type_text(&ui, "!");
+    press_with(&ui, Key::Backspace, Modifiers::CTRL);
+    assert_eq!(input_text(&input), "one two");
+    undo_key(&ui);
+    assert_eq!(input_text(&input), "one two!");
+    undo_key(&ui);
+    assert_eq!(input_text(&input), "one two");
+    undo_key(&ui);
+    assert_eq!(input_text(&input), "one");
+
+    let clear = input_button(&ui, &input, InputButtonKind::Clear).expect("clear");
+    click(&ui, clear.center());
+    assert_eq!(input_text(&input), "");
+    undo_key(&ui);
+    assert_eq!(input_text(&input), "one", "clearing can be undone");
+}
+
+#[test]
+fn ctrl_shift_z_redoes_and_macos_uses_command() {
+    let ui = Ui::new();
+    let (input, _) = undo_input(&ui, "");
+    type_text(&ui, "x");
+    undo_key(&ui);
+    let ctrl_shift = Modifiers {
+        shift: true,
+        ..Modifiers::CTRL
+    };
+    press_with(&ui, Key::Character('Z'), ctrl_shift);
+    assert_eq!(input_text(&input), "x");
+
+    let ui = Ui::new();
+    let input = input_with_keys(&ui, "", KeyPlatform::MacOS);
+    type_text(&ui, "mac");
+    press_with(&ui, Key::Character('z'), Modifiers::META);
+    assert_eq!(input_text(&input), "");
+    let cmd_shift = Modifiers {
+        shift: true,
+        ..Modifiers::META
+    };
+    press_with(&ui, Key::Character('z'), cmd_shift);
+    assert_eq!(input_text(&input), "mac");
+}
+
+#[test]
+fn new_edits_drop_the_redo_steps() {
+    let ui = Ui::new();
+    let (input, _) = undo_input(&ui, "");
+    type_text(&ui, "ab");
+    undo_key(&ui);
+    type_text(&ui, "c");
+    redo_key(&ui);
+    assert_eq!(input_text(&input), "c");
+    assert!(!input.with(|i: &Input| i.can_redo()));
+}
+
+#[test]
+fn set_text_starts_a_new_history_and_readonly_cannot_undo() {
+    let ui = Ui::new();
+    let (input, _) = undo_input(&ui, "");
+    type_text(&ui, "typed");
+    input.edit(|i: &mut Input| i.set_text("from code"));
+    assert!(!input.with(|i: &Input| i.can_undo()));
+    undo_key(&ui);
+    assert_eq!(input_text(&input), "from code");
+
+    type_text(&ui, "!");
+    input.edit(|i: &mut Input| i.set_readonly(true));
+    assert!(!input.with(|i: &Input| i.can_undo()));
+    undo_key(&ui);
+    assert_eq!(input_text(&input), "from code!");
+}
+
+#[test]
+fn undo_from_code_and_limits() {
+    let mut input = Input::new();
+    assert!(!input.undo());
+    input.set_undo_limit(5);
+    assert_eq!(input.undo_limit(), 5);
+    assert_eq!(Input::new().undo_limit(), 100);
+    input.clear_undo_history();
+    assert!(!input.can_undo());
+}
+
+#[test]
+fn on_change_sees_the_cached_validation() {
+    let ui = Ui::new();
+    let runs = Rc::new(Cell::new(0));
+    let counted = runs.clone();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let log = seen.clone();
+    ui.set_size(Size::new(300.0, 120.0));
+    let root = ui.set_root(Column::new().padding(10.0));
+    let input = ui
+        .add_child(
+            &root,
+            Input::new()
+                .validator(move |text| {
+                    counted.set(counted.get() + 1);
+                    text.len() <= 2
+                })
+                .validation_mode(ValidationMode::Notify)
+                .on_change(move |input, _| {
+                    log.borrow_mut()
+                        .push((input.text().to_string(), input.is_valid()))
+                }),
+        )
+        .cast::<Input>()
+        .expect("input");
+    ui.layout();
+    ui.set_focus(Some(input.id()));
+    for c in "abc".chars() {
+        press_with(&ui, Key::Character(c), Modifiers::NONE);
+    }
+    press_with(&ui, Key::Backspace, Modifiers::NONE);
+    assert_eq!(
+        seen.borrow().as_slice(),
+        &[
+            ("a".to_string(), true),
+            ("ab".to_string(), true),
+            ("abc".to_string(), false),
+            ("ab".to_string(), true),
+        ]
+    );
+    let before = runs.get();
+    for _ in 0..3 {
+        assert!(input.with(|i: &Input| i.is_valid()));
+        drawn_texts(&ui);
+    }
+    assert_eq!(runs.get(), before, "is_valid and painting reuse the result");
+
+    input.edit(|i: &mut Input| i.set_text("long"));
+    assert!(
+        !input.with(|i: &Input| i.is_valid()),
+        "set_text revalidates"
+    );
+    input.edit(|i: &mut Input| i.set_validator(|_| true));
+    assert!(
+        input.with(|i: &Input| i.is_valid()),
+        "so does a new validator"
+    );
 }

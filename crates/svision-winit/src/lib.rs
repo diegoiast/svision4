@@ -3,9 +3,11 @@
 //! The host owns the window and the graphics backend. Backends only have to
 //! implement [`WinitBackend`] (plus [`GraphicsBackend`]).
 
-use std::{error::Error, sync::Arc};
+use std::{cell::RefCell, error::Error, rc::Rc, sync::Arc};
 
-use svision_core::{Event, GraphicsBackend, Key, Modifiers, MouseButton, Point, Size, Ui};
+use svision_core::{
+    Clipboard, Event, GraphicsBackend, Key, Modifiers, MouseButton, Point, Size, Ui,
+};
 use winit::{
     application::ApplicationHandler,
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
@@ -14,6 +16,90 @@ use winit::{
     keyboard::{Key as WinitKey, ModifiersState, NamedKey},
     window::{Window, WindowId},
 };
+
+/// The system clipboard. On Wayland it goes through the window's own
+/// connection (`smithay-clipboard`): X11 programs, which `arboard` would
+/// be, often cannot see the Wayland clipboard. Elsewhere it is `arboard`,
+/// opened on first use; if that fails, copying and pasting do nothing.
+#[derive(Default)]
+struct SystemClipboard {
+    #[cfg(all(
+        unix,
+        not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+    ))]
+    wayland: Option<smithay_clipboard::Clipboard>,
+    arboard: RefCell<Option<arboard::Clipboard>>,
+}
+
+impl SystemClipboard {
+    fn for_window(window: &Window) -> Self {
+        #[cfg(all(
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        ))]
+        {
+            use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+            if let Ok(handle) = window.display_handle()
+                && let RawDisplayHandle::Wayland(wayland) = handle.as_raw()
+            {
+                // SAFETY: the display is the event loop's connection, which
+                // outlives the window and the Ui holding this clipboard.
+                let clipboard =
+                    unsafe { smithay_clipboard::Clipboard::new(wayland.display.as_ptr()) };
+                return Self {
+                    wayland: Some(clipboard),
+                    ..Self::default()
+                };
+            }
+        }
+        let _ = window;
+        Self::default()
+    }
+
+    fn with_arboard<T>(&self, f: impl FnOnce(&mut arboard::Clipboard) -> Option<T>) -> Option<T> {
+        let mut inner = self.arboard.borrow_mut();
+        if inner.is_none() {
+            match arboard::Clipboard::new() {
+                Ok(clipboard) => *inner = Some(clipboard),
+                Err(error) => {
+                    eprintln!("svision: no clipboard: {error}");
+                    return None;
+                }
+            }
+        }
+        f(inner.as_mut()?)
+    }
+}
+
+impl Clipboard for SystemClipboard {
+    fn text(&self) -> Option<String> {
+        #[cfg(all(
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        ))]
+        if let Some(wayland) = &self.wayland {
+            return wayland.load().ok();
+        }
+        self.with_arboard(|clipboard| clipboard.get_text().ok())
+    }
+
+    fn set_text(&self, text: &str) {
+        #[cfg(all(
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+        ))]
+        if let Some(wayland) = &self.wayland {
+            wayland.store(text);
+            return;
+        }
+        self.with_arboard(|clipboard| {
+            if let Err(error) = clipboard.set_text(text) {
+                eprintln!("svision: copy failed: {error}");
+            }
+            Some(())
+        });
+    }
+}
 
 /// A graphics backend that can be created from a winit window.
 pub trait WinitBackend: GraphicsBackend + Sized + 'static {
@@ -111,6 +197,7 @@ where
         let size = physical_to_size(window.inner_size());
 
         let ui = Ui::new();
+        ui.set_clipboard(Rc::new(SystemClipboard::for_window(&window)));
         ui.set_size(size);
         if let Some(engine) = backend.rasterizer().text_engine() {
             ui.set_text_engine(engine);
@@ -254,8 +341,15 @@ where
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
+                ui.dispatch(Event::ModifiersChanged(self.svision_modifiers()));
             }
             WindowEvent::KeyboardInput { event, .. } => {
+                if event.state == ElementState::Pressed {
+                    let shift = self.modifiers.shift_key();
+                    if let Some(on) = caps_lock_after(&event.logical_key, ui.caps_lock(), shift) {
+                        ui.set_caps_lock(on);
+                    }
+                }
                 let key = map_key(&event.logical_key);
                 let input = match event.state {
                     ElementState::Pressed => Event::KeyDown {
@@ -361,6 +455,31 @@ fn map_mouse_button(button: WinitMouseButton) -> MouseButton {
     }
 }
 
+/// The caps lock state after a key press, when the press tells: the Caps
+/// Lock key flips it, and a letter's case shows it (upper case without
+/// Shift, or lower case with it, means caps lock is on).
+///
+/// winit has no way to ask for the state, so it is only known after the
+/// first such key once the program starts, and a change made while another
+/// window has focus shows with the next letter typed.
+fn caps_lock_after(key: &WinitKey, current: bool, shift: bool) -> Option<bool> {
+    match key {
+        WinitKey::Named(NamedKey::CapsLock) => Some(!current),
+        WinitKey::Character(text) => {
+            let mut chars = text.chars();
+            let (Some(c), None) = (chars.next(), chars.next()) else {
+                return None;
+            };
+            // Only letters that have both cases say anything.
+            if c.is_lowercase() == c.is_uppercase() || c.to_lowercase().eq(c.to_uppercase()) {
+                return None;
+            }
+            Some(c.is_uppercase() != shift)
+        }
+        _ => None,
+    }
+}
+
 fn map_key(key: &WinitKey) -> Key {
     match key {
         WinitKey::Named(NamedKey::Enter) => Key::Enter,
@@ -383,5 +502,57 @@ fn map_key(key: &WinitKey) -> Key {
             .map(Key::Character)
             .unwrap_or(Key::Other),
         _ => Key::Other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn letter(text: &str) -> WinitKey {
+        WinitKey::Character(text.into())
+    }
+
+    #[test]
+    fn caps_lock_key_flips_the_state() {
+        let key = WinitKey::Named(NamedKey::CapsLock);
+        assert_eq!(caps_lock_after(&key, false, false), Some(true));
+        assert_eq!(caps_lock_after(&key, true, false), Some(false));
+    }
+
+    #[test]
+    fn letter_case_shows_the_state() {
+        assert_eq!(caps_lock_after(&letter("a"), true, false), Some(false));
+        assert_eq!(caps_lock_after(&letter("A"), false, false), Some(true));
+        assert_eq!(
+            caps_lock_after(&letter("A"), true, true),
+            Some(false),
+            "shift"
+        );
+        assert_eq!(
+            caps_lock_after(&letter("a"), false, true),
+            Some(true),
+            "caps + shift"
+        );
+        assert_eq!(
+            caps_lock_after(&letter("Ж"), false, false),
+            Some(true),
+            "any script"
+        );
+    }
+
+    #[test]
+    fn caseless_keys_tell_nothing() {
+        for text in ["1", "!", " ", "א", "ab"] {
+            assert_eq!(
+                caps_lock_after(&letter(text), true, false),
+                None,
+                "{text:?}"
+            );
+        }
+        assert_eq!(
+            caps_lock_after(&WinitKey::Named(NamedKey::Enter), true, false),
+            None
+        );
     }
 }

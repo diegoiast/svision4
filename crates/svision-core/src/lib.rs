@@ -29,14 +29,17 @@
 
 mod backend;
 mod button_state;
+mod clipboard;
 mod color;
 mod event;
 mod geometry;
+mod keybindings;
 mod painter;
 mod text;
 mod theme;
 pub mod themes;
 mod ui;
+mod undo;
 mod widget;
 mod widgets;
 
@@ -47,10 +50,15 @@ pub use event::{Event, Key, Modifiers, MouseButton, DRAG_THRESHOLD};
 pub use geometry::{Insets, Point, Rect, Size};
 pub use painter::Painter;
 pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextOrientation, TextRasterizer};
+pub use clipboard::{Clipboard, MemoryClipboard};
+pub use undo::{UndoCommand, UndoStack};
+pub use keybindings::{
+    next_word_boundary, prev_word_start, EditAction, KeyPlatform, TextKeyBindings, WordStop,
+};
 pub use theme::{
     slider_groove_rect, slider_handle_rect, BaseTheme, CheckState, CheckboxSpec, FrameKind,
-    Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics, SliderSpec, TabClose,
-    TabOrientation, TabSpec, Theme,
+    InputButton, InputButtonKind, Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics,
+    SliderSpec, TabClose, TabOrientation, TabSpec, Theme,
 };
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;
@@ -66,7 +74,7 @@ pub use widget::{
 pub use widgets::{
     checkbox, radiobutton, Align, Button, Checkbox, Column, ComboBox, CrossAlign, HBoxLayout,
     Input, Label, ListView, Orientation, ProgressBar, RadioButton, RadioButtonGroup, Row,
-    ScrollBar, Slider, Spacer,
+    ScrollBar, Slider, Spacer, ValidationMode,
     Stack, TabBar, TabWidget, TextAlign, VBoxLayout, TAB_HEIGHT,
 };
 
@@ -92,7 +100,8 @@ pub mod prelude {
     pub use crate::{
         checkbox, impl_widget_any, radiobutton, themes, Align, ArrangeCtx, BaseTheme, Button,
         ButtonState, ButtonStateHandler, CheckState, Checkbox, Color, Column, ComboBox, CrossAlign,
-        Event, EventCtx, FontSpec, FrameKind, GnomeTheme, GraphicsBackend, HBoxLayout, Input,
+        Event, EventCtx, FontSpec, FrameKind, GnomeTheme, GraphicsBackend, Clipboard, HBoxLayout, Input, InputButtonKind, ValidationMode, EditAction,
+        KeyPlatform, TextKeyBindings, UndoCommand, UndoStack, WordStop,
         Insets, Key, Label, ListView, MacOSTheme, MaterialTheme, MeasureCtx, Modifiers,
         MouseButton, Orientation, PaintCtx, Painter, Palette, PlasmaTheme, Point, ProgressBar, RadioButton,
         RadioButtonGroup, Rect, Row, ScrollBar, Size, Slider, SizePolicy, SizePolicy2D, Spacer, Stack,

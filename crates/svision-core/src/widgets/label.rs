@@ -58,6 +58,11 @@ impl Label {
         self
     }
 
+    /// Sets the text color; `None` goes back to the theme's.
+    pub fn set_color(&mut self, color: Option<Color>) {
+        self.color = color;
+    }
+
     pub fn muted(mut self) -> Self {
         self.muted = true;
         self

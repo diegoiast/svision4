@@ -1,21 +1,129 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use std::{borrow::Cow, ops::Range, time::Instant};
+
 use crate::{
     impl_widget_any,
-    theme::InputSpec,
+    keybindings::{next_word_boundary, prev_word_start, EditAction, TextKeyBindings, WordStop},
+    theme::{InputButton, InputButtonKind, InputSpec},
+    undo::{UndoCommand, UndoStack},
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
-    Event, FontSpec, Key, MouseButton, Size, SizePolicy, SizePolicy2D,
+    Event, FontSpec, Key, Modifiers, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
+    Theme,
 };
 
-type TextChangeHandler = Box<dyn FnMut(&str, &mut EventCtx)>;
+/// An input callback: gets the input (its text, [`Input::is_valid`], ...).
+type InputHandler = Box<dyn FnMut(&Input, &mut EventCtx)>;
+type Validator = Box<dyn Fn(&str) -> bool>;
+
+/// What an [`Input`] does with its [validator](Input::validator).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ValidationMode {
+    /// The validator is not used for editing (default); it still answers
+    /// [`Input::is_valid`].
+    #[default]
+    None,
+    /// Edits that would make the text invalid are refused.
+    Block,
+    /// Any edit goes through; while the text is invalid the theme marks the
+    /// field ([`Theme::draw_input`]).
+    Notify,
+}
+
+/// Space between the rightmost side button and the frame.
+const BUTTON_MARGIN: f32 = 4.0;
+/// Space between side buttons.
+const BUTTON_GAP: f32 = 2.0;
+/// Two presses this close in time and place make a double click.
+const DOUBLE_CLICK_MS: u128 = 400;
+const DOUBLE_CLICK_SLOP: f32 = 4.0;
 
 // FIXME: add menu
-// FIXME: add undo support
-// FIXME: add password+peek
-// FIXME: add clear button
-// FIXME: add validators
-// FIXME: add selection support
+
+/// What kind of edit a [`LineEdit`] is; runs of one kind undo together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EditKind {
+    /// Typed text: a run of it undoes as one step.
+    Typing,
+    /// Backspace or Delete, one character at a time: merges likewise.
+    Deleting,
+    /// Anything else (paste, cut, clear, word deletes): its own step.
+    Other,
+}
+
+/// One change to an input's text: at byte `at`, `removed` was replaced by
+/// `inserted`. Keeps the selection (anchor, cursor) from before and after,
+/// so undo and redo put it back.
+#[derive(Clone, Debug)]
+struct LineEdit {
+    at: usize,
+    removed: String,
+    inserted: String,
+    before: (usize, usize),
+    after: (usize, usize),
+    kind: EditKind,
+}
+
+impl UndoCommand<Input> for LineEdit {
+    fn undo(&self, input: &mut Input) {
+        let end = self.at + self.inserted.len();
+        input.text.replace_range(self.at..end, &self.removed);
+        (input.anchor, input.cursor) = self.before;
+        input.revalidate();
+    }
+
+    fn redo(&self, input: &mut Input) {
+        let end = self.at + self.removed.len();
+        input.text.replace_range(self.at..end, &self.inserted);
+        (input.anchor, input.cursor) = self.after;
+        input.revalidate();
+    }
+
+    fn merge(&mut self, next: &Self) -> bool {
+        if self.kind != next.kind || !next.removed.is_empty() && !next.inserted.is_empty() {
+            return false;
+        }
+        let merged = match self.kind {
+            // More typed right after the last: one longer insert.
+            EditKind::Typing => {
+                let follows = next.removed.is_empty() && next.at == self.at + self.inserted.len();
+                if follows {
+                    self.inserted.push_str(&next.inserted);
+                }
+                follows
+            }
+            EditKind::Deleting if self.inserted.is_empty() && next.inserted.is_empty() => {
+                if next.at + next.removed.len() == self.at {
+                    // Backspace: the deleted text grows to the left.
+                    self.removed.insert_str(0, &next.removed);
+                    self.at = next.at;
+                    true
+                } else if next.at == self.at {
+                    // Delete: it grows to the right.
+                    self.removed.push_str(&next.removed);
+                    true
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        };
+        if merged {
+            self.after = next.after;
+        }
+        merged
+    }
+
+    fn text(&self) -> String {
+        match self.kind {
+            EditKind::Typing => "Typing",
+            EditKind::Deleting => "Deletion",
+            EditKind::Other => "Editing",
+        }
+        .to_string()
+    }
+}
 
 /// A single-line text input field.
 ///
@@ -23,13 +131,68 @@ type TextChangeHandler = Box<dyn FnMut(&str, &mut EventCtx)>;
 /// supports backspace/delete. It requests focus on click and draws a caret
 /// when focused. While the field is empty it shows a muted placeholder, and
 /// [`on_change`](Self::on_change) reports every edit.
+///
+/// Two buttons can sit on its right side, drawn by the theme
+/// ([`Theme::draw_input_button`]):
+/// - **reveal** shows a password. Shown on password fields
+///   ([`password`](Self::password)); on by default,
+///   [`reveal_button`](Self::reveal_button) turns it off. The password shows
+///   while the button is held down, or, made
+///   [`sticky`](Self::reveal_sticky), each click shows or hides it.
+/// - **clear** empties the field. Always the last (rightmost) button.
+///   Shown while there is text and the field is not read-only; on by
+///   default, [`clear_button`](Self::clear_button) turns it off.
+///
+/// Before them, nearest the text, a **caps lock** indicator (not a button)
+/// shows while the field has focus, is editable and caps lock is on
+/// ([`Ui::caps_lock`](crate::Ui::caps_lock)); on by default,
+/// [`caps_lock_icon`](Self::caps_lock_icon) turns it off.
+///
+/// ```
+/// use svision_core::prelude::*;
+///
+/// let ui = Ui::new();
+/// let root = ui.set_root(Column::new());
+/// ui.add_child(&root, Input::new().password(true).placeholder("Password"));
+/// ui.add_child(&root, Input::new().clear_button(false));
+/// ```
 pub struct Input {
     text: String,
     cursor: usize,
+    /// Where the selection started; it runs from here to the cursor. Equal
+    /// to the cursor when nothing is selected. A byte index on a character
+    /// boundary, like the cursor.
+    anchor: usize,
+    /// A left press in the text is selecting by dragging.
+    selecting: bool,
+    /// The last left press in the text, to tell a double click.
+    last_press: Option<(Instant, Point)>,
     placeholder: Option<String>,
     font_size: Option<f32>,
     readonly: bool,
-    on_change: Option<TextChangeHandler>,
+    on_change: Option<InputHandler>,
+    on_submit: Option<InputHandler>,
+    password: bool,
+    revealed: bool,
+    reveal_sticky: bool,
+    clear_button: bool,
+    reveal_button: bool,
+    caps_lock_icon: bool,
+    validator: Option<Validator>,
+    validation_mode: ValidationMode,
+    /// What the validator said about the current text; kept up to date
+    /// whenever the text or the validator changes.
+    valid: bool,
+    key_bindings: TextKeyBindings,
+    /// Edits made by the user, for undo and redo.
+    history: UndoStack<LineEdit>,
+    /// How far the text is scrolled left, in pixels, to keep the cursor in
+    /// view when the text is wider than the field.
+    scroll: f32,
+    /// The side button a left press started on.
+    pressed_button: Option<InputButtonKind>,
+    /// Last pointer position seen over the field, for hovering the buttons.
+    pointer: Option<Point>,
 }
 
 impl Input {
@@ -37,26 +200,355 @@ impl Input {
     pub fn new() -> Self {
         Self {
             text: String::new(),
+            valid: true,
             cursor: 0,
+            anchor: 0,
+            selecting: false,
+            last_press: None,
             placeholder: None,
             font_size: None,
             readonly: false,
             on_change: None,
+            on_submit: None,
+            password: false,
+            revealed: false,
+            reveal_sticky: false,
+            clear_button: true,
+            reveal_button: true,
+            caps_lock_icon: true,
+            validator: None,
+            validation_mode: ValidationMode::None,
+            key_bindings: TextKeyBindings::native(),
+            history: UndoStack::default(),
+            scroll: 0.0,
+            pressed_button: None,
+            pointer: None,
         }
     }
 
     /// Creates an input pre-filled with `text`.
     pub fn with_text(text: impl Into<String>) -> Self {
-        let text = text.into();
-        let cursor = text.len();
-        Self {
-            text,
-            cursor,
-            placeholder: None,
-            font_size: None,
-            readonly: false,
-            on_change: None,
+        let mut input = Self::new();
+        input.set_text(text);
+        input
+    }
+
+    /// Makes this a password field: the text is drawn masked (the theme
+    /// picks the character, [`Theme::password_mask`]) and the reveal button
+    /// is offered.
+    pub fn password(mut self, password: bool) -> Self {
+        self.set_password(password);
+        self
+    }
+
+    /// Turns password mode on or off; either way the text starts hidden.
+    pub fn set_password(&mut self, password: bool) {
+        self.password = password;
+        self.revealed = false;
+    }
+
+    pub fn is_password(&self) -> bool {
+        self.password
+    }
+
+    /// Shows (`true`) or masks a password field's text, as the reveal button
+    /// does. No effect on the display of a normal field.
+    pub fn set_revealed(&mut self, revealed: bool) {
+        self.revealed = revealed;
+    }
+
+    /// Whether a password field currently shows its text.
+    pub fn is_revealed(&self) -> bool {
+        self.revealed
+    }
+
+    /// Makes the reveal button sticky: each click shows or hides the
+    /// password. By default (`false`) the password shows only while the
+    /// button is held down.
+    pub fn reveal_sticky(mut self, sticky: bool) -> Self {
+        self.set_reveal_sticky(sticky);
+        self
+    }
+
+    /// Sets whether the reveal button is sticky. Turning it off hides a
+    /// shown password.
+    pub fn set_reveal_sticky(&mut self, sticky: bool) {
+        self.reveal_sticky = sticky;
+        if !sticky {
+            self.revealed = false;
         }
+    }
+
+    pub fn is_reveal_sticky(&self) -> bool {
+        self.reveal_sticky
+    }
+
+    /// Whether the text is drawn masked right now.
+    pub fn is_masked(&self) -> bool {
+        self.password && !self.revealed
+    }
+
+    /// Enables (default) or disables the clear button.
+    pub fn clear_button(mut self, enabled: bool) -> Self {
+        self.clear_button = enabled;
+        self
+    }
+
+    pub fn set_clear_button(&mut self, enabled: bool) {
+        self.clear_button = enabled;
+    }
+
+    pub fn has_clear_button(&self) -> bool {
+        self.clear_button
+    }
+
+    /// Enables (default) or disables the reveal button of password fields.
+    pub fn reveal_button(mut self, enabled: bool) -> Self {
+        self.reveal_button = enabled;
+        self
+    }
+
+    pub fn set_reveal_button(&mut self, enabled: bool) {
+        self.reveal_button = enabled;
+    }
+
+    pub fn has_reveal_button(&self) -> bool {
+        self.reveal_button
+    }
+
+    /// Sets the validator: given the whole text, says whether it is valid.
+    /// What happens with invalid text depends on the
+    /// [validation mode](Self::validation_mode).
+    ///
+    /// ```
+    /// use svision_core::prelude::*;
+    ///
+    /// let numbers = Input::new()
+    ///     .validator(|text| text.chars().all(|c| c.is_ascii_digit()))
+    ///     .validation_mode(ValidationMode::Block);
+    /// assert!(numbers.is_valid());
+    /// ```
+    pub fn validator(mut self, validator: impl Fn(&str) -> bool + 'static) -> Self {
+        self.set_validator(validator);
+        self
+    }
+
+    pub fn set_validator(&mut self, validator: impl Fn(&str) -> bool + 'static) {
+        self.validator = Some(Box::new(validator));
+        self.revalidate();
+    }
+
+    /// Removes the validator; any text is valid again.
+    pub fn clear_validator(&mut self) {
+        self.validator = None;
+        self.valid = true;
+    }
+
+    /// Runs the validator on the current text and keeps the result.
+    fn revalidate(&mut self) {
+        self.valid = self
+            .validator
+            .as_ref()
+            .is_none_or(|validator| validator(&self.text));
+    }
+
+    pub fn validation_mode(mut self, mode: ValidationMode) -> Self {
+        self.validation_mode = mode;
+        self
+    }
+
+    pub fn set_validation_mode(&mut self, mode: ValidationMode) {
+        self.validation_mode = mode;
+    }
+
+    pub fn current_validation_mode(&self) -> ValidationMode {
+        self.validation_mode
+    }
+
+    /// Whether the text passes the validator (always, without one). Text set
+    /// with [`set_text`](Self::set_text) is not checked when set, so it can
+    /// be invalid even in [`ValidationMode::Block`].
+    pub fn is_valid(&self) -> bool {
+        self.valid
+    }
+
+    /// Replaces `range` of the text with `with` and puts the cursor after
+    /// it, unless blocking validation refuses the result. Returns whether
+    /// the text changed.
+    fn replace(&mut self, range: std::ops::Range<usize>, with: &str, kind: EditKind) -> bool {
+        if range.is_empty() && with.is_empty() {
+            return false;
+        }
+        let before = (self.anchor, self.cursor);
+        let removed = self.text[range.clone()].to_string();
+        let mut next = self.text.clone();
+        next.replace_range(range.clone(), with);
+        let valid = self
+            .validator
+            .as_ref()
+            .is_none_or(|validator| validator(&next));
+        if !valid && self.validation_mode == ValidationMode::Block {
+            return false;
+        }
+        self.text = next;
+        self.valid = valid;
+        self.cursor = range.start + with.len();
+        self.anchor = self.cursor;
+        self.history.push(LineEdit {
+            at: range.start,
+            removed,
+            inserted: with.to_string(),
+            before,
+            after: (self.anchor, self.cursor),
+            kind,
+        });
+        true
+    }
+
+    /// Enables (default) or disables the caps lock indicator.
+    pub fn caps_lock_icon(mut self, enabled: bool) -> Self {
+        self.caps_lock_icon = enabled;
+        self
+    }
+
+    pub fn set_caps_lock_icon(&mut self, enabled: bool) {
+        self.caps_lock_icon = enabled;
+    }
+
+    pub fn has_caps_lock_icon(&self) -> bool {
+        self.caps_lock_icon
+    }
+
+    /// Whether a side button or the caps lock indicator is shown right now.
+    /// `caps_lock` is whether the field has focus while caps lock is on.
+    pub fn is_button_visible(&self, kind: InputButtonKind, caps_lock: bool) -> bool {
+        match kind {
+            InputButtonKind::Clear => self.clear_button && !self.readonly && !self.text.is_empty(),
+            InputButtonKind::Reveal => self.password && self.reveal_button,
+            InputButtonKind::CapsLock => self.caps_lock_icon && !self.readonly && caps_lock,
+        }
+    }
+
+    /// The visible side buttons and where they sit in `bounds`, rightmost
+    /// first: clear is always last in the field, then reveal, then the caps
+    /// lock indicator nearest the text. `caps_lock` is whether the field has
+    /// focus while caps lock is on.
+    pub fn button_rects(
+        &self,
+        bounds: Rect,
+        theme: &dyn Theme,
+        caps_lock: bool,
+    ) -> Vec<(InputButtonKind, Rect)> {
+        let size = theme.input_button_size();
+        let inner = bounds.inset_all(1.0);
+        let mut right = inner.right() - BUTTON_MARGIN;
+        let mut rects = Vec::new();
+        for kind in [
+            InputButtonKind::Clear,
+            InputButtonKind::Reveal,
+            InputButtonKind::CapsLock,
+        ] {
+            if self.is_button_visible(kind, caps_lock) {
+                let rect = Rect::new(
+                    right - size,
+                    inner.y + (inner.height - size) / 2.0,
+                    size,
+                    size,
+                );
+                rects.push((kind, rect));
+                right = rect.x - BUTTON_GAP;
+            }
+        }
+        rects
+    }
+
+    /// The clickable side button under `point`, if any (the caps lock
+    /// indicator is not one).
+    pub fn button_at(
+        &self,
+        point: Point,
+        bounds: Rect,
+        theme: &dyn Theme,
+    ) -> Option<InputButtonKind> {
+        // The indicator sits left of the buttons, so it never shifts them.
+        self.button_rects(bounds, theme, false)
+            .into_iter()
+            .find(|(_, rect)| rect.contains(point))
+            .map(|(kind, _)| kind)
+    }
+
+    /// Whether the caps lock indicator applies: focused while caps lock is on.
+    fn caps_lock_shown(focused: bool, ui: &crate::Ui) -> bool {
+        focused && ui.caps_lock()
+    }
+
+    /// Room the side buttons could take, so the field does not change its
+    /// size as they come and go.
+    fn buttons_reserve(&self, theme: &dyn Theme) -> f32 {
+        let count = [
+            self.password && self.reveal_button,
+            self.clear_button && !self.readonly,
+            self.caps_lock_icon && !self.readonly,
+        ]
+        .into_iter()
+        .filter(|shown| *shown)
+        .count();
+        if count == 0 {
+            0.0
+        } else {
+            count as f32 * (theme.input_button_size() + BUTTON_GAP) + BUTTON_MARGIN
+        }
+    }
+
+    /// The text as drawn: masked in password mode.
+    fn display_text(&self, theme: &dyn Theme) -> Cow<'_, str> {
+        if self.is_masked() {
+            let mask = theme.password_mask();
+            Cow::Owned(self.text.chars().map(|_| mask).collect())
+        } else {
+            Cow::Borrowed(&self.text)
+        }
+    }
+
+    /// Byte index in the displayed text of byte `index` of the real text.
+    fn display_index(&self, display: &str, index: usize) -> usize {
+        if !self.is_masked() {
+            return index;
+        }
+        let chars = self.text[..index].chars().count();
+        display
+            .char_indices()
+            .nth(chars)
+            .map(|(byte, _)| byte)
+            .unwrap_or(display.len())
+    }
+
+    /// Byte index in the real text of byte `index` of the displayed text.
+    fn text_index(&self, display: &str, index: usize) -> usize {
+        if !self.is_masked() {
+            return index;
+        }
+        let chars = display[..index].chars().count();
+        self.text
+            .char_indices()
+            .nth(chars)
+            .map(|(byte, _)| byte)
+            .unwrap_or(self.text.len())
+    }
+
+    /// Runs a side button.
+    fn activate(&mut self, kind: InputButtonKind, ctx: &mut EventCtx) {
+        match kind {
+            InputButtonKind::Clear => {
+                if self.replace(0..self.text.len(), "", EditKind::Other) {
+                    self.notify_change(ctx);
+                }
+            }
+            // Holding shows it until the release, handled there.
+            InputButtonKind::Reveal if self.reveal_sticky => self.revealed = !self.revealed,
+            InputButtonKind::Reveal | InputButtonKind::CapsLock => {}
+        }
+        ctx.invalidate();
     }
 
     /// Returns the current text.
@@ -65,9 +557,127 @@ impl Input {
     }
 
     /// Replaces the current text and moves the cursor to the end.
+    /// Replaces the text and moves the cursor to the end. This is not an
+    /// edit the user can undo: it starts a new history.
     pub fn set_text(&mut self, text: impl Into<String>) {
         self.text = text.into();
         self.cursor = self.text.len();
+        self.anchor = self.cursor;
+        self.history.clear();
+        self.revalidate();
+    }
+
+    /// Takes back the last edit (a run of typing or deleting counts as
+    /// one), restoring the selection it had. Returns whether there was one.
+    /// Not fired through [`on_change`](Self::on_change) when called from
+    /// code; Ctrl+Z (Command+Z on macOS) does fire it.
+    pub fn undo(&mut self) -> bool {
+        if self.readonly {
+            return false;
+        }
+        let mut history = std::mem::take(&mut self.history);
+        let undone = history.undo(self);
+        self.history = history;
+        undone
+    }
+
+    /// Applies the last undone edit again. Returns whether there was one.
+    pub fn redo(&mut self) -> bool {
+        if self.readonly {
+            return false;
+        }
+        let mut history = std::mem::take(&mut self.history);
+        let redone = history.redo(self);
+        self.history = history;
+        redone
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.readonly && self.history.can_undo()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.readonly && self.history.can_redo()
+    }
+
+    /// Forgets the undo history.
+    pub fn clear_undo_history(&mut self) {
+        self.history.clear();
+    }
+
+    /// Sets how many edits can be undone (0: no limit); 100 by default.
+    pub fn set_undo_limit(&mut self, limit: usize) {
+        self.history.set_limit(limit);
+    }
+
+    pub fn undo_limit(&self) -> usize {
+        self.history.limit()
+    }
+
+    /// The selected byte range of [`text`](Self::text), if any. Both ends
+    /// are on character boundaries.
+    pub fn selection(&self) -> Option<Range<usize>> {
+        let range = self.anchor.min(self.cursor)..self.anchor.max(self.cursor);
+        (!range.is_empty()).then_some(range)
+    }
+
+    pub fn has_selection(&self) -> bool {
+        self.selection().is_some()
+    }
+
+    /// The selected text, if any.
+    pub fn selected_text(&self) -> Option<&str> {
+        self.selection().map(|range| &self.text[range])
+    }
+
+    /// Selects `range` (byte indices; each end is moved back to a character
+    /// boundary and kept within the text). The cursor goes to its end.
+    pub fn set_selection(&mut self, range: Range<usize>) {
+        self.history.seal();
+        self.anchor = self.floor_boundary(range.start);
+        self.cursor = self.floor_boundary(range.end);
+    }
+
+    /// Selects the whole text, the cursor at its end.
+    pub fn select_all(&mut self) {
+        self.history.seal();
+        self.anchor = 0;
+        self.cursor = self.text.len();
+    }
+
+    /// Drops the selection, keeping the cursor where it is.
+    pub fn clear_selection(&mut self) {
+        self.anchor = self.cursor;
+    }
+
+    /// `index`, kept within the text and moved back to a character boundary.
+    fn floor_boundary(&self, index: usize) -> usize {
+        let mut index = index.min(self.text.len());
+        while !self.text.is_char_boundary(index) {
+            index -= 1;
+        }
+        index
+    }
+
+    /// Moves the cursor to `index`; `extend` keeps the anchor, selecting
+    /// what is between, else the selection is dropped.
+    fn move_cursor(&mut self, index: usize, extend: bool) {
+        // Typing somewhere else starts a new undo step.
+        self.history.seal();
+        self.cursor = index;
+        if !extend {
+            self.anchor = index;
+        }
+    }
+
+    /// The word around byte `index` (a masked password is one word).
+    fn word_at(&self, index: usize) -> Range<usize> {
+        if self.is_masked() {
+            return 0..self.text.len();
+        }
+        let end = next_word_boundary(&self.text, index, WordStop::End);
+        let start = prev_word_start(&self.text, end).min(index);
+        start..end
     }
 
     /// Shows `text` in a muted colour while the field is empty.
@@ -86,10 +696,12 @@ impl Input {
         self.placeholder = Some(text.into());
     }
 
-    /// Callback fired whenever the text changes.
+    /// Callback fired whenever the user changes the text. It gets the
+    /// input, for its [`text`](Self::text), [`is_valid`](Self::is_valid)
+    /// and so on.
     pub fn on_change<F>(mut self, callback: F) -> Self
     where
-        F: FnMut(&str, &mut EventCtx) + 'static,
+        F: FnMut(&Input, &mut EventCtx) + 'static,
     {
         self.on_change = Some(Box::new(callback));
         self
@@ -98,9 +710,28 @@ impl Input {
     /// Replaces the change callback.
     pub fn set_on_change<F>(&mut self, callback: F)
     where
-        F: FnMut(&str, &mut EventCtx) + 'static,
+        F: FnMut(&Input, &mut EventCtx) + 'static,
     {
         self.on_change = Some(Box::new(callback));
+    }
+
+    /// Callback fired when the user presses Enter, with the input. Fired
+    /// whatever the validation says; check [`is_valid`](Self::is_valid) in
+    /// it if that matters. Without one, Enter goes on to the parent.
+    pub fn on_submit<F>(mut self, callback: F) -> Self
+    where
+        F: FnMut(&Input, &mut EventCtx) + 'static,
+    {
+        self.on_submit = Some(Box::new(callback));
+        self
+    }
+
+    /// Replaces the submit callback.
+    pub fn set_on_submit<F>(&mut self, callback: F)
+    where
+        F: FnMut(&Input, &mut EventCtx) + 'static,
+    {
+        self.on_submit = Some(Box::new(callback));
     }
 
     /// Returns the cursor position (byte index into `text`).
@@ -108,10 +739,22 @@ impl Input {
         self.cursor
     }
 
-    /// Sets whether the input is read-only.
+    /// Makes the input read-only: the text cannot be edited (typing,
+    /// Backspace/Delete and the clear button are off), but the field still
+    /// takes focus and the cursor still moves, by mouse and keys. The theme
+    /// draws it differently ([`Theme::draw_input`]).
+    /// [`set_text`](Self::set_text) still works.
     pub fn readonly(mut self, readonly: bool) -> Self {
-        self.readonly = readonly;
+        self.set_readonly(readonly);
         self
+    }
+
+    /// Sets whether the input is read-only.
+    pub fn set_readonly(&mut self, readonly: bool) {
+        self.readonly = readonly;
+        if readonly && self.pressed_button == Some(InputButtonKind::Clear) {
+            self.pressed_button = None;
+        }
     }
 
     /// Returns whether the input is read-only.
@@ -132,68 +775,256 @@ impl Input {
     fn prev_char_boundary(&self) -> usize {
         self.text[..self.cursor]
             .char_indices()
-            .rev()
-            .next()
+            .next_back()
             .map(|(byte, _)| byte)
             .unwrap_or(0)
-    }
-
-    /// Byte index of the start of the word before the cursor.
-    fn prev_word_start(&self) -> usize {
-        let mut i = self.cursor;
-        while i > 0 && self.text[i - 1..].chars().next().unwrap().is_whitespace() {
-            i -= 1;
-        }
-        while i > 0 && !self.text[i - 1..].chars().next().unwrap().is_whitespace() {
-            i -= 1;
-        }
-        i
-    }
-
-    /// Byte index of the end of the word after the cursor.
-    fn next_word_end(&self) -> usize {
-        let mut i = self.cursor;
-        while i < self.text.len() && self.text[i..].chars().next().unwrap().is_whitespace() {
-            i += 1;
-        }
-        while i < self.text.len() && !self.text[i..].chars().next().unwrap().is_whitespace() {
-            i += 1;
-        }
-        i
     }
 
     /// Byte index of the next character boundary after the cursor.
     fn next_char_boundary(&self) -> usize {
         self.text[self.cursor..]
-            .char_indices()
+            .chars()
             .next()
-            .map(|(byte, _)| self.cursor + byte)
+            .map(|c| self.cursor + c.len_utf8())
             .unwrap_or(self.text.len())
+    }
+
+    /// Sets the keys used for editing; [`TextKeyBindings::native`] by default.
+    pub fn key_bindings(mut self, bindings: TextKeyBindings) -> Self {
+        self.key_bindings = bindings;
+        self
+    }
+
+    pub fn set_key_bindings(&mut self, bindings: TextKeyBindings) {
+        self.key_bindings = bindings;
+    }
+
+    pub fn current_key_bindings(&self) -> &TextKeyBindings {
+        &self.key_bindings
+    }
+
+    /// How far the text is scrolled left, in pixels: non-zero when the text
+    /// is wider than the field and the cursor is past its right edge.
+    pub fn scroll_offset(&self) -> f32 {
+        self.scroll
+    }
+
+    /// Where the word before the cursor starts. A masked password is one
+    /// word, so its parts cannot be told apart.
+    fn word_left(&self) -> usize {
+        if self.is_masked() {
+            0
+        } else {
+            prev_word_start(&self.text, self.cursor)
+        }
+    }
+
+    /// Where the next word boundary after the cursor is.
+    fn word_right(&self) -> usize {
+        if self.is_masked() {
+            self.text.len()
+        } else {
+            next_word_boundary(
+                &self.text,
+                self.cursor,
+                self.key_bindings.word_forward_stop(),
+            )
+        }
+    }
+
+    /// Copies the selected text to the clipboard. Nothing without a
+    /// selection, and never from a masked password.
+    pub fn copy(&self, ui: &crate::Ui) -> bool {
+        if self.is_masked() {
+            return false;
+        }
+        let Some(selected) = self.selected_text() else {
+            return false;
+        };
+        ui.clipboard().set_text(selected);
+        true
+    }
+
+    /// Moves the selected text to the clipboard. Returns whether the text
+    /// changed; refused when read-only, from a masked password, or when
+    /// blocking validation rejects the result.
+    pub fn cut(&mut self, ui: &crate::Ui) -> bool {
+        if self.readonly || self.is_masked() {
+            return false;
+        }
+        let Some(range) = self.selection() else {
+            return false;
+        };
+        let selected = self.text[range.clone()].to_string();
+        if !self.replace(range, "", EditKind::Other) {
+            return false;
+        }
+        ui.clipboard().set_text(&selected);
+        true
+    }
+
+    /// Inserts the clipboard's text at the cursor, replacing the selection,
+    /// line breaks turned into spaces (the field has one line). Refused when read-only or when
+    /// blocking validation rejects the result. Returns whether the text
+    /// changed; [`on_change`](Self::on_change) is only fired for pastes made
+    /// with the keyboard.
+    pub fn paste(&mut self, ui: &crate::Ui) -> bool {
+        if self.readonly {
+            return false;
+        }
+        let Some(pasted) = ui.clipboard().text() else {
+            return false;
+        };
+        let line: String = pasted
+            .replace("\r\n", " ")
+            .chars()
+            .map(|c| if c == '\n' || c == '\r' { ' ' } else { c })
+            .collect();
+        self.replace(self.edit_range(), &line, EditKind::Other)
+    }
+
+    /// What typing replaces: the selection, else nothing at the cursor.
+    fn edit_range(&self) -> Range<usize> {
+        self.selection().unwrap_or(self.cursor..self.cursor)
+    }
+
+    /// Ctrl+C / Ctrl+X / Ctrl+V (also Command on macOS). `None` when the key
+    /// is not one of them, else whether the text changed.
+    fn clipboard_key(&mut self, key: Key, modifiers: Modifiers, ctx: &EventCtx) -> Option<bool> {
+        let command = (modifiers.ctrl || modifiers.meta) && !modifiers.alt && !modifiers.shift;
+        match key {
+            Key::Character(c) if command && c.eq_ignore_ascii_case(&'c') => {
+                self.copy(ctx.ui());
+                Some(false)
+            }
+            Key::Character(c) if command && c.eq_ignore_ascii_case(&'x') => {
+                Some(self.cut(ctx.ui()))
+            }
+            Key::Character(c) if command && c.eq_ignore_ascii_case(&'v') => {
+                Some(self.paste(ctx.ui()))
+            }
+            _ => None,
+        }
+    }
+
+    /// Runs an editing action; `extend` (Shift) makes moves extend the
+    /// selection. Returns whether the text changed.
+    fn perform(&mut self, action: EditAction, extend: bool) -> bool {
+        if action.edits() && self.readonly {
+            return false;
+        }
+        let cursor = self.cursor;
+        let selection = self.selection();
+        // Deleting with a selection deletes just the selection.
+        if action.deletes()
+            && let Some(range) = selection.clone()
+        {
+            return self.replace(range, "", EditKind::Other);
+        }
+        let target = match action {
+            // Without Shift, arrows first collapse a selection to its side.
+            EditAction::MoveLeft => match selection {
+                Some(range) if !extend => range.start,
+                _ => self.prev_char_boundary(),
+            },
+            EditAction::MoveRight => match selection {
+                Some(range) if !extend => range.end,
+                _ => self.next_char_boundary(),
+            },
+            EditAction::MoveWordLeft => self.word_left(),
+            EditAction::MoveWordRight => self.word_right(),
+            EditAction::MoveLineStart => 0,
+            EditAction::MoveLineEnd => self.text.len(),
+            EditAction::SelectAll => {
+                self.select_all();
+                return false;
+            }
+            EditAction::Undo => return self.undo(),
+            EditAction::Redo => return self.redo(),
+            EditAction::DeleteBackward => {
+                return self.replace(self.prev_char_boundary()..cursor, "", EditKind::Deleting);
+            }
+            EditAction::DeleteForward => {
+                return self.replace(cursor..self.next_char_boundary(), "", EditKind::Deleting);
+            }
+            EditAction::DeleteWordBackward => {
+                return self.replace(self.word_left()..cursor, "", EditKind::Other);
+            }
+            EditAction::DeleteWordForward => {
+                return self.replace(cursor..self.word_right(), "", EditKind::Other);
+            }
+            EditAction::DeleteToLineStart => {
+                return self.replace(0..cursor, "", EditKind::Other);
+            }
+            EditAction::DeleteToLineEnd => {
+                return self.replace(cursor..self.text.len(), "", EditKind::Other);
+            }
+        };
+        self.move_cursor(target, extend);
+        false
+    }
+
+    /// The area the text is drawn in, from the theme, left of the side
+    /// buttons.
+    fn text_rect(&self, bounds: Rect, theme: &dyn Theme, caps_lock: bool) -> Rect {
+        let buttons: Vec<Rect> = self
+            .button_rects(bounds, theme, caps_lock)
+            .into_iter()
+            .map(|(_, rect)| rect)
+            .collect();
+        theme.input_text_rect(bounds, &buttons)
+    }
+
+    /// The scroll that keeps the cursor in the text area, starting from the
+    /// current one: it only moves as far as needed, and never leaves empty
+    /// space after the end of the text.
+    fn visible_scroll(&self, ui: &crate::Ui, font: &FontSpec, text_area: Rect) -> f32 {
+        if self.text.is_empty() {
+            return 0.0;
+        }
+        let theme = ui.theme();
+        let display = self.display_text(theme.as_ref());
+        let cursor = self.display_index(&display, self.cursor.min(self.text.len()));
+        let cursor_x = ui.measure_text(&display[..cursor], font).width;
+        let total = ui.measure_text(&display, font).width;
+        let width = text_area.width;
+        let mut scroll = self.scroll;
+        if cursor_x - scroll > width {
+            scroll = cursor_x - width;
+        }
+        if cursor_x < scroll {
+            scroll = cursor_x;
+        }
+        scroll.min((total - width).max(0.0)).max(0.0)
     }
 
     /// Byte index of the character closest to `x` (relative to the text start).
     fn cursor_at_position(&self, font: &FontSpec, ui: &crate::Ui, x: f32) -> usize {
+        let theme = ui.theme();
+        let display = self.display_text(theme.as_ref());
         let mut best = 0usize;
         let mut best_dist = f32::INFINITY;
-        for (byte, _) in self.text.char_indices() {
-            let w = ui.measure_text(&self.text[..byte], font).width;
+        for (byte, _) in display.char_indices() {
+            let w = ui.measure_text(&display[..byte], font).width;
             let dist = (w - x).abs();
             if dist < best_dist {
                 best_dist = dist;
                 best = byte;
             }
         }
-        let w = ui.measure_text(&self.text, font).width;
+        let w = ui.measure_text(&display, font).width;
         if (w - x).abs() < best_dist {
-            best = self.text.len();
+            best = display.len();
         }
-        best
+        self.text_index(&display, best)
     }
 
     /// Reports the current text to the change callback.
     fn notify_change(&mut self, ctx: &mut EventCtx) {
-        if let Some(callback) = self.on_change.as_mut() {
-            callback(&self.text, ctx);
+        // Taken out while it runs, so it can borrow the input.
+        if let Some(mut callback) = self.on_change.take() {
+            callback(self, ctx);
+            self.on_change = Some(callback);
         }
     }
 }
@@ -206,8 +1037,12 @@ impl Widget for Input {
     fn measure(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         let theme = ctx.theme();
         let font = self.font(theme.font_size());
-        let size = ctx.measure_text(&self.text, &font);
-        Size::new((size.width + 8.0).max(120.0), (size.height + 8.0).max(36.0))
+        let size = ctx.measure_text(&self.display_text(theme.as_ref()), &font);
+        let reserve = self.buttons_reserve(theme.as_ref());
+        let height = (size.height + 8.0)
+            .max(36.0)
+            .max(theme.input_button_size() + 8.0);
+        Size::new((size.width + 8.0 + reserve).max(120.0 + reserve), height)
     }
 
     fn paint(&self, ctx: &mut PaintCtx) {
@@ -215,28 +1050,62 @@ impl Widget for Input {
         let is_focused = ctx.state.focused && ctx.state.window_active;
         let font = self.font(theme.font_size());
 
+        let display = self.display_text(theme.as_ref());
         let shown = if self.text.is_empty() {
             self.placeholder.as_deref().unwrap_or("")
         } else {
-            &self.text
+            &display
         };
         let text_size = ctx.ui.measure_text(shown, &font);
+        let caps_lock = Self::caps_lock_shown(is_focused, ctx.ui);
+        let text_area = self.text_rect(ctx.bounds, theme.as_ref(), caps_lock);
+        let scroll = self.visible_scroll(ctx.ui, &font, text_area);
+        let x_of = |index: usize| {
+            let index = self.display_index(&display, index.min(self.text.len()));
+            ctx.ui.measure_text(&display[..index], &font).width
+        };
         let cursor_x = if self.text.is_empty() {
             0.0
         } else {
-            ctx.ui
-                .measure_text(&self.text[..self.cursor.min(self.text.len())], &font)
-                .width
+            x_of(self.cursor)
         };
+        let selection = self
+            .selection()
+            .map(|range| (x_of(range.start), x_of(range.end)));
+
+        let hovered = ctx.state.is_hovered();
+        let buttons: Vec<InputButton> = self
+            .button_rects(ctx.bounds, theme.as_ref(), caps_lock)
+            .into_iter()
+            .map(|(kind, rect)| {
+                let over = kind != InputButtonKind::CapsLock
+                    && hovered
+                    && self.pointer.is_some_and(|p| rect.contains(p));
+                InputButton {
+                    kind,
+                    rect,
+                    hovered: over,
+                    pressed: over && self.pressed_button == Some(kind),
+                    enabled: ctx.state.enabled,
+                    revealed: self.revealed,
+                    readonly: self.readonly,
+                }
+            })
+            .collect();
 
         let spec = InputSpec {
-            text: &self.text,
+            text: &display,
             placeholder: self.placeholder.as_deref(),
             font,
             text_size,
             cursor_x,
+            scroll,
+            selection,
             enabled: ctx.state.enabled,
             focused: is_focused,
+            readonly: self.readonly,
+            invalid: self.validation_mode == ValidationMode::Notify && !self.is_valid(),
+            buttons: &buttons,
         };
         theme.draw_input(&mut *ctx.rasterizer, ctx.bounds, &spec);
     }
@@ -245,88 +1114,184 @@ impl Widget for Input {
         if !ctx.state.enabled {
             return false;
         }
+        let handled = self.handle_event(ctx, event);
+        if handled {
+            // Keep the cursor in view after edits, moves, clicks and drags.
+            let theme = ctx.theme();
+            let font = self.font(theme.font_size());
+            let focused = ctx.state.focused && ctx.state.window_active;
+            let caps_lock = Self::caps_lock_shown(focused, ctx.ui());
+            let text_area = self.text_rect(ctx.bounds, theme.as_ref(), caps_lock);
+            self.scroll = self.visible_scroll(ctx.ui(), &font, text_area);
+        }
+        handled
+    }
 
+    fn focusable(&self) -> bool {
+        true
+    }
+
+    impl_widget_any!();
+}
+
+impl Input {
+    fn handle_event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {
         match event {
             Event::MouseDown {
                 position,
                 button: MouseButton::Left,
             } if ctx.bounds.contains(*position) => {
                 ctx.request_focus();
-                let font = self.font(ctx.ui.theme().font_size());
-                let rel_x = position.x - (ctx.bounds.x + 4.0);
-                self.cursor = self.cursor_at_position(&font, &ctx.ui, rel_x);
-                self.cursor = self.cursor.min(self.text.len());
+                let theme = ctx.theme();
+                if let Some(kind) = self.button_at(*position, ctx.bounds, theme.as_ref()) {
+                    self.pressed_button = Some(kind);
+                    if kind == InputButtonKind::Reveal && !self.reveal_sticky {
+                        self.revealed = true;
+                    }
+                    ctx.invalidate();
+                    return true;
+                }
+                let font = self.font(theme.font_size());
+                let focused = ctx.state.focused && ctx.state.window_active;
+                let caps_lock = Self::caps_lock_shown(focused, ctx.ui());
+                let text_area = self.text_rect(ctx.bounds, theme.as_ref(), caps_lock);
+                let scroll = self.visible_scroll(ctx.ui(), &font, text_area);
+                let rel_x = position.x - text_area.x + scroll;
+                let index = self.cursor_at_position(&font, &ctx.ui, rel_x);
+                let now = Instant::now();
+                let double = self.last_press.is_some_and(|(at, point)| {
+                    now.duration_since(at).as_millis() < DOUBLE_CLICK_MS
+                        && (point.x - position.x).abs() <= DOUBLE_CLICK_SLOP
+                        && (point.y - position.y).abs() <= DOUBLE_CLICK_SLOP
+                });
+                if double {
+                    // Double click: the word under the pointer.
+                    let word = self.word_at(index);
+                    self.set_selection(word);
+                    self.last_press = None;
+                    self.selecting = false;
+                } else if ctx.modifiers().shift {
+                    // Shift+click: from the selection's anchor (or the
+                    // cursor) to here, and dragging goes on extending it.
+                    self.move_cursor(index, true);
+                    self.last_press = None;
+                    self.selecting = true;
+                } else {
+                    self.move_cursor(index, false);
+                    self.last_press = Some((now, *position));
+                    self.selecting = true;
+                }
                 ctx.invalidate();
                 true
+            }
+            Event::MouseUp {
+                button: MouseButton::Left,
+                ..
+            } if self.selecting => {
+                self.selecting = false;
+                true
+            }
+            Event::MouseUp {
+                position,
+                button: MouseButton::Left,
+            } if self.pressed_button.is_some() => {
+                let pressed = self.pressed_button.take();
+                if pressed == Some(InputButtonKind::Reveal) && !self.reveal_sticky {
+                    // Shown only while held, wherever the button comes up.
+                    self.revealed = false;
+                }
+                let theme = ctx.theme();
+                let released_on = self.button_at(*position, ctx.bounds, theme.as_ref());
+                if let Some(kind) = pressed.filter(|kind| released_on == Some(*kind)) {
+                    self.activate(kind, ctx);
+                } else {
+                    ctx.invalidate();
+                }
+                true
+            }
+            Event::CursorMoved { position } if self.selecting => {
+                // Dragging: the cursor follows the pointer, the anchor stays.
+                // Past the ends of the field the text scrolls along.
+                self.pointer = Some(*position);
+                let theme = ctx.theme();
+                let font = self.font(theme.font_size());
+                let focused = ctx.state.focused && ctx.state.window_active;
+                let caps_lock = Self::caps_lock_shown(focused, ctx.ui());
+                let text_area = self.text_rect(ctx.bounds, theme.as_ref(), caps_lock);
+                let scroll = self.visible_scroll(ctx.ui(), &font, text_area);
+                let rel_x = position.x - text_area.x + scroll;
+                let index = self.cursor_at_position(&font, &ctx.ui, rel_x);
+                if index != self.cursor {
+                    self.move_cursor(index, true);
+                    ctx.invalidate();
+                }
+                true
+            }
+            Event::CursorMoved { position } => {
+                let theme = ctx.theme();
+                let before = self
+                    .pointer
+                    .and_then(|p| self.button_at(p, ctx.bounds, theme.as_ref()));
+                let after = self.button_at(*position, ctx.bounds, theme.as_ref());
+                self.pointer = Some(*position);
+                if before != after {
+                    ctx.invalidate();
+                }
+                false
             }
             Event::TextInput(s) if !self.readonly => {
-                self.text.insert_str(self.cursor, s);
-                self.cursor += s.len();
-                self.notify_change(ctx);
+                if self.replace(self.edit_range(), s, EditKind::Typing) {
+                    self.notify_change(ctx);
+                }
                 ctx.invalidate();
                 true
             }
-            Event::KeyDown { key, modifiers } if !self.readonly => {
-                let before = self.text.len();
-                let handled = match key {
-                    Key::Backspace => {
-                        if self.cursor > 0 {
-                            let prev = self.prev_char_boundary();
-                            self.text.replace_range(prev..self.cursor, "");
-                            self.cursor = prev;
-                        }
-                        true
-                    }
-                    Key::Delete => {
-                        if self.cursor < self.text.len() {
-                            let next = self.next_char_boundary();
-                            self.text.replace_range(self.cursor..next, "");
-                        }
-                        true
-                    }
-                    Key::Left => {
-                        self.cursor = if modifiers.ctrl {
-                            self.prev_word_start()
-                        } else {
-                            self.prev_char_boundary()
-                        };
-                        true
-                    }
-                    Key::Right => {
-                        self.cursor = if modifiers.ctrl {
-                            self.next_word_end()
-                        } else {
-                            self.next_char_boundary()
-                        };
-                        true
-                    }
-                    Key::Home => {
-                        self.cursor = 0;
-                        true
-                    }
-                    Key::End => {
-                        self.cursor = self.text.len();
-                        true
-                    }
-                    Key::Character(c) => {
-                        self.text.insert(self.cursor, *c);
-                        self.cursor += c.len_utf8();
-                        true
-                    }
-                    Key::Space => {
-                        self.text.insert(self.cursor, ' ');
-                        self.cursor += 1;
-                        true
-                    }
-                    _ => false,
+            Event::KeyDown {
+                key: Key::Enter, ..
+            } => {
+                let Some(mut callback) = self.on_submit.take() else {
+                    return false;
                 };
-                if handled {
-                    if self.text.len() != before {
+                callback(self, ctx);
+                self.on_submit = Some(callback);
+                true
+            }
+            Event::KeyDown { key, modifiers } => {
+                // FIXME: hardcoded until there are actions with shortcuts.
+                if let Some(changed) = self.clipboard_key(*key, *modifiers, ctx) {
+                    if changed {
                         self.notify_change(ctx);
                     }
                     ctx.invalidate();
+                    return true;
                 }
-                handled
+                let changed = if let Some(action) = self.key_bindings.action(*key, *modifiers) {
+                    self.perform(action, modifiers.shift)
+                } else {
+                    // Shortcuts (Ctrl+C, Cmd+V, ..) are not text; AltGr
+                    // (Ctrl+Alt on Windows) still types.
+                    let shortcut = modifiers.meta || (modifiers.ctrl && !modifiers.alt);
+                    let typed = match key {
+                        Key::Character(c) if !shortcut => Some(*c),
+                        Key::Space if !shortcut => Some(' '),
+                        _ => None,
+                    };
+                    let Some(c) = typed else {
+                        return false;
+                    };
+                    // Read-only fields take the key but change nothing.
+                    !self.readonly
+                        && self.replace(
+                            self.edit_range(),
+                            c.encode_utf8(&mut [0; 4]),
+                            EditKind::Typing,
+                        )
+                };
+                if changed {
+                    self.notify_change(ctx);
+                }
+                ctx.invalidate();
+                true
             }
             Event::FocusGained => {
                 ctx.invalidate();
@@ -339,12 +1304,6 @@ impl Widget for Input {
             _ => false,
         }
     }
-
-    fn focusable(&self) -> bool {
-        true
-    }
-
-    impl_widget_any!();
 }
 
 impl Default for Input {

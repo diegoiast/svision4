@@ -27,8 +27,25 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 19. [ ] Image loading / image abstraction.
 20. [ ] Text shaping/BiDi support.
 21. [ ] Export to JSON
-22. [ ] Previrew JSON
+22. [ ] Preview JSON
 23. [ ] Debug UI using JSON data
+24. [ ] Image loader support
+25. [ ] XDG icon support
+26. [ ] OS support: use theme matching the OS.
+27. [ ] OS support: use colors (dark, light) matching the OS.
+28. [ ] OS supprot: use fonts family+size matching the OS.
+29. [ ] CSD
+30. [ ] Focus widget ring (? needed?)
+31. [ ] i18n
+
+## intenazionalization
+1. [ ] load catalog
+2. [ ] create catalogs command line
+2. [ ] merge catalogs command line
+4. [ ] on build, merge POT with currently available translations
+5. [ ] build the translations into the library
+6. [ ] On loading - read LANG and use proper catalog
+ 
 
 ## Layouts
 
@@ -41,6 +58,15 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 7. [ ] Layout API parity: insert/remove/release/clear items.
 8. [ ] Layout API parity: per-item stretch/alignment model (svision3-style).
 9. [ ] Margins/padding/spacing API parity with svision3 (`Margins` semantics).
+
+## Client side decoration
+
+1. [ ] API set CSD: follow theme, follow platform. ???
+2. [ ] Themes should provide a title bar. 
+3. [ ] API to add a custom leading/trailing widget after the title in the title bar.
+4. [ ] API to replace the title (like chrome - uses the tab header)
+5. [ ] API to fully replace the title.
+6. [ ] On Wayland - emulate shadow. 
 
 ## Widgets (present)
 
@@ -99,16 +125,17 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 
 ### Input (LineInput)
 
-1. [ ] Text selection (mouse/keyboard).
-2. [ ] Clipboard (cut/copy/paste).
-3. [ ] Undo/redo.
+1. [x] Text selection (mouse/keyboard).
+2. [x] Clipboard (cut/copy/paste).
+3. [x] Undo/redo.
 4. [ ] Context menu.
-5. [ ] Password mode + peek.
-6. [ ] Validation modes/validator.
-7. [ ] Leading/trailing icons (clear/caps-lock/custom).
-8. [ ] BiDi/text direction support.
-9. [ ] Submit callback.
-10. [ ] Horizontal scroll/caret visibility management for long text.
+5. [x] Password mode + peek.
+6. [x] Read only mode.
+7. [x] Validation modes/validator.
+8. [x] Leading/trailing icons (clear/caps-lock/custom).
+9. [ ] BiDi/text direction support.
+10. [x] Submit callback.
+11. [x] Horizontal scroll/caret visibility management for long text.
 
 ### Label
 
@@ -143,6 +170,10 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 8. [ ] Focus behavior options (focus-on-click / focus-content-on-change).
 9. [ ] Multi-listener current-changed signal.
 10. [ ] Tab sizing/font config.
+
+### Slider
+1. [ ] Ticks support
+2. [ ] Labels on the botttom 
 
 ## Theming
 

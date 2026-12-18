@@ -12,11 +12,12 @@ use std::{
 
 use crate::{
     button_state::ButtonStateHandler,
+    clipboard::{Clipboard, MemoryClipboard},
     event::Event,
     text::{ApproxTextEngine, FontSpec, TextEngine, TextRasterizer},
     theme::Theme,
     widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy2D, Widget, WidgetState},
-    Insets, Key, Point, Rect, Size,
+    Insets, Key, Modifiers, Point, Rect, Size,
 };
 
 /// Stable identifier for a widget inside a [`Ui`].
@@ -34,6 +35,7 @@ impl fmt::Display for WidgetId {
 pub struct TimerId(u64);
 
 type TimerCallback = Box<dyn FnMut(&Ui)>;
+type DeferredTask = Box<dyn FnOnce(&Ui)>;
 
 struct Timer {
     id: TimerId,
@@ -70,9 +72,12 @@ pub(crate) struct UiInner {
     window_active: bool,
     layout_debug: bool,
     /// Work queued with [`Ui::defer`], run when the current event is done.
-    deferred: Vec<Box<dyn FnOnce(&Ui)>>,
+    deferred: Vec<DeferredTask>,
     timers: Vec<Timer>,
     next_timer_id: u64,
+    caps_lock: bool,
+    modifiers: Modifiers,
+    clipboard: Rc<dyn Clipboard>,
 }
 
 /// The retained widget tree.
@@ -120,6 +125,9 @@ impl Ui {
                 deferred: Vec::new(),
                 timers: Vec::new(),
                 next_timer_id: 1,
+                caps_lock: false,
+                modifiers: Modifiers::NONE,
+                clipboard: Rc::new(MemoryClipboard::default()),
             })),
         }
     }
@@ -323,7 +331,8 @@ impl Ui {
         std::mem::replace(&mut inner.dirty, false)
     }
 
-    pub(crate) fn measure_text(&self, text: &str, font: &FontSpec) -> Size {
+    /// Measures `text` with the current text engine.
+    pub fn measure_text(&self, text: &str, font: &FontSpec) -> Size {
         let engine = self.inner.borrow().text_engine.clone();
         engine.measure(text, font)
     }
@@ -345,6 +354,39 @@ impl Ui {
 
     pub fn focused(&self) -> Option<WidgetId> {
         self.inner.borrow().focus
+    }
+
+    /// The modifier keys held now, as last reported with
+    /// [`Event::ModifiersChanged`]. Key events also carry their own.
+    pub fn modifiers(&self) -> Modifiers {
+        self.inner.borrow().modifiers
+    }
+
+    /// The clipboard widgets copy to and paste from.
+    pub fn clipboard(&self) -> Rc<dyn Clipboard> {
+        self.inner.borrow().clipboard.clone()
+    }
+
+    /// Installs the clipboard; the host calls this with the system's (the
+    /// winit host does). Starts as a [`MemoryClipboard`].
+    pub fn set_clipboard(&self, clipboard: Rc<dyn Clipboard>) {
+        self.inner.borrow_mut().clipboard = clipboard;
+    }
+
+    /// Whether caps lock is on, as last reported by the host with
+    /// [`Ui::set_caps_lock`].
+    pub fn caps_lock(&self) -> bool {
+        self.inner.borrow().caps_lock
+    }
+
+    /// Reports the caps lock state; called by the host (the winit host does
+    /// it on its own). Repaints when it changes, so inputs can show it.
+    pub fn set_caps_lock(&self, on: bool) {
+        let mut inner = self.inner.borrow_mut();
+        if inner.caps_lock != on {
+            inner.caps_lock = on;
+            inner.dirty = true;
+        }
     }
 
     pub fn focus_next(&self) -> Option<WidgetHandle> {
@@ -885,6 +927,7 @@ impl Ui {
                     self.deliver_chain(focus, event);
                 }
             }
+            Event::ModifiersChanged(modifiers) => self.inner.borrow_mut().modifiers = *modifiers,
             Event::FocusGained => self.set_window_active(true),
             Event::FocusLost => self.set_window_active(false),
         }

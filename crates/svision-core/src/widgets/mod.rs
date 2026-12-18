@@ -26,7 +26,7 @@ pub use crate::theme::TabOrientation;
 pub use checkbox::Checkbox;
 pub use column::Column;
 pub use combobox::ComboBox;
-pub use input::Input;
+pub use input::{Input, ValidationMode};
 pub use label::Label;
 pub use listview::ListView;
 pub use progressbar::ProgressBar;

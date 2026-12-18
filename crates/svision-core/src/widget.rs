@@ -174,6 +174,11 @@ impl EventCtx {
         self.ui.theme()
     }
 
+    /// The modifier keys held now, for mouse events (Shift+click, ...).
+    pub fn modifiers(&self) -> crate::Modifiers {
+        self.ui.modifiers()
+    }
+
     pub fn id(&self) -> WidgetId {
         self.id
     }

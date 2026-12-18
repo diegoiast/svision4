@@ -42,7 +42,33 @@ pub struct Modifiers {
     pub shift: bool,
     pub ctrl: bool,
     pub alt: bool,
+    /// Super / Windows / Command.
     pub meta: bool,
+}
+
+impl Modifiers {
+    pub const NONE: Self = Self {
+        shift: false,
+        ctrl: false,
+        alt: false,
+        meta: false,
+    };
+    pub const SHIFT: Self = Self {
+        shift: true,
+        ..Self::NONE
+    };
+    pub const CTRL: Self = Self {
+        ctrl: true,
+        ..Self::NONE
+    };
+    pub const ALT: Self = Self {
+        alt: true,
+        ..Self::NONE
+    };
+    pub const META: Self = Self {
+        meta: true,
+        ..Self::NONE
+    };
 }
 
 /// Distance in pixels the pointer must travel with a button held before a
@@ -79,6 +105,10 @@ pub enum Event {
         modifiers: Modifiers,
     },
     TextInput(String),
+    /// Shift, Ctrl, Alt or Meta went down or up. The [`Ui`](crate::Ui)
+    /// keeps the state, so widgets can read it for mouse events
+    /// ([`EventCtx::modifiers`](crate::EventCtx::modifiers)).
+    ModifiersChanged(Modifiers),
     FocusGained,
     FocusLost,
 }

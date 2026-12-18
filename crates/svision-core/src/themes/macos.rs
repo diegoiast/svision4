@@ -6,7 +6,8 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        draw_dotted_rect, BaseTheme, CheckboxSpec, FrameKind, Palette, RadioButtonSpec, Theme,
+        draw_dotted_rect, BaseTheme, CheckboxSpec, FrameKind, InputButton, Palette,
+        RadioButtonSpec, Theme,
     },
     Color, FontSpec, Point, Rect,
 };
@@ -92,6 +93,43 @@ impl MacOSTheme {
 impl Theme for MacOSTheme {
     fn palette(&self) -> Palette {
         self.base.palette()
+    }
+
+    /// The macOS caps lock glyph: a grey rounded square holding an outlined
+    /// upward arrow over a bar (⇪).
+    fn draw_caps_lock_indicator(&self, rasterizer: &mut dyn TextRasterizer, button: &InputButton) {
+        let tile = button.rect.inset_all(1.0);
+        rasterizer.fill_round_rect(tile, 4.0, self.text_muted());
+        let glyph = if button.enabled {
+            self.surface()
+        } else {
+            self.background()
+        };
+
+        let c = tile.center();
+        let unit = tile.width / 16.0;
+        let (wing, shaft) = (5.0 * unit, 2.5 * unit);
+        let (tip, shoulder, foot) = (c.y - 5.5 * unit, c.y - 0.5 * unit, c.y + 2.5 * unit);
+        let outline = [
+            Point::new(c.x, tip),
+            Point::new(c.x + wing, shoulder),
+            Point::new(c.x + shaft, shoulder),
+            Point::new(c.x + shaft, foot),
+            Point::new(c.x - shaft, foot),
+            Point::new(c.x - shaft, shoulder),
+            Point::new(c.x - wing, shoulder),
+        ];
+        for (i, from) in outline.iter().enumerate() {
+            let to = outline[(i + 1) % outline.len()];
+            rasterizer.draw_line(*from, to, glyph, 1.2);
+        }
+        let bar = c.y + 5.0 * unit;
+        rasterizer.draw_line(
+            Point::new(c.x - shaft, bar),
+            Point::new(c.x + shaft, bar),
+            glyph,
+            1.2,
+        );
     }
     fn radius(&self) -> f32 {
         self.base.radius()

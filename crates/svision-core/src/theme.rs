@@ -82,13 +82,51 @@ pub struct ButtonSpec<'a> {
 /// A single-line text input, as drawn by [`Theme::draw_input`].
 #[derive(Clone, Debug)]
 pub struct InputSpec<'a> {
+    /// The text as shown: already masked for password fields.
     pub text: &'a str,
     pub placeholder: Option<&'a str>,
     pub font: FontSpec,
     pub text_size: Size,
+    /// Cursor position from the start of the text.
     pub cursor_x: f32,
+    /// How far the text is scrolled left (the cursor stays in view).
+    pub scroll: f32,
+    /// The selected part, as x positions from the start of the text.
+    pub selection: Option<(f32, f32)>,
     pub enabled: bool,
     pub focused: bool,
+    /// The text cannot be edited.
+    pub readonly: bool,
+    /// The text fails validation (in notify mode): mark the field.
+    pub invalid: bool,
+    /// Buttons on the right side; the text is clipped before them.
+    pub buttons: &'a [InputButton],
+}
+
+/// What a button on the side of an input does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum InputButtonKind {
+    /// Empties the field.
+    Clear,
+    /// Shows or hides a password.
+    Reveal,
+    /// Shows that caps lock is on; an indicator, not clickable.
+    CapsLock,
+}
+
+/// A button on the side of an input, as drawn by
+/// [`Theme::draw_input_button`].
+#[derive(Clone, Copy, Debug)]
+pub struct InputButton {
+    pub kind: InputButtonKind,
+    pub rect: Rect,
+    pub hovered: bool,
+    pub pressed: bool,
+    pub enabled: bool,
+    /// For [`InputButtonKind::Reveal`]: the password is shown.
+    pub revealed: bool,
+    /// The input is read-only (its background differs).
+    pub readonly: bool,
 }
 
 /// A text label, as drawn by [`Theme::draw_label`].
@@ -753,6 +791,21 @@ pub trait Theme {
         self.palette().surface
     }
 
+    /// Color for errors, such as invalid input.
+    fn error(&self) -> Color {
+        Color::rgb(0xB3, 0x26, 0x1E)
+    }
+
+    /// Color for warnings.
+    fn warning(&self) -> Color {
+        Color::rgb(0xB2, 0x6A, 0x00)
+    }
+
+    /// Color for success, such as valid input.
+    fn success(&self) -> Color {
+        Color::rgb(0x2E, 0x7D, 0x32)
+    }
+
     fn background(&self) -> Color {
         self.palette().background
     }
@@ -896,8 +949,23 @@ pub trait Theme {
     }
 
     /// Draws a single-line input field.
+    /// Draws a single-line input. A read-only one sits on the window
+    /// background instead of the editable surface (as classic toolkits do)
+    /// and its caret is muted. Invalid text (notify validation) tints the
+    /// field and outlines it in the error color. Selected text sits on the
+    /// accent color while focused, on a muted background otherwise.
     fn draw_input(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &InputSpec<'_>) {
-        let background = self.surface();
+        let background = if spec.readonly {
+            self.background()
+        } else {
+            self.surface()
+        };
+        // Invalid text tints the field towards the error color.
+        let background = if spec.invalid {
+            Color::lerp(background, self.error(), 0.15)
+        } else {
+            background
+        };
         rasterizer.fill_round_rect(rect, self.radius(), background);
         self.draw_frame(
             rasterizer as &mut dyn Painter,
@@ -905,6 +973,9 @@ pub trait Theme {
             FrameKind::Normal,
             spec.focused,
         );
+        if spec.invalid {
+            rasterizer.stroke_round_rect(rect, self.radius(), self.error(), 1.5);
+        }
 
         let inner = rect.inset_all(1.0);
         let text_color = if spec.enabled {
@@ -923,20 +994,178 @@ pub trait Theme {
             text_color
         };
 
-        let text_x = inner.x + 4.0;
-        let text_y = inner.y + (inner.height - spec.text_size.height) * 0.5;
-        rasterizer.push_clip(inner);
+        let buttons: Vec<Rect> = spec.buttons.iter().map(|button| button.rect).collect();
+        let area = self.input_text_rect(rect, &buttons);
+        let text_x = area.x - spec.scroll;
+        let text_y = area.y + (area.height - spec.text_size.height) * 0.5;
+        // The selection: accent behind the text, its text redrawn in the
+        // accent's text color. Without focus it stays, muted.
+        let highlight = spec.selection.and_then(|(from, to)| {
+            let left = (text_x + from).max(area.x);
+            let right = (text_x + to).min(area.right());
+            (right > left).then(|| Rect::new(left, inner.y + 3.0, right - left, inner.height - 6.0))
+        });
+        if let Some(highlight) = highlight {
+            let color = if spec.focused {
+                self.accent()
+            } else {
+                self.surface_pressed()
+            };
+            rasterizer.fill_rect(highlight, color);
+        }
+        rasterizer.push_clip(area);
         rasterizer.draw_text(shown, Point::new(text_x, text_y), &spec.font, shown_color);
         rasterizer.pop_clip();
+        if let (Some(highlight), true) = (highlight, spec.focused) {
+            rasterizer.push_clip(highlight);
+            rasterizer.draw_text(
+                shown,
+                Point::new(text_x, text_y),
+                &spec.font,
+                self.palette().accent_text,
+            );
+            rasterizer.pop_clip();
+        }
+        for button in spec.buttons {
+            self.draw_input_button(rasterizer, button);
+        }
 
-        if spec.focused {
-            let cx = text_x + spec.cursor_x;
+        let cx = text_x + spec.cursor_x;
+        if spec.focused && cx >= area.x - 1.0 && cx <= area.right() + 1.0 {
+            let caret = if spec.readonly {
+                self.text_muted()
+            } else {
+                text_color
+            };
             rasterizer.draw_line(
                 Point::new(cx, inner.y + 4.0),
                 Point::new(cx, inner.bottom() - 4.0),
-                text_color,
+                caret,
                 1.0,
             );
+        }
+    }
+
+    /// Where an input's text goes inside `rect`: inset from the frame and
+    /// ending a little before the side `buttons` (their rectangles), so text
+    /// never runs under them. Longer text scrolls within it.
+    fn input_text_rect(&self, rect: Rect, buttons: &[Rect]) -> Rect {
+        const PAD: f32 = 4.0;
+        let inner = rect.inset_all(1.0);
+        let left = inner.x + PAD;
+        let right = buttons
+            .iter()
+            .map(|button| button.x - PAD)
+            .fold(inner.right() - PAD, f32::min);
+        Rect::new(left, inner.y, (right - left).max(0.0), inner.height)
+    }
+
+    /// Size of the (square) buttons on the side of an input.
+    fn input_button_size(&self) -> f32 {
+        18.0
+    }
+
+    /// The character a password field shows for each character typed.
+    fn password_mask(&self) -> char {
+        '\u{2022}'
+    }
+
+    /// Draws the caps lock indicator of an input: an upward chevron over a
+    /// bar, in the full text color.
+    fn draw_caps_lock_indicator(&self, rasterizer: &mut dyn TextRasterizer, button: &InputButton) {
+        let rect = button.rect;
+        let center = rect.center();
+        let color = if button.enabled {
+            self.text()
+        } else {
+            self.text_muted()
+        };
+        let arm = rect.width * 0.28;
+        let top = center.y - arm;
+        let base = center.y + arm * 0.2;
+        rasterizer.draw_line(
+            Point::new(center.x - arm, base),
+            Point::new(center.x, top),
+            color,
+            1.5,
+        );
+        rasterizer.draw_line(
+            Point::new(center.x, top),
+            Point::new(center.x + arm, base),
+            color,
+            1.5,
+        );
+        let bar = center.y + arm * 0.9;
+        rasterizer.draw_line(
+            Point::new(center.x - arm * 0.7, bar),
+            Point::new(center.x + arm * 0.7, bar),
+            color,
+            1.5,
+        );
+    }
+
+    /// Draws a button on the side of an input: a cross for clear, an eye
+    /// for reveal (struck through while the password is hidden), and an
+    /// indicator from [`Theme::draw_caps_lock_indicator`]. Hovering shades a
+    /// round background behind the buttons.
+    fn draw_input_button(&self, rasterizer: &mut dyn TextRasterizer, button: &InputButton) {
+        let rect = button.rect;
+        let mut background = if button.readonly {
+            self.background()
+        } else {
+            self.surface()
+        };
+        if button.enabled && (button.hovered || button.pressed) {
+            background = if button.pressed {
+                self.surface_pressed()
+            } else {
+                self.surface_hover()
+            };
+            rasterizer.fill_round_rect(rect, rect.width.min(rect.height) / 2.0, background);
+        }
+        let color = if button.enabled && button.hovered {
+            self.text()
+        } else {
+            self.text_muted()
+        };
+        let center = rect.center();
+        match button.kind {
+            InputButtonKind::Clear => {
+                let arm = rect.width * 0.22;
+                rasterizer.draw_line(
+                    Point::new(center.x - arm, center.y - arm),
+                    Point::new(center.x + arm, center.y + arm),
+                    color,
+                    1.5,
+                );
+                rasterizer.draw_line(
+                    Point::new(center.x + arm, center.y - arm),
+                    Point::new(center.x - arm, center.y + arm),
+                    color,
+                    1.5,
+                );
+            }
+            InputButtonKind::CapsLock => self.draw_caps_lock_indicator(rasterizer, button),
+            InputButtonKind::Reveal => {
+                let (w, h) = (rect.width * 0.8, rect.height * 0.5);
+                let eye = Rect::new(center.x - w / 2.0, center.y - h / 2.0, w, h);
+                rasterizer.fill_ellipse(eye, color);
+                rasterizer.fill_ellipse(eye.inset_all(1.5), background);
+                let pupil = rect.height * 0.22;
+                rasterizer.fill_ellipse(
+                    Rect::new(center.x - pupil / 2.0, center.y - pupil / 2.0, pupil, pupil),
+                    color,
+                );
+                if !button.revealed {
+                    let arm = rect.width * 0.35;
+                    rasterizer.draw_line(
+                        Point::new(center.x - arm, center.y + arm),
+                        Point::new(center.x + arm, center.y - arm),
+                        color,
+                        1.5,
+                    );
+                }
+            }
         }
     }
 

@@ -204,6 +204,11 @@ impl Theme for Windows95Theme {
         20.0
     }
 
+    /// Classic password fields show asterisks.
+    fn password_mask(&self) -> char {
+        '*'
+    }
+
     /// The classic trackbar thumb: narrow along the groove, tall across.
     fn slider_metrics(&self) -> SliderMetrics {
         SliderMetrics {
