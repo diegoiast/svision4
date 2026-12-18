@@ -3271,10 +3271,11 @@ fn set_value_does_not_fire_on_change() {
 
 // ---- Input: password mode and side buttons ----
 
-/// Records the strings drawn.
+/// Records the strings drawn, and where.
 #[derive(Default)]
 struct TextRecorder {
     texts: Vec<String>,
+    origins: Vec<Point>,
 }
 
 impl Painter for TextRecorder {
@@ -3291,8 +3292,9 @@ impl Painter for TextRecorder {
 }
 
 impl TextRasterizer for TextRecorder {
-    fn draw_text(&mut self, text: &str, _origin: Point, _font: &FontSpec, _color: Color) {
+    fn draw_text(&mut self, text: &str, origin: Point, _font: &FontSpec, _color: Color) {
         self.texts.push(text.to_string());
+        self.origins.push(origin);
     }
 }
 
@@ -5325,4 +5327,147 @@ fn losing_focus_sends_focus_out() {
     assert_eq!(count.get(), 0);
     click(&ui, second.bounds().center());
     assert_eq!(count.get(), 1);
+}
+
+// ---- StatusBar ----
+
+#[test]
+fn appear_types_the_text_in_by_characters() {
+    let effect = AppearEffect::new(ms(250));
+    let text = "שלום 世界";
+    assert_eq!(effect.apply(text, ms(0)), "");
+    assert_eq!(effect.apply(text, ms(260)), "ש");
+    assert_eq!(effect.apply(text, ms(1300)), "שלום ");
+    assert!(!effect.is_done(text, ms(1300)));
+    assert!(effect.is_done(text, ms(7 * 250)));
+    assert_eq!(effect.interval(), ms(250));
+    assert_eq!(
+        AppearEffect::new(ms(1)).interval(),
+        ms(16),
+        "at most ~60 frames a second"
+    );
+}
+
+#[test]
+fn spinner_turns_while_the_text_types_in() {
+    let effect = SpinnerEffect::new(ms(100));
+    assert_eq!(effect.apply("日本", ms(0)), " /");
+    assert_eq!(effect.apply("日本", ms(110)), " |");
+    assert_eq!(effect.apply("日本", ms(260)), "日 \\");
+    assert_eq!(effect.apply("日本", ms(310)), "日 -");
+    assert_eq!(effect.apply("日本", ms(410)), "日 /");
+    assert!(effect.is_done("日本", ms(500)));
+    assert_eq!(effect.interval(), ms(100));
+}
+
+#[test]
+fn pulse_fills_with_stars_then_reveals() {
+    let effect = PulseEffect::new(ms(100));
+    let frames: Vec<String> = (0..6)
+        .map(|step| effect.apply("añb", ms(step * 100 + 10)))
+        .collect();
+    assert_eq!(frames, ["*", "**", "***", "a**", "añ*", "añb"]);
+    assert!(!effect.is_done("añb", ms(510)));
+    assert!(effect.is_done("añb", ms(600)));
+    assert_eq!(effect.apply("", ms(0)), "");
+}
+
+fn status_bar(ui: &Ui, bar: StatusBar) -> TypedWidgetHandle<StatusBar> {
+    ui.set_size(Size::new(600.0, 100.0));
+    let root = ui.set_root(Column::new().padding(0.0).margin(0.0));
+    let bar = ui
+        .add_child(&root, bar)
+        .cast::<StatusBar>()
+        .expect("status bar");
+    ui.layout();
+    bar
+}
+
+#[test]
+fn status_bar_draws_its_visible_sections_in_order() {
+    let ui = Ui::new();
+    let mut bar = StatusBar::new();
+    bar.add_section("status", "Ready");
+    bar.add_section("line", "Line 1");
+    bar.add_section("mode", "INS");
+    let bar = status_bar(&ui, bar);
+    assert_eq!(drawn_texts(&ui), ["Ready", "Line 1", "INS"]);
+
+    bar.edit(|b: &mut StatusBar| {
+        b.add_section("line", "Line 2");
+        b.section_mut("mode").expect("mode").hide();
+    });
+    assert_eq!(drawn_texts(&ui), ["Ready", "Line 2"], "same id: replaced");
+
+    bar.edit(|b: &mut StatusBar| {
+        b.remove_section("status");
+        b.section_mut("mode").expect("mode").show();
+    });
+    assert_eq!(drawn_texts(&ui), ["Line 2", "INS"]);
+    assert_eq!(
+        bar.with(|b: &StatusBar| b
+            .sections()
+            .iter()
+            .map(|s| s.id().to_string())
+            .collect::<Vec<_>>()),
+        ["line", "mode"]
+    );
+    bar.edit(|b: &mut StatusBar| b.clear());
+    assert!(drawn_texts(&ui).is_empty());
+}
+
+#[test]
+fn status_bar_sections_sit_left_to_right_within_the_bar() {
+    let ui = Ui::new();
+    let mut bar = StatusBar::new();
+    bar.add_section("a", "First");
+    bar.add_section("b", "Second");
+    let bar = status_bar(&ui, bar);
+    let bounds = bar.bounds();
+    assert!(
+        bounds.height > 0.0 && bounds.width == 600.0,
+        "full width: {bounds:?}"
+    );
+    let mut recorder = TextRecorder::default();
+    ui.paint(&mut recorder);
+    let origins = recorder.origins;
+    assert_eq!(origins.len(), 2);
+    assert!(origins[0].x >= bounds.x && origins[0].x < origins[1].x);
+    assert!(origins
+        .iter()
+        .all(|p| p.y >= bounds.y && p.y < bounds.bottom()));
+}
+
+#[test]
+fn status_bar_effects_animate_through_auto_repeat() {
+    let ui = Ui::new();
+    let mut bar = StatusBar::new();
+    bar.add_section("status", "Ready");
+    bar.add_section("progress", "Connecting...").appear(ms(250));
+    status_bar(&ui, bar);
+    let start = std::time::Instant::now();
+
+    let next = ui.process_auto_repeat(start + ms(560));
+    assert_eq!(drawn_texts(&ui), ["Ready", "Co"]);
+    assert!(next.is_some(), "more frames to come");
+    assert!(ui.take_dirty(), "asks for a repaint");
+
+    let next = ui.process_auto_repeat(start + ms(60_000));
+    assert_eq!(drawn_texts(&ui), ["Ready", "Connecting..."]);
+    assert!(next.is_none(), "done: no more frames");
+    let _ = ui.take_dirty();
+    assert_eq!(ui.process_auto_repeat(start + ms(61_000)), None);
+    assert!(!ui.take_dirty(), "nothing to repaint once done");
+}
+
+#[test]
+fn hidden_sections_do_not_animate() {
+    let ui = Ui::new();
+    let mut bar = StatusBar::new();
+    bar.add_section("work", "Processing")
+        .spinner(ms(100))
+        .hide();
+    status_bar(&ui, bar);
+    assert_eq!(ui.process_auto_repeat(std::time::Instant::now()), None);
+    assert!(drawn_texts(&ui).is_empty());
 }

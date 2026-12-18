@@ -1361,6 +1361,11 @@ fn process_auto_repeat_node(ui: &Ui, id: WidgetId, now: Instant, next: &mut Opti
             handled_deadline = Some(deadline);
         }
     }
+    if let Some(status_bar) = widget.as_any_mut().downcast_mut::<crate::StatusBar>() {
+        if let Some(deadline) = status_bar.animation_tick(&mut ctx, now) {
+            handled_deadline = Some(deadline);
+        }
+    }
     if let Some(spin_box) = widget.as_any_mut().downcast_mut::<crate::SpinBox>() {
         if let Some(deadline) = spin_box.auto_repeat_tick(&mut ctx, now) {
             handled_deadline = Some(deadline);

@@ -344,6 +344,42 @@ pub fn slider_groove_rect(rect: Rect, orientation: Orientation, metrics: SliderM
     }
 }
 
+/// How a status bar lays out its sections; see
+/// [`Theme::status_bar_metrics`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StatusBarMetrics {
+    /// Before the first section.
+    pub margin: f32,
+    /// Between sections.
+    pub gap: f32,
+    /// Inside a section, left and right of its text.
+    pub section_padding: f32,
+    /// Above and below a section, inside the bar.
+    pub section_inset: f32,
+    /// Above and below the text: the bar's height is a line plus twice this.
+    pub vertical_padding: f32,
+}
+
+/// One section of a status bar, laid out.
+#[derive(Clone, Copy, Debug)]
+pub struct StatusSectionSpec<'a> {
+    /// The text as shown now (an effect may show part of it).
+    pub text: &'a str,
+    pub text_size: Size,
+    /// Where the section is: sized for its whole text.
+    pub rect: Rect,
+}
+
+/// A status bar, as drawn by [`Theme::draw_status_bar`].
+#[derive(Clone, Debug)]
+pub struct StatusBarSpec<'a> {
+    /// The visible sections, left to right.
+    pub sections: &'a [StatusSectionSpec<'a>],
+    pub font: FontSpec,
+    pub enabled: bool,
+    pub window_active: bool,
+}
+
 /// A progress bar, as drawn by [`Theme::draw_progress_bar`].
 #[derive(Clone, Copy, Debug)]
 pub struct ProgressBarSpec {
@@ -1236,6 +1272,29 @@ pub trait Theme {
 
     /// Draws a progress bar: a rounded track with the done part filled in
     /// the accent color.
+    /// Status bar layout: text sections left to right, 16 apart, with no
+    /// frames, as svision3 has it.
+    fn status_bar_metrics(&self) -> StatusBarMetrics {
+        StatusBarMetrics {
+            margin: 4.0,
+            gap: 16.0,
+            section_padding: 0.0,
+            section_inset: 0.0,
+            vertical_padding: 3.0,
+        }
+    }
+
+    /// Draws a status bar: the window background, and each section's text.
+    fn draw_status_bar(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &StatusBarSpec,
+    ) {
+        rasterizer.fill_rect(rect, self.background());
+        draw_status_texts(self, rasterizer, spec);
+    }
+
     fn draw_progress_bar(
         &self,
         rasterizer: &mut dyn TextRasterizer,
@@ -1626,5 +1685,32 @@ pub(crate) fn draw_dotted_rect(rasterizer: &mut dyn Painter, rect: Rect, color: 
             width,
         );
         y += dash + gap;
+    }
+}
+
+/// Draws the texts of a status bar's sections, vertically centred, after
+/// the section padding. For [`Theme::draw_status_bar`] implementations.
+pub fn draw_status_texts<T: Theme + ?Sized>(
+    theme: &T,
+    rasterizer: &mut dyn TextRasterizer,
+    spec: &StatusBarSpec,
+) {
+    let padding = theme.status_bar_metrics().section_padding;
+    let color = if spec.enabled {
+        theme.text()
+    } else {
+        theme.text_muted()
+    };
+    for section in spec.sections {
+        let rect = section.rect;
+        let y = rect.y + (rect.height - section.text_size.height) * 0.5;
+        rasterizer.push_clip(rect);
+        rasterizer.draw_text(
+            section.text,
+            Point::new(rect.x + padding, y),
+            &spec.font,
+            color,
+        );
+        rasterizer.pop_clip();
     }
 }

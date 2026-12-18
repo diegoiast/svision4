@@ -33,7 +33,7 @@ fn section_title(ui: &Ui, parent: &WidgetHandle, text: &str) {
 fn build(ui: &Ui) {
     let root = ui.set_root(Column::new().spacing(0.0).padding(0.0).margin(0.0));
 
-    // MenuBar / Toolbar / StatusBar are missing in svision4.
+    // MenuBar / Toolbar are missing in svision4.
     placeholder(ui, &root, "MenuBar");
     placeholder(ui, &root, "Toolbar");
 
@@ -69,7 +69,18 @@ fn build(ui: &Ui) {
     build_views_tab(ui, &tabs.handle());
     build_layout_tab(ui, &tabs.handle());
 
-    placeholder(ui, &root, "StatusBar");
+    let mut status_bar = StatusBar::new();
+    status_bar.add_section("status", "Ready");
+    status_bar
+        .add_section("progress", "Connecting...")
+        .appear(Duration::from_millis(250));
+    status_bar
+        .add_section("work", "Processing")
+        .spinner(Duration::from_millis(100));
+    status_bar
+        .add_section("pulse", "Scanning")
+        .pulse(Duration::from_millis(100));
+    ui.add_child(&root, status_bar);
 }
 
 fn build_main_tab(ui: &Ui, tabs: &WidgetHandle) {

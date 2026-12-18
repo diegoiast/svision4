@@ -15,6 +15,7 @@ mod scrollbar;
 mod slider;
 mod spacer;
 mod spinbox;
+mod statusbar;
 mod stack;
 mod tabbar;
 mod tabwidget;
@@ -37,6 +38,9 @@ pub use scrollbar::{Orientation, ScrollBar};
 pub use slider::Slider;
 pub use spacer::Spacer;
 pub use spinbox::SpinBox;
+pub use statusbar::{
+    AppearEffect, PulseEffect, SpinnerEffect, StatusBar, StatusSection, TextEffect,
+};
 pub use stack::Stack;
 pub use tabbar::{TabBar, TAB_HEIGHT};
 pub use tabwidget::TabWidget;

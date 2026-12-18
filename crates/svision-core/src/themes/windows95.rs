@@ -7,8 +7,8 @@ use crate::{
     text::TextRasterizer,
     theme::{
         slider_groove_rect, slider_handle_rect, BaseTheme, FrameKind, Palette,
-        ProgressBarSpec, RadioButtonSpec, SliderMetrics, SliderSpec, TabOrientation, TabSpec,
-        Theme,
+        draw_status_texts, ProgressBarSpec, RadioButtonSpec, SliderMetrics, SliderSpec,
+        StatusBarMetrics, StatusBarSpec, TabOrientation, TabSpec, Theme,
     },
     Color, FontSpec, Point, Rect,
 };
@@ -260,6 +260,56 @@ impl Theme for Windows95Theme {
     }
 
     /// Classic progress bar: a sunken well filled with separate blocks.
+    fn status_bar_metrics(&self) -> StatusBarMetrics {
+        StatusBarMetrics {
+            margin: 2.0,
+            gap: 2.0,
+            section_padding: 4.0,
+            section_inset: 2.0,
+            vertical_padding: 5.0,
+        }
+    }
+
+    /// Each section in a sunken panel, like Windows 95.
+    fn draw_status_bar(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &StatusBarSpec,
+    ) {
+        let p = self.palette();
+        rasterizer.fill_rect(rect, p.background);
+        for section in spec.sections {
+            let r = section.rect;
+            let (left, top, right, bottom) = (r.x, r.y, r.right() - 1.0, r.bottom() - 1.0);
+            rasterizer.draw_line(
+                Point::new(left, top),
+                Point::new(right, top),
+                p.frame_shadow,
+                1.0,
+            );
+            rasterizer.draw_line(
+                Point::new(left, top),
+                Point::new(left, bottom),
+                p.frame_shadow,
+                1.0,
+            );
+            rasterizer.draw_line(
+                Point::new(left, bottom),
+                Point::new(right, bottom),
+                p.frame_highlight,
+                1.0,
+            );
+            rasterizer.draw_line(
+                Point::new(right, top),
+                Point::new(right, bottom),
+                p.frame_highlight,
+                1.0,
+            );
+        }
+        draw_status_texts(self, rasterizer, spec);
+    }
+
     fn draw_progress_bar(
         &self,
         rasterizer: &mut dyn TextRasterizer,
