@@ -364,10 +364,14 @@ where
             });
         }
 
+        // Measured with the system's clock: these are real durations.
+        let painting = std::time::Instant::now();
         ui.paint(backend.rasterizer());
+        let blitting = std::time::Instant::now();
         if let Err(error) = backend.present() {
             eprintln!("svision: present failed: {error}");
         }
+        ui.record_frame(blitting - painting, blitting.elapsed());
     }
 
     fn handle_window_event(&mut self, event_loop: &ActiveEventLoop, event: WindowEvent) {

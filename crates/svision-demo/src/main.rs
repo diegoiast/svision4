@@ -50,6 +50,7 @@ fn build(ui: &Ui) {
     placeholder(ui, &root, "Toolbar");
 
     let debug_ui = ui.clone();
+    let stats_ui = ui.clone();
     let tabs = ui
         .add_child(
             &root,
@@ -63,13 +64,18 @@ fn build(ui: &Ui) {
             ])
             .orientation(TabOrientation::WestVertical)
             .movable(false)
-            .trailing(
+            .trailing(CheckboxColumn::new(vec![
                 Checkbox::new("Layout debug").on_change(move |state, _ctx| {
                     let on = matches!(state, CheckState::Checked);
                     debug_ui.set_layout_debug(on);
                     eprintln!("[demo] layout debug: {on}");
                 }),
-            ),
+                Checkbox::new("Print statistics").on_change(move |state, _ctx| {
+                    let on = matches!(state, CheckState::Checked);
+                    stats_ui.set_statistics_enabled(on);
+                    eprintln!("[demo] print statistics: {on}");
+                }),
+            ])),
         )
         .cast::<TabWidget>()
         .expect("tab widget");
@@ -93,6 +99,102 @@ fn build(ui: &Ui) {
         .add_section("pulse", "Scanning")
         .pulse(Duration::from_millis(100));
     ui.add_child(&root, status_bar);
+}
+
+/// Checkboxes stacked in a column, for the tab widget's trailing corner: it
+/// holds one widget, which is not part of the widget tree, so a layout of
+/// tree children cannot go there.
+struct CheckboxColumn {
+    checkboxes: Vec<Checkbox>,
+    /// Each checkbox's height, from the last measure.
+    heights: Vec<f32>,
+    /// Where the pointer was last seen over the column.
+    pointer: Option<Point>,
+    /// The theme's padding around the column and spacing between the
+    /// checkboxes, as a `Column` has them; from the last measure.
+    padding: Insets,
+    spacing: f32,
+}
+
+impl CheckboxColumn {
+    fn new(checkboxes: Vec<Checkbox>) -> Self {
+        Self {
+            checkboxes,
+            heights: Vec::new(),
+            pointer: None,
+            padding: Insets::ZERO,
+            spacing: 0.0,
+        }
+    }
+
+    /// The checkbox rectangles, top to bottom inside `bounds`.
+    fn rects(&self, bounds: Rect) -> impl Iterator<Item = Rect> + '_ {
+        let content = bounds.inset(self.padding);
+        self.heights.iter().scan(content.y, move |y, &height| {
+            let rect = Rect::new(content.x, *y, content.width, height);
+            *y += height + self.spacing;
+            Some(rect)
+        })
+    }
+}
+
+impl Widget for CheckboxColumn {
+    fn measure(&mut self, ctx: &mut MeasureCtx, available: Size) -> Size {
+        let sizes: Vec<Size> = self
+            .checkboxes
+            .iter_mut()
+            .map(|checkbox| checkbox.measure(ctx, available))
+            .collect();
+        self.heights = sizes.iter().map(|size| size.height).collect();
+        let theme = ctx.theme();
+        self.padding = Insets::all(theme.padding());
+        self.spacing = theme.spacing();
+        let gaps = sizes.len().saturating_sub(1) as f32 * self.spacing;
+        let content = sizes.iter().fold(Size::ZERO, |total, size| {
+            Size::new(total.width.max(size.width), total.height + size.height)
+        });
+        Size::new(
+            content.width + self.padding.horizontal(),
+            content.height + gaps + self.padding.vertical(),
+        )
+    }
+
+    fn paint(&self, ctx: &mut PaintCtx) {
+        for (checkbox, bounds) in self.checkboxes.iter().zip(self.rects(ctx.bounds)) {
+            let mut state = ctx.state;
+            // The corner has one hover state for all of it: show it only on
+            // the checkbox under the pointer.
+            let under = self.pointer.is_some_and(|p| bounds.contains(p));
+            if !under {
+                state.interaction = ButtonState::Normal;
+            }
+            let mut child = PaintCtx {
+                rasterizer: &mut *ctx.rasterizer,
+                ui: ctx.ui,
+                theme: ctx.theme.clone(),
+                bounds,
+                state,
+            };
+            checkbox.paint(&mut child);
+        }
+    }
+
+    fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {
+        if let Event::CursorMoved { position } = event {
+            self.pointer = Some(*position);
+        }
+        let bounds = ctx.bounds;
+        let rects: Vec<Rect> = self.rects(bounds).collect();
+        let mut handled = false;
+        for (checkbox, rect) in self.checkboxes.iter_mut().zip(rects) {
+            ctx.bounds = rect;
+            handled |= checkbox.event(ctx, event);
+        }
+        ctx.bounds = bounds;
+        handled
+    }
+
+    impl_widget_any!();
 }
 
 fn build_main_tab(ui: &Ui, tabs: &WidgetHandle) {

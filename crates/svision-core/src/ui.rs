@@ -8,6 +8,7 @@ use crate::{
     clipboard::{Clipboard, MemoryClipboard},
     event::Event,
     image::ImageCodecs,
+    stats::{FrameStatistics, StatisticsState},
     text::{ApproxTextEngine, FontSpec, TextEngine, TextRasterizer},
     theme::Theme,
     time::{Clock, Duration, Instant, SystemClock},
@@ -73,6 +74,8 @@ pub(crate) struct UiInner {
     caps_lock: bool,
     platform_name: String,
     painter_name: String,
+    /// Collected while statistics are enabled, logged by the timer.
+    statistics: Option<(StatisticsState, TimerId)>,
     modifiers: Modifiers,
     clipboard: Rc<dyn Clipboard>,
     clock: Rc<dyn Clock>,
@@ -127,6 +130,7 @@ impl Ui {
                 caps_lock: false,
                 platform_name: "none".into(),
                 painter_name: "none".into(),
+                statistics: None,
                 modifiers: Modifiers::NONE,
                 clipboard: Rc::new(MemoryClipboard::default()),
                 clock: Rc::new(SystemClock),
@@ -443,6 +447,67 @@ impl Ui {
     /// Called by the host.
     pub fn set_painter_name(&self, name: &str) {
         self.inner.borrow_mut().painter_name = name.to_string();
+    }
+
+    /// Turns frame statistics on or off. While on, the time each redraw
+    /// took to paint and to blit (put on screen), and the time between
+    /// redraws, are averaged and logged once a second, for instance:
+    ///
+    /// ```text
+    /// svision: statistics: 12 redraws in 1.0 s, 83.4 ms apart; blit 0.41 ms, paint 2.31 ms (averages; 40 in all)
+    /// svision: statistics: no redraws in 1.0 s (40 in all)
+    /// ```
+    ///
+    /// The second line is what an idle window should log: nothing redraws
+    /// unless something changed. Logging does not cause redraws.
+    pub fn set_statistics_enabled(&self, enabled: bool) {
+        if enabled == self.statistics_enabled() {
+            return;
+        }
+        if enabled {
+            let now = self.now();
+            let timer = self.start_timer(Duration::from_secs(1), true, |ui| ui.log_statistics());
+            self.inner.borrow_mut().statistics = Some((StatisticsState::new(now), timer));
+        } else {
+            let taken = self.inner.borrow_mut().statistics.take();
+            if let Some((_, timer)) = taken {
+                self.stop_timer(timer);
+            }
+        }
+    }
+
+    pub fn statistics_enabled(&self) -> bool {
+        self.inner.borrow().statistics.is_some()
+    }
+
+    /// The statistics of the current period so far, while enabled.
+    pub fn frame_statistics(&self) -> Option<FrameStatistics> {
+        let now = self.now();
+        let inner = self.inner.borrow();
+        inner
+            .statistics
+            .as_ref()
+            .map(|(state, _)| state.snapshot(now))
+    }
+
+    /// Called by the host after each redraw: how long painting the widgets
+    /// and blitting the frame to the window took. Does nothing while
+    /// statistics are off.
+    pub fn record_frame(&self, paint: Duration, blit: Duration) {
+        let now = self.now();
+        if let Some((state, _)) = &mut self.inner.borrow_mut().statistics {
+            state.record(now, paint, blit);
+        }
+    }
+
+    /// Logs the period's statistics and starts the next one.
+    fn log_statistics(&self) {
+        let now = self.now();
+        let mut inner = self.inner.borrow_mut();
+        if let Some((state, _)) = &mut inner.statistics {
+            eprintln!("svision: statistics: {}", state.snapshot(now));
+            state.restart(now);
+        }
     }
 
     /// Whether caps lock is on, as last reported by the host with
