@@ -116,6 +116,7 @@ impl KeyPlatform {
 pub struct TextKeyBindings {
     bindings: Vec<(Key, Modifiers, EditAction)>,
     word_forward_stop: WordStop,
+    platform: KeyPlatform,
 }
 
 impl TextKeyBindings {
@@ -124,6 +125,7 @@ impl TextKeyBindings {
         Self {
             bindings: Vec::new(),
             word_forward_stop: WordStop::End,
+            platform: KeyPlatform::native(),
         }
     }
 
@@ -190,6 +192,7 @@ impl TextKeyBindings {
                 bindings.word_forward_stop = WordStop::End;
             }
         }
+        bindings.platform = platform;
         bindings
     }
 
@@ -219,6 +222,23 @@ impl TextKeyBindings {
 
     pub fn word_forward_stop(&self) -> WordStop {
         self.word_forward_stop
+    }
+
+    /// Whose conventions the bindings follow; widgets give their commands
+    /// (Copy, Paste, ..) that platform's shortcuts. The program's own for
+    /// [`empty`](Self::empty).
+    pub fn platform(&self) -> KeyPlatform {
+        self.platform
+    }
+
+    /// The keys bound to `action`, in the order they were bound; for the
+    /// shortcuts of the matching [`StandardAction`](crate::StandardAction).
+    pub fn shortcuts_for(&self, action: EditAction) -> Vec<crate::Shortcut> {
+        self.bindings
+            .iter()
+            .filter(|(_, _, bound)| *bound == action)
+            .map(|(key, modifiers, _)| crate::Shortcut::new(*modifiers, *key))
+            .collect()
     }
 
     /// What pressing `key` with `modifiers` does, if anything.

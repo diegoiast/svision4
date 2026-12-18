@@ -23,6 +23,7 @@ pub enum Key {
     Escape,
     Backspace,
     Delete,
+    Insert,
     Left,
     Right,
     Up,

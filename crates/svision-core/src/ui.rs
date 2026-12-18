@@ -91,6 +91,8 @@ pub(crate) struct UiInner {
     clock: Rc<dyn Clock>,
     image_codecs: Rc<ImageCodecs>,
     tooltip: crate::tooltip::TooltipState,
+    /// The program's actions ([`Ui::add_action`]).
+    actions: Vec<crate::Action>,
 }
 
 /// The retained widget tree.
@@ -118,8 +120,10 @@ impl Default for Ui {
 }
 
 impl Ui {
+    /// An empty tree, with the actions every window has: Focus Next (Tab)
+    /// and Focus Previous (Shift+Tab).
     pub fn new() -> Self {
-        Self {
+        let ui = Self {
             inner: Rc::new(RefCell::new(UiInner {
                 widgets: HashMap::new(),
                 nodes: HashMap::new(),
@@ -149,8 +153,21 @@ impl Ui {
                 clock: Rc::new(SystemClock),
                 image_codecs: Rc::new(ImageCodecs::new()),
                 tooltip: Default::default(),
+                actions: Vec::new(),
             })),
-        }
+        };
+        let platform = crate::KeyPlatform::native();
+        let next = crate::StandardAction::FocusNext.action(platform);
+        ui.add_action(next.on_trigger(|ctx| {
+            let next = ctx.ui.focus_next();
+            ctx.ui.set_focus(next.map(|handle| handle.id()));
+        }));
+        let previous = crate::StandardAction::FocusPrevious.action(platform);
+        ui.add_action(previous.on_trigger(|ctx| {
+            let previous = ctx.ui.focus_previous();
+            ctx.ui.set_focus(previous.map(|handle| handle.id()));
+        }));
+        ui
     }
 
     /// Replaces the whole tree with a single root widget.
@@ -1252,14 +1269,10 @@ impl Ui {
                 }
             }
             Event::KeyDown { key, modifiers } => {
-                if *key == Key::Tab {
-                    let next = if modifiers.shift {
-                        self.focus_previous()
-                    } else {
-                        self.focus_next()
-                    };
-                    self.set_focus(next.map(|handle| handle.id()));
-                } else if let Some(focus) = self.focused() {
+                // Actions first (Tab moves the focus through one).
+                if !self.run_shortcut(*key, *modifiers)
+                    && let Some(focus) = self.focused()
+                {
                     self.deliver_chain(focus, event);
                 }
             }
@@ -1288,14 +1301,23 @@ impl Ui {
     }
 
     fn deliver(&self, id: WidgetId, event: &Event) -> bool {
+        self.with_widget(id, |widget, ctx| widget.event(ctx, event))
+            .unwrap_or(false)
+    }
+
+    /// Runs `f` with widget `id`, taken out of the tree, and a context for
+    /// it. `None` when there is no such widget (or it is already out).
+    pub(crate) fn with_widget<R>(
+        &self,
+        id: WidgetId,
+        f: impl FnOnce(&mut Box<dyn Widget>, &mut EventCtx) -> R,
+    ) -> Option<R> {
         let (mut widget, bounds, enabled, focused, interaction, window_active) = {
             let mut inner = self.inner.borrow_mut();
-            let Some(widget) = inner.widgets.remove(&id) else {
-                return false;
-            };
+            let widget = inner.widgets.remove(&id)?;
             let Some(node) = inner.nodes.get(&id) else {
                 inner.widgets.insert(id, widget);
-                return false;
+                return None;
             };
             let bounds = node.rect;
             let enabled = node.enabled;
@@ -1318,13 +1340,115 @@ impl Ui {
                 layout_debug: self.inner.borrow().layout_debug,
             },
         };
-        let handled = widget.event(&mut ctx, event);
+        let result = f(&mut widget, &mut ctx);
 
         let mut inner = self.inner.borrow_mut();
         if inner.nodes.contains_key(&id) {
             inner.widgets.insert(id, widget);
         }
-        handled
+        Some(result)
+    }
+
+    /// Adds an action of the program's; its shortcuts work anywhere in the
+    /// window, and triggering it calls its callback
+    /// ([`Action::on_trigger`](crate::Action::on_trigger)). See
+    /// [`crate::action`]. Replaces an action with the same id.
+    pub fn add_action(&self, action: crate::Action) {
+        let mut inner = self.inner.borrow_mut();
+        inner.actions.retain(|own| own.id() != action.id());
+        inner.actions.push(action);
+    }
+
+    /// Removes the program's action `id`.
+    pub fn remove_action(&self, id: &str) {
+        let mut inner = self.inner.borrow_mut();
+        inner.actions.retain(|own| own.id() != id);
+    }
+
+    /// Enables or disables the program's action `id`; a disabled action
+    /// takes no keys and cannot be triggered.
+    pub fn set_action_enabled(&self, id: &str, enabled: bool) {
+        let mut inner = self.inner.borrow_mut();
+        for own in inner.actions.iter_mut().filter(|own| own.id() == id) {
+            own.set_enabled(enabled);
+        }
+    }
+
+    /// The program's actions.
+    pub fn actions(&self) -> Vec<crate::Action> {
+        self.inner.borrow().actions.clone()
+    }
+
+    /// Triggers action `id`, as its shortcut would: the focused widget's
+    /// (or a parent's) of that id, else the program's. Returns whether an
+    /// enabled action's callback was called.
+    pub fn trigger_action(&self, id: &str) -> bool {
+        self.run_action(|action| action.id() == id)
+    }
+
+    /// The widgets whose actions a key press reaches: the focused one and
+    /// its parents, enabled.
+    fn action_chain(&self) -> Vec<WidgetId> {
+        let mut chain = Vec::new();
+        let inner = self.inner.borrow();
+        let mut current = inner.focus;
+        while let Some(id) = current {
+            let Some(node) = inner.nodes.get(&id) else {
+                break;
+            };
+            if node.enabled {
+                chain.push(id);
+            }
+            current = node.parent;
+        }
+        chain
+    }
+
+    /// Triggers the first enabled action `wanted` picks; see
+    /// [`crate::action`] for the order.
+    fn run_action(&self, wanted: impl Fn(&crate::Action) -> bool) -> bool {
+        self.run_widget_action(&wanted) || self.run_program_action(&wanted)
+    }
+
+    /// Triggers the first enabled action of the focus chain's widgets
+    /// `wanted` picks.
+    fn run_widget_action(&self, wanted: impl Fn(&crate::Action) -> bool) -> bool {
+        for id in self.action_chain() {
+            let found = {
+                let inner = self.inner.borrow();
+                inner.widgets.get(&id).and_then(|widget| {
+                    widget
+                        .actions()
+                        .into_iter()
+                        .find(|action| action.is_enabled() && wanted(action))
+                })
+            };
+            if let Some(action) = found {
+                let widget = WidgetHandle::new(self.clone(), id);
+                return action.trigger(self, Some(widget));
+            }
+        }
+        false
+    }
+
+    /// Triggers the first enabled action of the program's `wanted` picks.
+    fn run_program_action(&self, wanted: impl Fn(&crate::Action) -> bool) -> bool {
+        let found = {
+            let inner = self.inner.borrow();
+            inner
+                .actions
+                .iter()
+                .find(|action| action.is_enabled() && wanted(action))
+                .cloned()
+        };
+        found.is_some_and(|action| action.trigger(self, None))
+    }
+
+    /// Runs the action a key press is the shortcut of, or the program's
+    /// action it is the mnemonic of (a widget's work only in menus).
+    fn run_shortcut(&self, key: Key, modifiers: Modifiers) -> bool {
+        self.run_action(|action| action.matches_shortcut(key, modifiers))
+            || self.run_program_action(|action| action.matches_mnemonic(key, modifiers))
     }
 }
 
@@ -1361,6 +1485,19 @@ fn alloc_node(inner: &mut UiInner, widget: Box<dyn Widget>, parent: Option<Widge
 pub struct WidgetHandle {
     ui: Ui,
     id: WidgetId,
+}
+
+/// A widget owns a callback ([`crate::Action::connect_with_owner`]) until
+/// it is removed from the tree, or its `Ui` is dropped.
+impl crate::action::ActionOwner for WidgetHandle {
+    fn alive(&self) -> Rc<dyn Fn() -> bool> {
+        let ui = Rc::downgrade(&self.ui.inner);
+        let id = self.id;
+        Rc::new(move || {
+            ui.upgrade()
+                .is_some_and(|inner| inner.borrow().nodes.contains_key(&id))
+        })
+    }
 }
 
 impl fmt::Debug for WidgetHandle {
@@ -1517,6 +1654,29 @@ impl WidgetHandle {
         inner.tooltip.set_text(self.id, &text);
     }
 
+    /// The widget's own actions ([`Widget::actions`]), for a menu.
+    pub fn actions(&self) -> Vec<crate::Action> {
+        let inner = self.ui.inner.borrow();
+        inner
+            .widgets
+            .get(&self.id)
+            .map(|widget| widget.actions())
+            .unwrap_or_default()
+    }
+
+    /// The widget's action `id`, shared with the widget: connect callbacks
+    /// to it.
+    pub fn action(&self, id: &str) -> Option<crate::Action> {
+        self.actions().into_iter().find(|action| action.id() == id)
+    }
+
+    /// Triggers the widget's action `id`, as a menu does: calls its
+    /// callback if it is enabled. Returns whether it was called.
+    pub fn trigger_action(&self, id: &str) -> bool {
+        let action = self.actions().into_iter().find(|action| action.id() == id);
+        action.is_some_and(|action| action.trigger(&self.ui, Some(self.clone())))
+    }
+
     /// The tooltip set with [`WidgetHandle::set_tooltip`].
     pub fn tooltip(&self) -> Option<String> {
         let inner = self.ui.inner.borrow();
@@ -1601,6 +1761,12 @@ pub struct TypedWidgetHandle<T: Widget> {
     _marker: PhantomData<fn() -> T>,
 }
 
+impl<T: Widget> crate::action::ActionOwner for TypedWidgetHandle<T> {
+    fn alive(&self) -> Rc<dyn Fn() -> bool> {
+        self.handle.alive()
+    }
+}
+
 impl<T: Widget> Clone for TypedWidgetHandle<T> {
     fn clone(&self) -> Self {
         Self {
@@ -1681,6 +1847,18 @@ impl<T: Widget> TypedWidgetHandle<T> {
 
     pub fn tooltip(&self) -> Option<String> {
         self.handle.tooltip()
+    }
+
+    pub fn actions(&self) -> Vec<crate::Action> {
+        self.handle.actions()
+    }
+
+    pub fn trigger_action(&self, id: &str) -> bool {
+        self.handle.trigger_action(id)
+    }
+
+    pub fn action(&self, id: &str) -> Option<crate::Action> {
+        self.handle.action(id)
     }
 
     pub fn set_enabled(&self, enabled: bool) {

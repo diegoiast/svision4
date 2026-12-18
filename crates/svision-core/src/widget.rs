@@ -5,6 +5,7 @@ use std::any::Any;
 use std::rc::Rc;
 
 use crate::{
+    action::Action,
     button_state::ButtonState,
     event::Event,
     text::TextRasterizer,
@@ -264,6 +265,15 @@ pub trait Widget: Any {
     /// [`crate::cursor`].
     fn cursor_shape(&self, _ctx: &CursorCtx) -> Option<CursorShape> {
         None
+    }
+
+    /// The widget's actions, such as a text field's Cut, Copy, Paste and
+    /// Delete, enabled as they can run now, with callbacks (which get the
+    /// widget in their [`ActionCtx`](crate::ActionCtx)); see
+    /// [`crate::action`]. Asked on each key press while it or a widget
+    /// inside it has the focus, and by menus.
+    fn actions(&self) -> Vec<Action> {
+        Vec::new()
     }
 
     /// The widget's own tooltip, such as its value; `None`: its parent's.

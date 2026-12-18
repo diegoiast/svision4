@@ -27,6 +27,7 @@
 //! );
 //! ```
 
+pub mod action;
 mod backend;
 mod button_state;
 mod clipboard;
@@ -52,6 +53,7 @@ mod widgets;
 pub use backend::GraphicsBackend;
 pub use button_state::{ButtonState, ButtonStateHandler};
 pub use color::Color;
+pub use action::{Action, ActionCtx, ActionOwner, CallbackId, Shortcut, StandardAction};
 pub use event::{Event, Key, Modifiers, MouseButton, DRAG_THRESHOLD};
 pub use geometry::{Insets, Point, Rect, Size};
 pub use image::{Image, ImageCodec, ImageCodecs, ImageError, ImageFilter};
@@ -122,5 +124,6 @@ pub mod prelude {
         TextRasterizer, Theme, TimerId, Clock, Duration, Instant, ManualClock, Image, ImageCodecs, ImageFilter, CursorShape, Scroller, ImageView, Zoom, CursorCtx, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle,
         WidgetId,
         WidgetState, Windows11Theme, Windows95Theme, DRAG_THRESHOLD, TAB_HEIGHT,
+        Action, ActionCtx, ActionOwner, CallbackId, Shortcut, StandardAction,
     };
 }

@@ -4,13 +4,14 @@
 use std::{borrow::Cow, ops::Range};
 
 use crate::{
+    action::{Action, StandardAction},
     impl_widget_any,
     keybindings::{next_word_boundary, prev_word_start, EditAction, TextKeyBindings, WordStop},
     theme::{InputButton, InputButtonKind, InputSpec},
     undo::{UndoCommand, UndoStack},
     widget::{CursorCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
-    CursorShape, Event, FontSpec, Key, Modifiers, MouseButton, Point, Rect, Size, SizePolicy,
-    SizePolicy2D, Theme,
+    CursorShape, Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
+    Theme,
 };
 
 /// An input callback: gets the input (its text, [`Input::is_valid`], ...).
@@ -31,12 +32,18 @@ pub enum ValidationMode {
     Notify,
 }
 
+// FIXME: should be part of the theme
 /// Space between the rightmost side button and the frame.
 const BUTTON_MARGIN: f32 = 4.0;
+// FIXME: should be part of the theme
 /// Space between side buttons.
 const BUTTON_GAP: f32 = 2.0;
+
+// FIXME: this should be defined by the platform
 /// Two presses this close in time and place make a double click.
 const DOUBLE_CLICK_MS: u128 = 400;
+
+// FIXME: unsure... should the platform do this? how do we handle fat fingers on touch interfaces?
 const DOUBLE_CLICK_SLOP: f32 = 4.0;
 
 // FIXME: add menu
@@ -193,6 +200,9 @@ pub struct Input {
     pressed_button: Option<InputButtonKind>,
     /// Last pointer position seen over the field, for hovering the buttons.
     pointer: Option<Point>,
+    /// The field's actions ([`Input::action`]), kept for the field's life
+    /// so callbacks the program connects to them stay.
+    actions: Vec<Action>,
 }
 
 impl Input {
@@ -223,6 +233,101 @@ impl Input {
             scroll: 0.0,
             pressed_button: None,
             pointer: None,
+            actions: Self::new_actions(&TextKeyBindings::native()),
+        }
+    }
+
+    /// The field's actions, in menu order, each with the callback doing
+    /// its edit; the shortcuts are set from the key bindings
+    /// ([`Input::set_key_bindings`]).
+    fn new_actions(bindings: &TextKeyBindings) -> Vec<Action> {
+        let platform = bindings.platform();
+        let action = |standard: StandardAction, edit: Edit| {
+            standard.action(platform).on_trigger(move |ctx| {
+                ctx.with_widget(|input: &mut Input, ctx| input.run_edit(ctx, edit));
+            })
+        };
+        // A move, as its key does without Shift.
+        let move_by = |standard: StandardAction| {
+            let edit = standard.edit_action().expect("a move");
+            standard.action(platform).on_trigger(move |ctx| {
+                ctx.with_widget(|input: &mut Input, ctx| {
+                    input.perform(edit, false);
+                    input.scroll_to_cursor(ctx);
+                    ctx.invalidate();
+                });
+            })
+        };
+        vec![
+            action(StandardAction::Cut, |input, ui| input.cut(ui)),
+            action(StandardAction::Copy, |input, ui| {
+                input.copy(ui);
+                false
+            }),
+            action(StandardAction::Paste, |input, ui| input.paste(ui)),
+            action(StandardAction::Delete, |input, _| input.delete_selection()),
+            action(StandardAction::SelectAll, |input, _| {
+                input.select_all();
+                false
+            }),
+            move_by(StandardAction::MovePreviousWord),
+            move_by(StandardAction::MoveNextWord),
+            move_by(StandardAction::MoveLineStart),
+            move_by(StandardAction::MoveLineEnd),
+        ]
+    }
+
+    /// The field's action `standard` (Cut, Copy, Paste, Delete, Select All,
+    /// or a move: previous or next word, start or end of line), shared:
+    /// connect callbacks to it, change its title, or show it in a menu.
+    /// `None` for an action the field has not. Its shortcuts are the key
+    /// bindings' keys, set again when they change.
+    ///
+    /// ```
+    /// use svision_core::prelude::*;
+    ///
+    /// let input = Input::new();
+    /// input
+    ///     .action(StandardAction::Copy)
+    ///     .unwrap()
+    ///     .connect(|_| println!("copied"));
+    /// ```
+    pub fn action(&self, standard: StandardAction) -> Option<Action> {
+        self.actions
+            .iter()
+            .find(|action| action.id() == standard.id())
+            .cloned()
+    }
+
+    /// Sets the actions' enabled state from the field's: what is selected,
+    /// read only, masked.
+    fn update_actions(&self) {
+        let selected = self.selection().is_some();
+        let editable = !self.readonly;
+        let visible = !self.is_masked();
+        for action in &self.actions {
+            let enabled = match action.id() {
+                StandardAction::SELECT_ALL => !self.text.is_empty(),
+                StandardAction::CUT => editable && visible && selected,
+                StandardAction::COPY => visible && selected,
+                StandardAction::PASTE => editable,
+                StandardAction::DELETE => editable && selected,
+                StandardAction::MOVE_PREVIOUS_WORD
+                | StandardAction::MOVE_NEXT_WORD
+                | StandardAction::MOVE_LINE_START
+                | StandardAction::MOVE_LINE_END => !self.text.is_empty(),
+                _ => action.is_enabled(),
+            };
+            action.set_enabled(enabled);
+        }
+    }
+
+    /// Gives the actions the shortcuts `bindings` give them.
+    fn update_shortcuts(&self, bindings: &TextKeyBindings) {
+        for action in &self.actions {
+            if let Some(standard) = StandardAction::from_id(action.id()) {
+                action.set_shortcuts(standard.shortcuts(bindings));
+            }
         }
     }
 
@@ -790,12 +895,14 @@ impl Input {
     }
 
     /// Sets the keys used for editing; [`TextKeyBindings::native`] by default.
+    /// Sets the key bindings; the actions' shortcuts follow their platform.
     pub fn key_bindings(mut self, bindings: TextKeyBindings) -> Self {
-        self.key_bindings = bindings;
+        self.set_key_bindings(bindings);
         self
     }
 
     pub fn set_key_bindings(&mut self, bindings: TextKeyBindings) {
+        self.update_shortcuts(&bindings);
         self.key_bindings = bindings;
     }
 
@@ -888,23 +995,37 @@ impl Input {
         self.selection().unwrap_or(self.cursor..self.cursor)
     }
 
-    /// Ctrl+C / Ctrl+X / Ctrl+V (also Command on macOS). `None` when the key
-    /// is not one of them, else whether the text changed.
-    fn clipboard_key(&mut self, key: Key, modifiers: Modifiers, ctx: &EventCtx) -> Option<bool> {
-        let command = (modifiers.ctrl || modifiers.meta) && !modifiers.alt && !modifiers.shift;
-        match key {
-            Key::Character(c) if command && c.eq_ignore_ascii_case(&'c') => {
-                self.copy(ctx.ui());
-                Some(false)
-            }
-            Key::Character(c) if command && c.eq_ignore_ascii_case(&'x') => {
-                Some(self.cut(ctx.ui()))
-            }
-            Key::Character(c) if command && c.eq_ignore_ascii_case(&'v') => {
-                Some(self.paste(ctx.ui()))
-            }
-            _ => None,
+    /// Scrolls the text so the cursor shows.
+    fn scroll_to_cursor(&mut self, ctx: &EventCtx) {
+        let theme = ctx.theme();
+        let font = self.font(theme.font_size());
+        let focused = ctx.state.focused && ctx.state.window_active;
+        let caps_lock = Self::caps_lock_shown(focused, ctx.ui());
+        let text_area = self.text_rect(ctx.bounds, theme.as_ref(), caps_lock);
+        self.scroll = self.visible_scroll(ctx.ui(), &font, text_area);
+    }
+
+    /// Runs `edit` for one of the field's actions, then tells of the change
+    /// and redraws.
+    fn run_edit(&mut self, ctx: &mut EventCtx, edit: Edit) {
+        if edit(self, ctx.ui()) {
+            self.notify_change(ctx);
         }
+        self.scroll_to_cursor(ctx);
+        ctx.invalidate();
+    }
+
+    /// Deletes the selected text. Returns whether the text changed;
+    /// refused when read-only, or when blocking validation rejects the
+    /// result.
+    pub fn delete_selection(&mut self) -> bool {
+        if self.readonly {
+            return false;
+        }
+        let Some(range) = self.selection() else {
+            return false;
+        };
+        self.replace(range, "", EditKind::Other)
     }
 
     /// Runs an editing action; `extend` (Shift) makes moves extend the
@@ -1029,7 +1150,18 @@ impl Input {
     }
 }
 
+/// What one of the field's actions does; returns whether the text changed.
+type Edit = fn(&mut Input, &crate::Ui) -> bool;
+
 impl Widget for Input {
+    /// Cut, Copy, Paste, Delete, Select All, and the moves: previous and
+    /// next word, start and end of line ([`Input::action`]), in that
+    /// order, for a menu. A masked password can be neither cut nor copied.
+    fn actions(&self) -> Vec<Action> {
+        self.update_actions();
+        self.actions.clone()
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Fixed)
     }
@@ -1117,12 +1249,7 @@ impl Widget for Input {
         let handled = self.handle_event(ctx, event);
         if handled {
             // Keep the cursor in view after edits, moves, clicks and drags.
-            let theme = ctx.theme();
-            let font = self.font(theme.font_size());
-            let focused = ctx.state.focused && ctx.state.window_active;
-            let caps_lock = Self::caps_lock_shown(focused, ctx.ui());
-            let text_area = self.text_rect(ctx.bounds, theme.as_ref(), caps_lock);
-            self.scroll = self.visible_scroll(ctx.ui(), &font, text_area);
+            self.scroll_to_cursor(ctx);
         }
         handled
     }
@@ -1275,14 +1402,6 @@ impl Input {
                 true
             }
             Event::KeyDown { key, modifiers } => {
-                // FIXME: hardcoded until there are actions with shortcuts.
-                if let Some(changed) = self.clipboard_key(*key, *modifiers, ctx) {
-                    if changed {
-                        self.notify_change(ctx);
-                    }
-                    ctx.invalidate();
-                    return true;
-                }
                 let changed = if let Some(action) = self.key_bindings.action(*key, *modifiers) {
                     self.perform(action, modifiers.shift)
                 } else {
