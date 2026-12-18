@@ -1139,13 +1139,22 @@ impl WidgetHandle {
     }
 
     /// Mutates a concrete widget type and schedules a repaint + relayout.
+    /// Changes the widget. The window is redrawn only if the widget is
+    /// shown (see [`WidgetHandle::is_shown`]): a widget on a hidden tab page
+    /// can change without costing a redraw, and is painted as it is when the
+    /// page is shown.
     pub fn edit<T: Widget, R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
         let result = {
             let mut inner = self.ui.inner.borrow_mut();
             let widget = inner.widgets.get_mut(&self.id)?;
             f(widget.as_any_mut().downcast_mut::<T>()?)
         };
-        self.ui.invalidate();
+        if self.is_shown() {
+            self.ui.invalidate();
+        } else {
+            // Its size may have changed: lay out on the next redraw.
+            self.ui.inner.borrow_mut().needs_layout = true;
+        }
         Some(result)
     }
 
@@ -1192,6 +1201,20 @@ impl WidgetHandle {
             .get(&self.id)
             .map(|node| node.visible)
             .unwrap_or(false)
+    }
+
+    /// Whether the widget is on screen: it and all its parents are visible.
+    /// [`WidgetHandle::is_visible`] looks at the widget's own flag only.
+    pub fn is_shown(&self) -> bool {
+        let inner = self.ui.inner.borrow();
+        let mut id = Some(self.id);
+        while let Some(current) = id {
+            match inner.nodes.get(&current) {
+                Some(node) if node.visible => id = node.parent,
+                _ => return false,
+            }
+        }
+        true
     }
 
     pub fn set_enabled(&self, enabled: bool) {
@@ -1329,6 +1352,10 @@ impl<T: Widget> TypedWidgetHandle<T> {
 
     pub fn is_visible(&self) -> bool {
         self.handle.is_visible()
+    }
+
+    pub fn is_shown(&self) -> bool {
+        self.handle.is_shown()
     }
 
     pub fn set_enabled(&self, enabled: bool) {
