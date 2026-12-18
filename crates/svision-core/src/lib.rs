@@ -31,6 +31,7 @@ mod backend;
 mod button_state;
 mod clipboard;
 mod color;
+pub mod cursor;
 mod event;
 mod geometry;
 pub mod image;
@@ -56,6 +57,7 @@ pub use painter::Painter;
 pub use stats::FrameStatistics;
 pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextOrientation, TextRasterizer};
 pub use clipboard::{Clipboard, MemoryClipboard};
+pub use cursor::CursorShape;
 pub use time::{Clock, Duration, Instant, ManualClock, SystemClock};
 pub use undo::{UndoCommand, UndoStack};
 pub use keybindings::{
@@ -75,7 +77,8 @@ pub use themes::windows95::Windows95Theme;
 pub use themes::Style;
 pub use ui::{TimerId, TypedWidgetHandle, Ui, WidgetHandle, WidgetId};
 pub use widget::{
-    ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget, WidgetState,
+    ArrangeCtx, CursorCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget,
+    WidgetState,
 };
 pub use widgets::{
     checkbox, radiobutton, Align, AppearEffect, Button, Checkbox, Column, ComboBox, CrossAlign, HBoxLayout,
@@ -112,7 +115,7 @@ pub mod prelude {
         MouseButton, Orientation, PaintCtx, Painter, Palette, PlasmaTheme, Point, ProgressBar, RadioButton,
         RadioButtonGroup, Rect, Row, ScrollBar, Size, Slider, SizePolicy, SizePolicy2D, Spacer, SpinBox, Stack, StatusBar, StatusSection, TextEffect, AppearEffect, SpinnerEffect, PulseEffect,
         Style, TabBar, TabOrientation, TabWidget, TextAlign, TextEngine, TextOrientation,
-        TextRasterizer, Theme, TimerId, Clock, Duration, Instant, ManualClock, Image, ImageCodecs, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle,
+        TextRasterizer, Theme, TimerId, Clock, Duration, Instant, ManualClock, Image, ImageCodecs, CursorShape, CursorCtx, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle,
         WidgetId,
         WidgetState, Windows11Theme, Windows95Theme, DRAG_THRESHOLD, TAB_HEIGHT,
     };

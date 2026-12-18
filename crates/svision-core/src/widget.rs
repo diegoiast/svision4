@@ -10,7 +10,7 @@ use crate::{
     text::TextRasterizer,
     theme::Theme,
     ui::{Ui, WidgetHandle, WidgetId},
-    FontSpec, Insets, Rect, Size,
+    CursorShape, FontSpec, Insets, Point, Rect, Size,
 };
 
 /// Qt-inspired size policy for one dimension.
@@ -146,6 +146,17 @@ impl ArrangeCtx {
     }
 }
 
+/// Context passed to [`Widget::cursor_shape`].
+pub struct CursorCtx<'a> {
+    pub ui: &'a Ui,
+    pub theme: Rc<dyn Theme>,
+    /// Where the pointer is; outside `bounds` while the widget holds a
+    /// press (a drag).
+    pub position: Point,
+    pub bounds: Rect,
+    pub state: WidgetState,
+}
+
 /// Context passed to [`Widget::paint`].
 pub struct PaintCtx<'a> {
     pub rasterizer: &'a mut dyn TextRasterizer,
@@ -244,6 +255,15 @@ pub trait Widget: Any {
     /// Whether this widget can receive focus via Tab navigation.
     fn focusable(&self) -> bool {
         false
+    }
+
+    /// The cursor shape at `ctx.position`, which may depend on the part
+    /// under the pointer (a text field's side buttons). `None`: no opinion,
+    /// the parent decides. A shape the program set on the widget
+    /// ([`WidgetHandle::set_cursor_shape`]) wins over this; see
+    /// [`crate::cursor`].
+    fn cursor_shape(&self, _ctx: &CursorCtx) -> Option<CursorShape> {
+        None
     }
 
     fn event(&mut self, _ctx: &mut EventCtx, _event: &Event) -> bool {

@@ -8,9 +8,9 @@ use crate::{
     keybindings::{next_word_boundary, prev_word_start, EditAction, TextKeyBindings, WordStop},
     theme::{InputButton, InputButtonKind, InputSpec},
     undo::{UndoCommand, UndoStack},
-    widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
-    Event, FontSpec, Key, Modifiers, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
-    Theme,
+    widget::{CursorCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
+    CursorShape, Event, FontSpec, Key, Modifiers, MouseButton, Point, Rect, Size, SizePolicy,
+    SizePolicy2D, Theme,
 };
 
 /// An input callback: gets the input (its text, [`Input::is_valid`], ...).
@@ -1129,6 +1129,24 @@ impl Widget for Input {
 
     fn focusable(&self) -> bool {
         true
+    }
+
+    /// An I-beam over the text (even read-only text can be selected), the
+    /// arrow over the side buttons and while disabled.
+    fn cursor_shape(&self, ctx: &CursorCtx) -> Option<CursorShape> {
+        if !ctx.state.enabled {
+            return Some(CursorShape::Default);
+        }
+        let caps_lock = Self::caps_lock_shown(ctx.state.focused, ctx.ui);
+        let over_button = self
+            .button_rects(ctx.bounds, ctx.theme.as_ref(), caps_lock)
+            .iter()
+            .any(|(_, rect)| rect.contains(ctx.position));
+        Some(if over_button {
+            CursorShape::Default
+        } else {
+            CursorShape::Text
+        })
     }
 
     impl_widget_any!();

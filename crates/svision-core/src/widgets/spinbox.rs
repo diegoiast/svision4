@@ -66,8 +66,9 @@ use crate::time::{Duration, Instant};
 use crate::{
     impl_widget_any,
     theme::SpinButtonSpec,
-    widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
-    Event, Input, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D, ValidationMode,
+    widget::{CursorCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
+    CursorShape, Event, Input, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
+    ValidationMode,
 };
 
 type ValueHandler = Box<dyn FnMut(i64, &mut EventCtx)>;
@@ -442,6 +443,24 @@ impl Widget for SpinBox {
 
     fn focusable(&self) -> bool {
         true
+    }
+
+    /// The text field's cursor over the field, the arrow over the step
+    /// buttons.
+    fn cursor_shape(&self, ctx: &CursorCtx) -> Option<CursorShape> {
+        let (field, _, _) = ctx.theme.spinbox_rects(ctx.bounds);
+        let over_buttons = ctx.bounds.contains(ctx.position) && !field.contains(ctx.position);
+        if over_buttons && self.pressed.is_none() {
+            return Some(CursorShape::Default);
+        }
+        let field_ctx = CursorCtx {
+            ui: ctx.ui,
+            theme: ctx.theme.clone(),
+            position: ctx.position,
+            bounds: field,
+            state: ctx.state,
+        };
+        self.editor.cursor_shape(&field_ctx)
     }
 
     impl_widget_any!();

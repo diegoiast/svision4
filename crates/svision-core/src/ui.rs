@@ -12,8 +12,10 @@ use crate::{
     text::{ApproxTextEngine, FontSpec, TextEngine, TextRasterizer},
     theme::Theme,
     time::{Clock, Duration, Instant, SystemClock},
-    widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy2D, Widget, WidgetState},
-    Insets, Key, Modifiers, Point, Rect, Size,
+    widget::{
+        ArrangeCtx, CursorCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy2D, Widget, WidgetState,
+    },
+    CursorShape, Insets, Key, Modifiers, Point, Rect, Size,
 };
 
 /// Stable identifier for a widget inside a [`Ui`].
@@ -50,6 +52,8 @@ struct Node {
     visible: bool,
     enabled: bool,
     interaction: ButtonStateHandler,
+    /// Set by the program: wins over the widget's own shape.
+    cursor: Option<CursorShape>,
 }
 
 pub(crate) struct UiInner {
@@ -64,6 +68,8 @@ pub(crate) struct UiInner {
     needs_layout: bool,
     hovered: Option<WidgetId>,
     capture: Option<WidgetId>,
+    /// Where the pointer was last seen; `None` outside the window.
+    pointer: Option<Point>,
     focus: Option<WidgetId>,
     window_active: bool,
     layout_debug: bool,
@@ -121,6 +127,7 @@ impl Ui {
                 needs_layout: true,
                 hovered: None,
                 capture: None,
+                pointer: None,
                 focus: None,
                 window_active: true,
                 layout_debug: false,
@@ -388,6 +395,49 @@ impl Ui {
     /// [`Event::ModifiersChanged`]. Key events also carry their own.
     pub fn modifiers(&self) -> Modifiers {
         self.inner.borrow().modifiers
+    }
+
+    /// The cursor shape to show now, for the widget under the pointer (or
+    /// the one holding a press); see [`crate::cursor`]. The host asks after
+    /// handling events and shows it.
+    pub fn cursor_shape(&self) -> CursorShape {
+        let Some(position) = self.inner.borrow().pointer else {
+            return CursorShape::Default;
+        };
+        let target = self.capture().or_else(|| self.hit_test(position));
+        let theme = self.theme();
+        let inner = self.inner.borrow();
+        let mut current = target;
+        while let Some(id) = current {
+            let Some(node) = inner.nodes.get(&id) else {
+                break;
+            };
+            if let Some(shape) = node.cursor {
+                return shape;
+            }
+            // Missing while the widget handles an event.
+            if let Some(widget) = inner.widgets.get(&id) {
+                let ctx = CursorCtx {
+                    ui: self,
+                    theme: theme.clone(),
+                    position,
+                    bounds: node.rect,
+                    state: WidgetState {
+                        interaction: node.interaction.state,
+                        focused: inner.focus == Some(id),
+                        enabled: node.enabled,
+                        window_active: inner.window_active,
+                        checked: false,
+                        layout_debug: inner.layout_debug,
+                    },
+                };
+                if let Some(shape) = widget.cursor_shape(&ctx) {
+                    return shape;
+                }
+            }
+            current = node.parent;
+        }
+        CursorShape::Default
     }
 
     /// The current time, from the [clock](Self::set_clock). Toolkit code
@@ -992,6 +1042,16 @@ impl Ui {
 
     fn dispatch_event(&self, event: &Event) {
         match event {
+            Event::CursorMoved { position }
+            | Event::MouseDown { position, .. }
+            | Event::MouseUp { position, .. }
+            | Event::MouseWheel { position, .. } => {
+                self.inner.borrow_mut().pointer = Some(*position);
+            }
+            Event::CursorLeft => self.inner.borrow_mut().pointer = None,
+            _ => {}
+        }
+        match event {
             Event::CursorMoved { position } => {
                 let hit = self.hit_test(*position);
                 self.change_hover(hit);
@@ -1144,6 +1204,7 @@ fn alloc_node(inner: &mut UiInner, widget: Box<dyn Widget>, parent: Option<Widge
             visible: true,
             enabled: true,
             interaction: ButtonStateHandler::new(),
+            cursor: None,
         },
     );
     inner.widgets.insert(id, widget);
@@ -1280,6 +1341,22 @@ impl WidgetHandle {
             }
         }
         true
+    }
+
+    /// Sets the cursor shape over this widget, over the widget's own (an
+    /// I-beam over a text field, for instance). On a container it applies
+    /// to the widgets inside that have none of their own. `None` goes back
+    /// to the widget's own shape.
+    pub fn set_cursor_shape(&self, cursor: Option<CursorShape>) {
+        if let Some(node) = self.ui.inner.borrow_mut().nodes.get_mut(&self.id) {
+            node.cursor = cursor;
+        }
+    }
+
+    /// The shape set with [`WidgetHandle::set_cursor_shape`].
+    pub fn cursor_shape(&self) -> Option<CursorShape> {
+        let inner = self.ui.inner.borrow();
+        inner.nodes.get(&self.id).and_then(|node| node.cursor)
     }
 
     pub fn set_enabled(&self, enabled: bool) {
@@ -1421,6 +1498,14 @@ impl<T: Widget> TypedWidgetHandle<T> {
 
     pub fn is_shown(&self) -> bool {
         self.handle.is_shown()
+    }
+
+    pub fn set_cursor_shape(&self, cursor: Option<CursorShape>) {
+        self.handle.set_cursor_shape(cursor);
+    }
+
+    pub fn cursor_shape(&self) -> Option<CursorShape> {
+        self.handle.cursor_shape()
     }
 
     pub fn set_enabled(&self, enabled: bool) {

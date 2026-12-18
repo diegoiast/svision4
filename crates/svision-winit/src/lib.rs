@@ -6,7 +6,7 @@
 use std::{cell::RefCell, error::Error, rc::Rc, sync::Arc};
 
 use svision_core::{
-    Clipboard, Event, GraphicsBackend, Key, Modifiers, MouseButton, Point, Size, Ui,
+    Clipboard, CursorShape, Event, GraphicsBackend, Key, Modifiers, MouseButton, Point, Size, Ui,
 };
 use winit::{
     application::ApplicationHandler,
@@ -14,7 +14,7 @@ use winit::{
     event::{ElementState, Ime, MouseButton as WinitMouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{Key as WinitKey, ModifiersState, NamedKey},
-    window::{Window, WindowId},
+    window::{CursorIcon, Window, WindowId},
 };
 
 /// The system clipboard. On Wayland it goes through the window's own
@@ -190,6 +190,31 @@ fn create_event_loop() -> Result<EventLoop<()>, winit::error::EventLoopError> {
     EventLoop::new()
 }
 
+/// winit's name for a cursor shape.
+fn cursor_icon(shape: CursorShape) -> CursorIcon {
+    match shape {
+        CursorShape::Default => CursorIcon::Default,
+        CursorShape::Pointer => CursorIcon::Pointer,
+        CursorShape::Text => CursorIcon::Text,
+        CursorShape::Crosshair => CursorIcon::Crosshair,
+        CursorShape::Move => CursorIcon::Move,
+        CursorShape::Grab => CursorIcon::Grab,
+        CursorShape::Grabbing => CursorIcon::Grabbing,
+        CursorShape::NotAllowed => CursorIcon::NotAllowed,
+        CursorShape::Wait => CursorIcon::Wait,
+        CursorShape::Progress => CursorIcon::Progress,
+        CursorShape::Help => CursorIcon::Help,
+        CursorShape::EwResize => CursorIcon::EwResize,
+        CursorShape::NsResize => CursorIcon::NsResize,
+        CursorShape::NwseResize => CursorIcon::NwseResize,
+        CursorShape::NeswResize => CursorIcon::NeswResize,
+        CursorShape::ColResize => CursorIcon::ColResize,
+        CursorShape::RowResize => CursorIcon::RowResize,
+        CursorShape::ZoomIn => CursorIcon::ZoomIn,
+        CursorShape::ZoomOut => CursorIcon::ZoomOut,
+    }
+}
+
 /// The windowing system `event_loop` runs on, named as in svision3.
 fn platform_name(event_loop: &EventLoop<()>) -> &'static str {
     #[cfg(all(
@@ -250,6 +275,7 @@ where
         window: None,
         min_size: Size::ZERO,
         cursor: Point::ZERO,
+        cursor_shape: CursorShape::Default,
         modifiers: ModifiersState::empty(),
     };
     event_loop.run_app(&mut app)?;
@@ -267,6 +293,8 @@ struct App<B, F> {
     /// Minimum size last given to the window, so it is only set on change.
     min_size: Size,
     cursor: Point,
+    /// The shape last shown, so the window is only told on a change.
+    cursor_shape: CursorShape,
     modifiers: ModifiersState,
 }
 
@@ -332,6 +360,18 @@ where
             if backend.size() != size {
                 backend.resize(size);
             }
+        }
+    }
+
+    /// Shows the shape the Ui asks for, when it changed.
+    fn update_cursor_shape(&mut self) {
+        let (Some(ui), Some(window)) = (&self.ui, &self.window) else {
+            return;
+        };
+        let shape = ui.cursor_shape();
+        if shape != self.cursor_shape {
+            self.cursor_shape = shape;
+            window.set_cursor(cursor_icon(shape));
         }
     }
 
@@ -511,6 +551,7 @@ where
         };
         let next = ui.process_timers(ui.now());
         self.request_redraw_if_dirty();
+        self.update_cursor_shape();
         event_loop.set_control_flow(match next {
             Some(deadline) => ControlFlow::WaitUntil(deadline),
             None => ControlFlow::Wait,

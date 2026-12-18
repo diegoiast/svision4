@@ -273,6 +273,8 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle) {
         .add_child(&tab, ProgressBar::new())
         .cast::<ProgressBar>()
         .expect("progress bar");
+    // Busy, but the program can still be used: the arrow with a spinner.
+    progress.set_cursor_shape(Some(CursorShape::Progress));
     // 1% every 50ms: full in five seconds, then it starts over.
     let bar = progress.clone();
     ui.start_timer(Duration::from_millis(50), true, move |_| {
