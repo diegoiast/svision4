@@ -33,6 +33,7 @@ mod clipboard;
 mod color;
 mod event;
 mod geometry;
+pub mod image;
 mod keybindings;
 mod painter;
 mod text;
@@ -49,6 +50,7 @@ pub use button_state::{ButtonState, ButtonStateHandler};
 pub use color::Color;
 pub use event::{Event, Key, Modifiers, MouseButton, DRAG_THRESHOLD};
 pub use geometry::{Insets, Point, Rect, Size};
+pub use image::{Image, ImageCodec, ImageCodecs, ImageError};
 pub use painter::Painter;
 pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextOrientation, TextRasterizer};
 pub use clipboard::{Clipboard, MemoryClipboard};
@@ -108,7 +110,7 @@ pub mod prelude {
         MouseButton, Orientation, PaintCtx, Painter, Palette, PlasmaTheme, Point, ProgressBar, RadioButton,
         RadioButtonGroup, Rect, Row, ScrollBar, Size, Slider, SizePolicy, SizePolicy2D, Spacer, SpinBox, Stack, StatusBar, StatusSection, TextEffect, AppearEffect, SpinnerEffect, PulseEffect,
         Style, TabBar, TabOrientation, TabWidget, TextAlign, TextEngine, TextOrientation,
-        TextRasterizer, Theme, TimerId, Clock, Duration, Instant, ManualClock, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle,
+        TextRasterizer, Theme, TimerId, Clock, Duration, Instant, ManualClock, Image, ImageCodecs, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle,
         WidgetId,
         WidgetState, Windows11Theme, Windows95Theme, DRAG_THRESHOLD, TAB_HEIGHT,
     };

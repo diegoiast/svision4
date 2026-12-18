@@ -1,0 +1,23 @@
+[package]
+name = "svision-image"
+description = "Image codecs for svision: PNG and JPEG, in pure Rust"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# Nothing by default: enable the formats you want.
+default = []
+png = ["dep:svision-core", "dep:png"]
+jpeg = ["dep:svision-core", "dep:zune-jpeg", "dep:jpeg-encoder"]
+
+[dependencies]
+svision-core = { workspace = true, optional = true }
+png = { workspace = true, optional = true }
+zune-jpeg = { workspace = true, optional = true }
+jpeg-encoder = { workspace = true, optional = true }
+
+[[test]]
+name = "codecs"
+required-features = ["png", "jpeg"]

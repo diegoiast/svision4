@@ -11,5 +11,8 @@ svision-raster-soft.workspace = true
 svision-winit.workspace = true
 svision-backend-softbuffer.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+svision-image = { workspace = true, features = ["png", "jpeg"] }
+
 [target.'cfg(windows)'.dependencies]
 svision-backend-gdiplus.workspace = true

@@ -30,7 +30,19 @@ fn section_title(ui: &Ui, parent: &WidgetHandle, text: &str) {
     ui.add_child(parent, Label::new(text).font_size(18.0).bold());
 }
 
+fn add_image_codecs(ui: &Ui) {
+    let codecs = ui.image_codecs();
+    codecs.add_platform();
+    // On Linux, the pure-Rust codecs too: they outrank libpng and libjpeg.
+    #[cfg(target_os = "linux")]
+    {
+        codecs.add(Rc::new(svision_image::PngCodec));
+        codecs.add(Rc::new(svision_image::JpegCodec));
+    }
+}
+
 fn build(ui: &Ui) {
+    add_image_codecs(ui);
     let root = ui.set_root(Column::new().spacing(0.0).padding(0.0).margin(0.0));
 
     // MenuBar / Toolbar are missing in svision4.

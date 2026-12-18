@@ -6,6 +6,7 @@ members = [
     "crates/svision-winit",
     "crates/svision-backend-softbuffer",
     "crates/svision-backend-gdiplus",
+    "crates/svision-image",
     "crates/svision-demo",
 ]
 
@@ -21,14 +22,23 @@ svision-raster-soft = { path = "crates/svision-raster-soft" }
 svision-winit = { path = "crates/svision-winit" }
 svision-backend-softbuffer = { path = "crates/svision-backend-softbuffer" }
 svision-backend-gdiplus = { path = "crates/svision-backend-gdiplus" }
+svision-image = { path = "crates/svision-image" }
 
 winit = "0.30.13"
 arboard = { version = "3.7", default-features = false }
 smithay-clipboard = "0.7"
 softbuffer = "0.4.8"
-tiny-skia = "0.12.0"
+# Without "png-format": svision decodes images with codecs the app installs.
+tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
 fontdue = "0.9.5"
+png = "0.18.1"
+zune-jpeg = "0.5.15"
+jpeg-encoder = "0.7.1"
 windows = "0.62.2"
+# The version arboard and softbuffer use, so svision-core adds no crate.
+windows-sys = "0.61.2"
+# The version winit's Wayland support uses, so svision-core adds no crate.
+libloading = "0.8.9"
 
 [profile.dev]
 opt-level = 1

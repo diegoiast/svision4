@@ -7,6 +7,7 @@ use crate::{
     button_state::ButtonStateHandler,
     clipboard::{Clipboard, MemoryClipboard},
     event::Event,
+    image::ImageCodecs,
     text::{ApproxTextEngine, FontSpec, TextEngine, TextRasterizer},
     theme::Theme,
     time::{Clock, Duration, Instant, SystemClock},
@@ -73,6 +74,7 @@ pub(crate) struct UiInner {
     modifiers: Modifiers,
     clipboard: Rc<dyn Clipboard>,
     clock: Rc<dyn Clock>,
+    image_codecs: Rc<ImageCodecs>,
 }
 
 /// The retained widget tree.
@@ -124,6 +126,7 @@ impl Ui {
                 modifiers: Modifiers::NONE,
                 clipboard: Rc::new(MemoryClipboard::default()),
                 clock: Rc::new(SystemClock),
+                image_codecs: Rc::new(ImageCodecs::new()),
             })),
         }
     }
@@ -402,6 +405,18 @@ impl Ui {
     /// winit host does). Starts as a [`MemoryClipboard`].
     pub fn set_clipboard(&self, clipboard: Rc<dyn Clipboard>) {
         self.inner.borrow_mut().clipboard = clipboard;
+    }
+
+    /// The image codecs: what reads and writes image formats (files, pasted
+    /// images). Empty until the program adds some, usually at startup.
+    pub fn image_codecs(&self) -> Rc<ImageCodecs> {
+        self.inner.borrow().image_codecs.clone()
+    }
+
+    /// Replaces the image codecs, for instance to share one set between
+    /// several `Ui`s.
+    pub fn set_image_codecs(&self, codecs: Rc<ImageCodecs>) {
+        self.inner.borrow_mut().image_codecs = codecs;
     }
 
     /// Whether caps lock is on, as last reported by the host with
