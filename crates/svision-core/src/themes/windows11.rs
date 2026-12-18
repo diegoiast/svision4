@@ -95,7 +95,102 @@ impl Windows11Theme {
     }
 }
 
+impl Windows11Theme {
+    /// Black at `light` over the menu's background, or white at `dark` in
+    /// the dark style: WinUI's text and fill colours.
+    fn fill(&self, light: f32, dark: f32) -> Color {
+        // FIXME: use colors from palette
+        // FIXME: no lerp in colors, just use colors from palette
+        if crate::theme::is_dark(self.background()) {
+            self.menu_background().lerp(Color::hex(0xffffff), dark)
+        } else {
+            self.menu_background().lerp(Color::BLACK, light)
+        }
+    }
+}
+
 impl Theme for Windows11Theme {
+    // Menus as WinUI's MenuFlyout: items 32px tall, 4px and 2px of margin,
+    // 11px at the sides, 4px corners, hovered by black at 3.5% (white at 6%
+    // in the dark) with the text keeping its colour; shortcuts right
+    // aligned in the 12px caption font, in the secondary text colour, 24px
+    // from the title; full-width 1px separators. Access keys show with
+    // Alt. The flyout's 8px corners and acrylic need a transparent window:
+    // here it is square and the acrylic's solid fallback.
+    fn menu_background(&self) -> Color {
+        // FIXME: use colors from palette
+        if crate::theme::is_dark(self.background()) {
+            Color::hex(0x2c2c2c)
+        } else {
+            Color::hex(0xf9f9f9)
+        }
+    }
+
+    /// `SurfaceStrokeColorFlyout`: black at 6%, or 20% in the dark.
+    fn menu_border(&self) -> Color {
+        // FIXME: use colors from palette
+        let dark = crate::theme::is_dark(self.background());
+        self.menu_background()
+            .lerp(Color::BLACK, if dark { 0.2 } else { 0.059 })
+    }
+
+    /// `TextFillColorPrimary`.
+    fn menu_text(&self) -> Color {
+        // FIXME: use colors from palette
+        self.fill(0.894, 1.0)
+    }
+
+    /// `TextFillColorDisabled`.
+    fn menu_disabled_text(&self) -> Color {
+        // FIXME: use colors from palette
+        self.fill(0.361, 0.365)
+    }
+
+    /// `SubtleFillColorSecondary`.
+    fn menu_highlight(&self) -> Color {
+        // FIXME: use colors from palette
+        self.fill(0.035, 0.059)
+    }
+
+    fn menu_highlight_text(&self) -> Color {
+        self.menu_text()
+    }
+
+    /// `TextFillColorSecondary`.
+    fn menu_shortcut_text(&self) -> Color {
+        // FIXME: use colors from palette
+        self.fill(0.62, 0.773)
+    }
+
+    /// `DividerStrokeColorDefault`.
+    fn menu_separator(&self) -> Color {
+        // FIXME: use colors from palette
+        self.fill(0.059, 0.082)
+    }
+
+    /// The caption style.
+    fn menu_shortcut_font(&self) -> FontSpec {
+        // FIXME: use fonts from system
+        FontSpec::new(12.0)
+    }
+
+    fn menu_metrics(&self) -> crate::theme::MenuMetrics {
+        crate::theme::MenuMetrics {
+            padding: crate::Size::new(0.0, 2.0),
+            item_padding: crate::Size::new(11.0, 8.0),
+            item_margin: crate::Size::new(4.0, 2.0),
+            item_min_height: 32.0,
+            item_radius: 4.0,
+            // WinUI's check placeholder, when a toggle item is in the menu.
+            check_width: 28.0,
+            shortcut_gap: 24.0,
+            separator_height: 3.0,
+            separator_inset: 0.0,
+            mnemonics: crate::theme::MnemonicDisplay::WithAlt,
+            ..Default::default()
+        }
+    }
+
     fn palette(&self) -> Palette {
         self.base.palette()
     }

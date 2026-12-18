@@ -162,6 +162,173 @@ pub struct TooltipSpec<'a> {
     pub line_height: f32,
 }
 
+/// A menu item, as drawn by [`Theme::draw_menu_item`].
+#[derive(Clone, Debug)]
+pub struct MenuItemSpec<'a> {
+    /// The title, without the mnemonic marker.
+    pub label: &'a str,
+    /// Where under the label the mnemonic's underline goes: from its
+    /// left, and how wide.
+    pub mnemonic: Option<(f32, f32)>,
+    /// The first shortcut, as the platform writes it; `None` also when the
+    /// theme hides shortcuts ([`MenuMetrics::shows_shortcuts`]).
+    pub shortcut: Option<&'a str>,
+    /// How wide the shortcut's text is, to right-align it.
+    pub shortcut_width: f32,
+    /// How wide the menu's widest shortcut is, to align shortcuts to the
+    /// left of their column ([`MenuMetrics::shortcuts_left_aligned`]).
+    pub shortcut_column: f32,
+    pub enabled: bool,
+    /// `None`: not checkable; else whether it is checked.
+    pub checked: Option<bool>,
+    /// The column left of the labels for check marks
+    /// ([`MenuMetrics::check_width`]); 0 in a menu with nothing checkable.
+    pub check_width: f32,
+    /// Under the pointer, or chosen by the keyboard.
+    pub highlighted: bool,
+    pub font: FontSpec,
+    /// The height of one line of text.
+    pub line_height: f32,
+    /// The height of one line of the shortcut's font
+    /// ([`Theme::menu_shortcut_font`]).
+    pub shortcut_line_height: f32,
+}
+
+/// Draws a check mark (✓) filling the square `rect`.
+pub fn draw_check_mark(rasterizer: &mut dyn TextRasterizer, rect: Rect, color: Color) {
+    let side = rect.width.min(rect.height);
+    let width = (side * 0.14).max(1.5);
+    let start = Point::new(rect.x + side * 0.15, rect.y + side * 0.52);
+    let corner = Point::new(rect.x + side * 0.4, rect.y + side * 0.77);
+    let end = Point::new(rect.x + side * 0.87, rect.y + side * 0.22);
+    rasterizer.draw_line(start, corner, color, width);
+    rasterizer.draw_line(corner, end, color, width);
+}
+
+/// How a menu is laid out and what it shows; see
+/// [`Theme::menu_metrics`]. A theme changes what differs from the default:
+///
+/// ```
+/// use svision_core::MenuMetrics;
+///
+/// let metrics = MenuMetrics {
+///     item_radius: 4.0,
+///     ..Default::default()
+/// };
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MenuMetrics {
+    /// Between a menu's outline and its items, on each side.
+    pub padding: Size,
+    /// Around an item's text: left and right of it, and above and below.
+    pub item_padding: Size,
+    /// Around an item, outside its highlight: at each side, and above and
+    /// below.
+    pub item_margin: Size,
+    /// An item's least height, without its margin.
+    pub item_min_height: f32,
+    /// The radius of the highlight's corners.
+    pub item_radius: f32,
+    /// The column left of the labels for check marks, when an item is
+    /// checkable ([`Action::checkable`](crate::Action::checkable)); 0 when
+    /// `item_padding` holds them, as menus that always leave room do.
+    pub check_width: f32,
+    /// Between an item's title and its shortcut, at least.
+    pub shortcut_gap: f32,
+    /// A separator's height.
+    pub separator_height: f32,
+    /// How far a separator's line stays from the item's sides.
+    pub separator_inset: f32,
+    /// Whether items show their shortcuts.
+    pub shows_shortcuts: bool,
+    /// Whether shortcuts line up at the left of their column (Windows 95),
+    /// or each at the right.
+    pub shortcuts_left_aligned: bool,
+    /// When the mnemonics are underlined.
+    pub mnemonics: MnemonicDisplay,
+}
+
+impl Default for MenuMetrics {
+    fn default() -> Self {
+        Self {
+            padding: Size::new(4.0, 4.0),
+            item_padding: Size::new(24.0, 5.0),
+            item_margin: Size::ZERO,
+            item_min_height: 0.0,
+            item_radius: 0.0,
+            check_width: 22.0,
+            shortcut_gap: 32.0,
+            separator_height: 9.0,
+            separator_inset: 12.0,
+            shows_shortcuts: true,
+            shortcuts_left_aligned: false,
+            mnemonics: MnemonicDisplay::Always,
+        }
+    }
+}
+
+/// Whether `color` is dark: a dark style's background.
+pub(crate) fn is_dark(color: Color) -> bool {
+    let luma = 0.299 * color.r as f32 + 0.587 * color.g as f32 + 0.114 * color.b as f32;
+    luma < 128.0
+}
+
+/// When menus underline their items' mnemonics.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MnemonicDisplay {
+    /// Always (Windows 95, KDE).
+    Always,
+    /// While Alt is held (GNOME, Windows 2000 and later).
+    WithAlt,
+    /// Never: the platform has none (macOS, Material).
+    Never,
+}
+
+/// Draws a menu item's title and shortcut in `rect` with `color` and
+/// `shortcut_color`, moved by `offset`; for themes drawing their own item
+/// around it ([`Theme::draw_menu_item`]).
+pub fn draw_menu_item_text<T: Theme + ?Sized>(
+    theme: &T,
+    rasterizer: &mut dyn TextRasterizer,
+    rect: Rect,
+    spec: &MenuItemSpec<'_>,
+    colors: (Color, Color),
+    offset: Point,
+) {
+    let (color, shortcut_color) = colors;
+    let metrics = theme.menu_metrics();
+    let padding = metrics.item_padding;
+    let text_y = rect.y + ((rect.height - spec.line_height) * 0.5).round() + offset.y;
+    if let Some(checked) = spec.checked {
+        // Left of the label: its padding and the check column.
+        let column = Rect::new(
+            rect.x + offset.x,
+            rect.y + offset.y,
+            padding.width + spec.check_width,
+            rect.height,
+        );
+        theme.draw_menu_check(rasterizer, column, checked, color);
+    }
+    let left = rect.x + padding.width + spec.check_width + offset.x;
+    let origin = Point::new(left, text_y);
+    rasterizer.draw_text(spec.label, origin, &spec.font, color);
+    if let Some((x, width)) = spec.mnemonic {
+        let underline_y = (text_y + spec.line_height - 2.0).round();
+        rasterizer.fill_rect(Rect::new(origin.x + x, underline_y, width, 1.0), color);
+    }
+    if let Some(shortcut) = spec.shortcut {
+        let column = rect.right() - padding.width - spec.shortcut_column;
+        let x = if metrics.shortcuts_left_aligned {
+            column
+        } else {
+            rect.right() - padding.width - spec.shortcut_width
+        };
+        let y = rect.y + ((rect.height - spec.shortcut_line_height) * 0.5).round() + offset.y;
+        let font = theme.menu_shortcut_font();
+        rasterizer.draw_text(shortcut, Point::new(x + offset.x, y), &font, shortcut_color);
+    }
+}
+
 /// A list view row, as drawn by [`Theme::draw_list_item`].
 #[derive(Clone, Debug)]
 pub struct ListItemSpec<'a> {
@@ -919,6 +1086,135 @@ pub trait Theme {
     /// The space between a tooltip's outline and its text, on each side.
     fn tooltip_padding(&self) -> Size {
         Size::new(6.0, 4.0)
+    }
+
+    /// A menu's background colour.
+    fn menu_background(&self) -> Color {
+        self.popup_surface()
+    }
+
+    /// A menu's outline colour.
+    fn menu_border(&self) -> Color {
+        self.border()
+    }
+
+    /// A menu item's text colour.
+    fn menu_text(&self) -> Color {
+        self.text()
+    }
+
+    /// A disabled menu item's text colour.
+    fn menu_disabled_text(&self) -> Color {
+        self.text_muted()
+    }
+
+    /// The highlighted menu item's background colour.
+    fn menu_highlight(&self) -> Color {
+        self.accent()
+    }
+
+    /// The highlighted menu item's text colour.
+    fn menu_highlight_text(&self) -> Color {
+        self.accent_text()
+    }
+
+    /// A shortcut's colour, when its item is not highlighted (or the
+    /// highlight keeps the text's colour).
+    fn menu_shortcut_text(&self) -> Color {
+        self.menu_text()
+    }
+
+    /// A separator's colour.
+    fn menu_separator(&self) -> Color {
+        self.menu_border()
+    }
+
+    /// A menu's font.
+    fn menu_font(&self) -> FontSpec {
+        FontSpec::new(self.font_size())
+    }
+
+    /// The font of the shortcuts.
+    fn menu_shortcut_font(&self) -> FontSpec {
+        self.menu_font()
+    }
+
+    /// A menu's sizes and display rules ([`MenuMetrics`]).
+    fn menu_metrics(&self) -> MenuMetrics {
+        MenuMetrics::default()
+    }
+
+    /// Draws a checkable menu item's check: `rect` is the space left of
+    /// its label, the item's height; `color`, its text's. Draws a check
+    /// mark when checked, nothing when not.
+    fn draw_menu_check(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        checked: bool,
+        color: Color,
+    ) {
+        if checked {
+            let side = rect.height.min(rect.width).min(14.0);
+            let mark = Rect::new(
+                rect.x + ((rect.width - side) * 0.5).round(),
+                rect.y + ((rect.height - side) * 0.5).round(),
+                side,
+                side,
+            );
+            draw_check_mark(rasterizer, mark, color);
+        }
+    }
+
+    /// Draws a menu's background and outline, filling `rect`, its window.
+    fn draw_menu_frame(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        rasterizer.fill_rect(rect, self.menu_background());
+        rasterizer.stroke_rect(rect, self.menu_border(), 1.0);
+    }
+
+    /// Draws a menu item in `rect` (its row, margin included): its
+    /// highlight, the title with the mnemonic underlined, and the shortcut.
+    fn draw_menu_item(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &MenuItemSpec<'_>,
+    ) {
+        let metrics = self.menu_metrics();
+        let margin = metrics.item_margin;
+        let item = Rect::new(
+            rect.x + margin.width,
+            rect.y + margin.height,
+            rect.width - 2.0 * margin.width,
+            rect.height - 2.0 * margin.height,
+        );
+        let colors = if !spec.enabled {
+            (self.menu_disabled_text(), self.menu_disabled_text())
+        } else if spec.highlighted {
+            let radius = metrics.item_radius;
+            if radius > 0.0 {
+                rasterizer.fill_round_rect(item, radius, self.menu_highlight());
+            } else {
+                rasterizer.fill_rect(item, self.menu_highlight());
+            }
+            let text = self.menu_highlight_text();
+            if text == self.menu_text() {
+                (text, self.menu_shortcut_text())
+            } else {
+                (text, text)
+            }
+        } else {
+            (self.menu_text(), self.menu_shortcut_text())
+        };
+        draw_menu_item_text(self, rasterizer, item, spec, colors, Point::ZERO);
+    }
+
+    /// Draws a menu separator: a line across the middle of `rect`.
+    fn draw_menu_separator(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        let y = (rect.y + rect.height * 0.5).floor();
+        let inset = self.menu_metrics().separator_inset;
+        let line = Rect::new(rect.x + inset, y, (rect.width - 2.0 * inset).max(0.0), 1.0);
+        rasterizer.fill_rect(line, self.menu_separator());
     }
 
     /// Draws a tooltip filling `rect`, its window: the background, an

@@ -88,6 +88,70 @@ impl GnomeTheme {
 }
 
 impl Theme for GnomeTheme {
+    // Menus as libadwaita's `popover.menu` (1.9): items 32px tall with
+    // 12px at the sides and 9px corners, hovered by the text colour at 10%
+    // (the text keeps its colour), shortcuts at 55%, disabled items at 50%,
+    // separators at 15% with 6px above and below, inside 6px of padding.
+    // Mnemonics show while Alt is held. The popover's 15px corners and
+    // shadow need a transparent window: here the corners are square.
+    fn menu_background(&self) -> Color {
+        if crate::theme::is_dark(self.background()) {
+            Color::hex(0x36363a)
+        } else {
+            Color::hex(0xffffff)
+        }
+    }
+
+    /// White in the dark style; `RGB(0 0 6 / 80%)` over white in the light.
+    fn menu_text(&self) -> Color {
+        if crate::theme::is_dark(self.background()) {
+            Color::hex(0xffffff)
+        } else {
+            self.menu_background().lerp(Color::rgb(0, 0, 6), 0.8)
+        }
+    }
+
+    /// `RGB(0 0 0 / 14%)`.
+    fn menu_border(&self) -> Color {
+        self.menu_background().lerp(Color::BLACK, 0.14)
+    }
+
+    fn menu_disabled_text(&self) -> Color {
+        self.menu_background().lerp(self.menu_text(), 0.5)
+    }
+
+    fn menu_highlight(&self) -> Color {
+        self.menu_background().lerp(self.menu_text(), 0.1)
+    }
+
+    fn menu_highlight_text(&self) -> Color {
+        self.menu_text()
+    }
+
+    fn menu_shortcut_text(&self) -> Color {
+        self.menu_background().lerp(self.menu_text(), 0.55)
+    }
+
+    fn menu_separator(&self) -> Color {
+        self.menu_background().lerp(self.menu_text(), 0.15)
+    }
+
+    fn menu_metrics(&self) -> crate::theme::MenuMetrics {
+        crate::theme::MenuMetrics {
+            padding: Size::new(6.0, 6.0),
+            item_padding: Size::new(12.0, 0.0),
+            item_min_height: 32.0,
+            item_radius: 9.0,
+            // libadwaita: a 16 px check, then 8 before the label.
+            check_width: 24.0,
+            shortcut_gap: 12.0,
+            separator_height: 13.0,
+            separator_inset: 0.0,
+            mnemonics: crate::theme::MnemonicDisplay::WithAlt,
+            ..Default::default()
+        }
+    }
+
     fn slider_metrics(&self) -> SliderMetrics {
         SliderMetrics::square(22.0, 6.0)
     }

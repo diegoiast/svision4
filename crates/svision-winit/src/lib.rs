@@ -6,8 +6,8 @@
 use std::{cell::RefCell, error::Error, rc::Rc, sync::Arc};
 
 use svision_core::{
-    Clipboard, CursorShape, Event, GraphicsBackend, Key, Modifiers, MouseButton, Point, Rect, Size,
-    Tooltip, Ui,
+    Clipboard, CursorShape, Event, GraphicsBackend, Key, Modifiers, MouseButton, Point, Popup,
+    Rect, Size, Tooltip, Ui,
 };
 use winit::{
     application::ApplicationHandler,
@@ -286,6 +286,7 @@ where
         tooltip: None,
         tooltip_due: None,
         tooltips_unsupported: false,
+        menu: None,
     };
     event_loop.run_app(Box::new(app))?;
     Ok(())
@@ -315,6 +316,15 @@ struct App<B, F> {
     tooltip_due: Option<std::time::Instant>,
     /// Tooltips cannot be shown here, and the user was told so.
     tooltips_unsupported: bool,
+    /// The popup menu showing, in its own window.
+    menu: Option<MenuWindow<B>>,
+}
+
+/// A popup menu's window, and which menu it shows.
+struct MenuWindow<B> {
+    window: Arc<dyn Window>,
+    backend: B,
+    popup: Popup,
 }
 
 /// A tooltip's window and what it shows.
@@ -466,7 +476,7 @@ where
         let attributes = if self.platform_name == "X11" {
             x11_tooltip(attributes, main.as_ref(), tooltip.anchor, size)?
         } else {
-            popup_tooltip(attributes, main.as_ref(), tooltip.anchor)?
+            popup_window(attributes, main.as_ref(), tooltip.anchor, false)?
         };
         let window: Arc<dyn Window> = Arc::from(event_loop.create_window(attributes)?);
         let mut backend = B::create(window.clone())?;
@@ -551,7 +561,10 @@ where
 
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Moved(_) => ui.hide_tooltip(),
+            WindowEvent::Moved(_) => {
+                ui.hide_tooltip();
+                ui.close_menu();
+            }
             WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
                 ui.set_scale_factor(scale_factor as f32);
                 if let Some(window) = &self.window {
@@ -626,32 +639,18 @@ where
                 self.modifiers = modifiers.state();
                 ui.dispatch(Event::ModifiersChanged(self.svision_modifiers()));
             }
-            WindowEvent::KeyboardInput { event, .. } => {
-                if event.state == ElementState::Pressed {
-                    let shift = self.modifiers.shift_key();
-                    if let Some(on) = caps_lock_after(&event.logical_key, ui.caps_lock(), shift) {
-                        ui.set_caps_lock(on);
-                    }
-                }
-                let key = map_key(&event.logical_key);
-                let input = match event.state {
-                    ElementState::Pressed => Event::KeyDown {
-                        key,
-                        modifiers: self.svision_modifiers(),
-                    },
-                    ElementState::Released => Event::KeyUp {
-                        key,
-                        modifiers: self.svision_modifiers(),
-                    },
-                };
-                ui.dispatch(input);
-                self.request_redraw_if_dirty();
-            }
+            WindowEvent::KeyboardInput { event, .. } => self.handle_key(&event),
             WindowEvent::Ime(Ime::Commit(text)) => {
                 ui.dispatch(Event::TextInput(text));
                 self.request_redraw_if_dirty();
             }
             WindowEvent::Focused(focused) => {
+                // On X11 the menu never has the focus: losing it means
+                // another program has it. Elsewhere the menu takes it, and
+                // the system dismisses the menu.
+                if !focused && self.platform_name == "X11" {
+                    ui.close_menu();
+                }
                 ui.dispatch(if focused {
                     Event::FocusGained
                 } else {
@@ -661,6 +660,163 @@ where
             }
             _ => {}
         }
+    }
+
+    /// A key, in the main window or the menu's (which has the keyboard
+    /// on Wayland, while it shows).
+    fn handle_key(&mut self, event: &winit::event::KeyEvent) {
+        let Some(ui) = &self.ui else {
+            return;
+        };
+        if event.state == ElementState::Pressed {
+            let shift = self.modifiers.shift_key();
+            if let Some(on) = caps_lock_after(&event.logical_key, ui.caps_lock(), shift) {
+                ui.set_caps_lock(on);
+            }
+        }
+        let key = map_key(&event.logical_key);
+        let input = match event.state {
+            ElementState::Pressed => Event::KeyDown {
+                key,
+                modifiers: self.svision_modifiers(),
+            },
+            ElementState::Released => Event::KeyUp {
+                key,
+                modifiers: self.svision_modifiers(),
+            },
+        };
+        ui.dispatch(input);
+        self.request_redraw_if_dirty();
+    }
+
+    /// Shows the menu the Ui wants, closes the one it no longer does, and
+    /// repaints the one showing when it changed.
+    ///
+    /// A menu is a window of its own, as a tooltip is (see
+    /// [`sync_tooltip`](Self::sync_tooltip)): a popup with a keyboard grab
+    /// on Wayland (a click elsewhere dismisses it), Windows and macOS; on
+    /// X11 an override-redirect window of the popup menu type, which gets no
+    /// keyboard: the keys go to the main window, and on to the menu.
+    fn sync_menu(&mut self, event_loop: &dyn ActiveEventLoop) {
+        let Some(ui) = &self.ui else {
+            return;
+        };
+        let wanted = ui.popup();
+        let dirty = ui.take_menu_dirty();
+        if wanted == self.menu.as_ref().map(|shown| shown.popup) {
+            if dirty && let Some(shown) = &self.menu {
+                shown.window.request_redraw();
+            }
+            return;
+        }
+        // Closes the window.
+        self.menu = None;
+        let Some(popup) = wanted else {
+            return;
+        };
+        match self.open_menu(event_loop, popup) {
+            Ok(shown) => {
+                shown.window.request_redraw();
+                self.menu = Some(shown);
+            }
+            Err(error) => {
+                eprintln!("svision: cannot show a menu: {error}");
+                ui.close_menu();
+            }
+        }
+    }
+
+    fn open_menu(
+        &self,
+        event_loop: &dyn ActiveEventLoop,
+        popup: Popup,
+    ) -> Result<MenuWindow<B>, Box<dyn Error>> {
+        let (Some(ui), Some(main)) = (&self.ui, &self.window) else {
+            return Err("no window".into());
+        };
+        let size = ui.menu_size().ok_or("no menu")?;
+        let attributes = WindowAttributes::default()
+            .with_title("menu")
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_surface_size(PhysicalSize::new(size.width as u32, size.height as u32));
+        let attributes = if self.platform_name == "X11" {
+            x11_menu(attributes.with_active(false), main.as_ref(), popup.at, size)?
+        } else {
+            // Active: on Wayland, the popup grabs the keyboard.
+            let anchor = Rect::new(popup.at.x, popup.at.y, 1.0, 1.0);
+            popup_window(attributes.with_active(true), main.as_ref(), anchor, true)?
+        };
+        let window: Arc<dyn Window> = Arc::from(event_loop.create_window(attributes)?);
+        let mut backend = B::create(window.clone())?;
+        backend.resize(size);
+        Ok(MenuWindow {
+            window,
+            backend,
+            popup,
+        })
+    }
+
+    fn paint_menu(&mut self) {
+        let (Some(ui), Some(shown)) = (&self.ui, &mut self.menu) else {
+            return;
+        };
+        let Some(size) = ui.menu_size() else {
+            return;
+        };
+        if shown.backend.size() != size {
+            shown.backend.resize(size);
+        }
+        ui.paint_menu(shown.backend.rasterizer());
+        if let Err(error) = shown.backend.present() {
+            eprintln!("svision: present failed: {error}");
+        }
+    }
+
+    /// Events for the menu's window.
+    fn handle_menu_event(&mut self, event: WindowEvent) {
+        let Some(ui) = self.ui.clone() else {
+            return;
+        };
+        match event {
+            WindowEvent::RedrawRequested => self.paint_menu(),
+            WindowEvent::SurfaceResized(_) => {
+                if let Some(shown) = &self.menu {
+                    shown.window.request_redraw();
+                }
+            }
+            // Dismissed by the system (Wayland: a click elsewhere).
+            WindowEvent::CloseRequested | WindowEvent::Destroyed => ui.close_menu(),
+            WindowEvent::PointerMoved { position, .. } => {
+                ui.menu_event(Event::CursorMoved {
+                    position: physical_position(position),
+                });
+            }
+            WindowEvent::PointerLeft { .. } => ui.menu_event(Event::CursorLeft),
+            WindowEvent::PointerButton {
+                state,
+                button,
+                position,
+                ..
+            } => {
+                let position = physical_position(position);
+                let button = match button {
+                    ButtonSource::Mouse(button) => map_mouse_button(button),
+                    _ => MouseButton::Left,
+                };
+                ui.menu_event(match state {
+                    ElementState::Pressed => Event::MouseDown { position, button },
+                    ElementState::Released => Event::MouseUp { position, button },
+                });
+            }
+            WindowEvent::ModifiersChanged(modifiers) => {
+                self.modifiers = modifiers.state();
+                ui.dispatch(Event::ModifiersChanged(self.svision_modifiers()));
+            }
+            WindowEvent::KeyboardInput { event, .. } => self.handle_key(&event),
+            _ => {}
+        }
+        self.request_redraw_if_dirty();
     }
 
     fn svision_modifiers(&self) -> Modifiers {
@@ -706,6 +862,7 @@ where
         self.request_redraw_if_dirty();
         self.update_cursor_shape();
         self.sync_tooltip(event_loop);
+        self.sync_menu(event_loop);
         let wake = [next, self.repeat_deadline, self.tooltip_due]
             .into_iter()
             .flatten()
@@ -730,7 +887,15 @@ where
             self.handle_tooltip_event(event);
             return;
         }
-        // Late events of a tooltip window already closed.
+        if self
+            .menu
+            .as_ref()
+            .is_some_and(|shown| shown.window.id() == window_id)
+        {
+            self.handle_menu_event(event);
+            return;
+        }
+        // Late events of a tooltip or menu window already closed.
         if self
             .window
             .as_ref()
@@ -742,17 +907,26 @@ where
     }
 }
 
-/// A tooltip as a popup of `parent`, placed by the system below `anchor`
-/// (in the parent's coordinates), flipped above or slid sideways to stay
-/// on the screen. It takes no keyboard focus.
-fn popup_tooltip(
+/// A popup of `parent`, placed by the system below `anchor` (in the
+/// parent's coordinates), its left edge at the anchor's (a tooltip) or its
+/// right (`menu`), flipped or slid to stay on the screen.
+fn popup_window(
     attributes: WindowAttributes,
     parent: &dyn Window,
     anchor: Rect,
+    menu: bool,
 ) -> Result<WindowAttributes, Box<dyn Error>> {
     use winit::dpi::{Position, Size as WinitSize};
+    let (corner, adjustment) = if menu {
+        (
+            WindowAnchor::BottomRight,
+            WindowConstraintAdjustment::FLIP_X | WindowConstraintAdjustment::FLIP_Y,
+        )
+    } else {
+        (WindowAnchor::BottomLeft, WindowConstraintAdjustment::FLIP_Y)
+    };
     let positioner = WindowPositioner::new(
-        WindowAnchor::BottomLeft,
+        corner,
         (
             Position::Physical(PhysicalPosition::new(anchor.x as i32, anchor.y as i32)),
             WinitSize::Physical(PhysicalSize::new(
@@ -762,46 +936,58 @@ fn popup_tooltip(
         ),
         Position::Physical(PhysicalPosition::new(0, 0)),
         WindowGravity::BottomRight,
-        WindowConstraintAdjustment::FLIP_Y
-            | WindowConstraintAdjustment::SLIDE_X
-            | WindowConstraintAdjustment::SLIDE_Y,
+        adjustment | WindowConstraintAdjustment::SLIDE_X | WindowConstraintAdjustment::SLIDE_Y,
     );
     use winit::raw_window_handle::HasWindowHandle;
     let parent = parent.window_handle()?.as_raw();
     let attributes = attributes
         .with_window_type(WindowType::Popup)
         .with_positioner(positioner);
-    // SAFETY: the parent is the main window, which outlives its tooltips.
+    // SAFETY: the parent is the main window, which outlives its popups.
     Ok(unsafe { attributes.with_parent_window(Some(parent)) })
 }
 
 /// A tooltip on X11: an override-redirect window (the window manager leaves
 /// it alone) of the tooltip type, on top, placed by us on the screen below
 /// `anchor` (in `main`'s coordinates), or above it, within the monitor.
-#[cfg(all(
-    unix,
-    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
-))]
 fn x11_tooltip(
     attributes: WindowAttributes,
     main: &dyn Window,
     anchor: Rect,
     size: Size,
 ) -> Result<WindowAttributes, Box<dyn Error>> {
-    use winit::{
-        platform::x11::{WindowAttributesX11, WindowType as X11WindowType},
-        window::WindowLevel,
-    };
-    // The surface's place on the screen: the frame's, plus the surface's
-    // within it.
-    let frame = main.outer_position()?;
-    let offset = main.surface_position();
+    let (origin, screen) = x11_surface_and_screen(main)?;
     let anchor = Rect::new(
-        anchor.x + (frame.x + offset.x) as f32,
-        anchor.y + (frame.y + offset.y) as f32,
+        anchor.x + origin.x,
+        anchor.y + origin.y,
         anchor.width,
         anchor.height,
     );
+    let at = svision_core::tooltip::place(anchor, size, screen);
+    x11_override_redirect(attributes, at, false)
+}
+
+/// A popup menu on X11: an override-redirect window of the popup menu type,
+/// on top, its top left at `at` (in `main`'s coordinates), or flipped to
+/// stay within the monitor.
+fn x11_menu(
+    attributes: WindowAttributes,
+    main: &dyn Window,
+    at: Point,
+    size: Size,
+) -> Result<WindowAttributes, Box<dyn Error>> {
+    let (origin, screen) = x11_surface_and_screen(main)?;
+    let at = Point::new(at.x + origin.x, at.y + origin.y);
+    let at = svision_core::menu::place(at, size, screen);
+    x11_override_redirect(attributes, at, true)
+}
+
+/// Where `main`'s surface is on the screen (its frame's place plus the
+/// surface's within it), and its monitor's area.
+fn x11_surface_and_screen(main: &dyn Window) -> Result<(Point, Rect), Box<dyn Error>> {
+    let frame = main.outer_position()?;
+    let offset = main.surface_position();
+    let origin = Point::new((frame.x + offset.x) as f32, (frame.y + offset.y) as f32);
     let screen = main
         .current_monitor()
         .and_then(|monitor| {
@@ -815,10 +1001,32 @@ fn x11_tooltip(
             ))
         })
         .unwrap_or(Rect::new(-1e6, -1e6, 2e6, 2e6));
-    let at = svision_core::tooltip::place(anchor, size, screen);
+    Ok((origin, screen))
+}
+
+/// An override-redirect window (the window manager leaves it alone) at
+/// `at` on the screen, on top: a popup menu, or a tooltip.
+#[cfg(all(
+    unix,
+    not(any(target_os = "macos", target_os = "ios", target_os = "android"))
+))]
+fn x11_override_redirect(
+    attributes: WindowAttributes,
+    at: Point,
+    menu: bool,
+) -> Result<WindowAttributes, Box<dyn Error>> {
+    use winit::{
+        platform::x11::{WindowAttributesX11, WindowType as X11WindowType},
+        window::WindowLevel,
+    };
+    let kind = if menu {
+        X11WindowType::PopupMenu
+    } else {
+        X11WindowType::Tooltip
+    };
     let x11 = WindowAttributesX11::default()
         .with_override_redirect(true)
-        .with_x11_window_type(vec![X11WindowType::Tooltip]);
+        .with_x11_window_type(vec![kind]);
     Ok(attributes
         .with_window_level(WindowLevel::AlwaysOnTop)
         .with_position(PhysicalPosition::new(at.x as i32, at.y as i32))
@@ -829,11 +1037,10 @@ fn x11_tooltip(
     unix,
     not(any(target_os = "macos", target_os = "ios", target_os = "android"))
 )))]
-fn x11_tooltip(
+fn x11_override_redirect(
     _attributes: WindowAttributes,
-    _main: &dyn Window,
-    _anchor: Rect,
-    _size: Size,
+    _at: Point,
+    _menu: bool,
 ) -> Result<WindowAttributes, Box<dyn Error>> {
     Err("no X11 here".into())
 }

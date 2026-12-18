@@ -36,6 +36,7 @@ pub mod cursor;
 mod event;
 mod geometry;
 pub mod image;
+pub mod menu;
 mod keybindings;
 mod painter;
 mod scroller;
@@ -65,6 +66,7 @@ pub use clipboard::{Clipboard, MemoryClipboard};
 pub use cursor::CursorShape;
 pub use time::{Clock, Duration, Instant, ManualClock, SystemClock};
 pub use tooltip::Tooltip;
+pub use menu::{Menu, MenuItem, Popup};
 pub use undo::{UndoCommand, UndoStack};
 pub use keybindings::{
     next_word_boundary, prev_word_start, EditAction, KeyPlatform, TextKeyBindings, WordStop,
@@ -72,7 +74,8 @@ pub use keybindings::{
 pub use theme::{
     draw_status_texts, slider_groove_rect, slider_handle_rect, BaseTheme, CheckState, CheckboxSpec, FrameKind,
     ImageViewSpec, InputButton, InputButtonKind, Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics,
-    SliderSpec, SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose, TabOrientation, TabSpec, Theme, TooltipSpec,
+    SliderSpec, SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose, TabOrientation, TabSpec, Theme, TooltipSpec, MenuItemSpec,
+    MnemonicDisplay, MenuMetrics, draw_check_mark, draw_menu_item_text,
 };
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;
@@ -84,7 +87,7 @@ pub use themes::Style;
 pub use ui::{TimerId, TypedWidgetHandle, Ui, WidgetHandle, WidgetId};
 pub use widget::{
     ArrangeCtx, CursorCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget,
-    WidgetState,
+    WidgetState, WidgetWrapper,
 };
 pub use widgets::{
     checkbox, radiobutton, Align, AppearEffect, Button, Checkbox, Column, ComboBox, CrossAlign, HBoxLayout,
@@ -123,7 +126,7 @@ pub mod prelude {
         Style, TabBar, TabOrientation, TabWidget, TextAlign, TextEngine, TextOrientation,
         TextRasterizer, Theme, TimerId, Clock, Duration, Instant, ManualClock, Image, ImageCodecs, ImageFilter, CursorShape, Scroller, ImageView, Zoom, CursorCtx, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle,
         WidgetId,
-        WidgetState, Windows11Theme, Windows95Theme, DRAG_THRESHOLD, TAB_HEIGHT,
-        Action, ActionCtx, ActionOwner, CallbackId, Shortcut, StandardAction,
+        WidgetState, WidgetWrapper, Windows11Theme, Windows95Theme, DRAG_THRESHOLD, TAB_HEIGHT,
+        Action, ActionCtx, ActionOwner, CallbackId, Shortcut, StandardAction, Menu, MenuItem,
     };
 }

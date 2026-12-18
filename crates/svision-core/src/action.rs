@@ -14,22 +14,26 @@
 //! A widget's mnemonics work only in menus, so they do not take Alt and
 //! a letter away from the program's menus.
 //!
-//! Actions come from two places:
+//! Actions come from three places:
 //! - Widgets: [`Widget::actions`](crate::Widget::actions) lists a
 //!   widget's own, such as a text field's Cut, Copy, Paste, Delete, Select
 //!   All and moves; their callbacks get the widget in the [`ActionCtx`]. Their
 //!   shortcuts work while the widget or one inside it has the focus.
-//! - The program: [`Ui::add_action`](crate::Ui::add_action). Their
-//!   shortcuts work anywhere in the window. The `Ui` starts with two: Focus
-//!   Next (Tab) and Focus Previous (Shift+Tab).
+//! - The program, on any widget:
+//!   [`WidgetHandle::add_action`](crate::WidgetHandle::add_action). They
+//!   work as the widget's own, and come before them: one can take a
+//!   shortcut over from the widget.
+//! - The program, on the window: [`Ui::add_action`](crate::Ui::add_action).
+//!   Their shortcuts work anywhere in the window. The `Ui` starts with
+//!   two: Focus Next (Tab) and Focus Previous (Shift+Tab).
 //!
-//! A key press first goes to the actions: those of the focused widget,
-//! then of its parents, then the program's; the first enabled action it
-//! is a shortcut of runs. Then the program's mnemonics (Alt and a
-//! letter). A key no action takes goes to the focused widget as usual.
-//! Disabled actions take no keys, so Delete deletes the selection
-//! through the Delete action, and without a selection the character
-//! after the cursor, as an ordinary key.
+//! A key press first goes to the actions: those of the focused widget
+//! (added, then its own), then of its parents, then the window's; the
+//! first enabled action it is a shortcut of runs. Then the window's
+//! mnemonics (Alt and a letter). A key no action takes goes to the
+//! focused widget as usual. Disabled actions take no keys, so Delete
+//! deletes the selection through the Delete action, and without a
+//! selection the character after the cursor, as an ordinary key.
 
 use std::{cell::RefCell, fmt, rc::Rc};
 
@@ -220,15 +224,19 @@ fn key_name(key: Key, platform: KeyPlatform) -> String {
     name.to_string()
 }
 
-/// What an action's callback gets: the `Ui`, and the widget the action
-/// belongs to (none for the program's).
+/// What an action's callback gets: the `Ui`, the widget the action
+/// belongs to (none for the window's), and a checkable action's state.
 pub struct ActionCtx<'a> {
     pub ui: &'a Ui,
     pub widget: Option<WidgetHandle>,
+    /// A checkable action's state, already toggled by this trigger;
+    /// `None` for an action that is not checkable.
+    pub checked: Option<bool>,
 }
 
 impl ActionCtx<'_> {
-    /// Runs `f` with the action's widget, as a `W`, and a context for it
+    /// Runs `f` with the action's widget, as a `W` (or the `W` it wraps,
+    /// [`WidgetWrapper`](crate::WidgetWrapper)), and a context for it
     /// (to redraw it, or tell of changes). `None` without a widget, or when
     /// it is not a `W`.
     pub fn with_widget<W: Widget, R>(
@@ -238,10 +246,7 @@ impl ActionCtx<'_> {
         let id = self.widget.as_ref()?.id();
         self.ui
             .with_widget(id, |widget, ctx| {
-                widget
-                    .as_any_mut()
-                    .downcast_mut::<W>()
-                    .map(|widget| f(widget, ctx))
+                widget.find_mut::<W>().map(|widget| f(widget, ctx))
             })
             .flatten()
     }
@@ -290,6 +295,9 @@ struct State {
     tooltip: Option<String>,
     shortcuts: Vec<Shortcut>,
     enabled: bool,
+    /// `None`: not checkable; else whether it is checked.
+    checked: Option<bool>,
+    visible: bool,
     callbacks: Vec<Slot>,
     next_callback: u64,
 }
@@ -314,6 +322,8 @@ impl fmt::Debug for Action {
             .field("tooltip", &state.tooltip)
             .field("shortcuts", &state.shortcuts)
             .field("enabled", &state.enabled)
+            .field("checked", &state.checked)
+            .field("visible", &state.visible)
             .field("callbacks", &state.callbacks.len())
             .finish()
     }
@@ -331,6 +341,8 @@ impl Action {
                 tooltip: None,
                 shortcuts: Vec::new(),
                 enabled: true,
+                checked: None,
+                visible: true,
                 callbacks: Vec::new(),
                 next_callback: 1,
             })),
@@ -387,8 +399,9 @@ impl Action {
         state.callbacks.len()
     }
 
-    /// Triggers the action: calls its callbacks, in the order they were
-    /// added, with `widget` (the one the action belongs to, if any).
+    /// Triggers the action: toggles it if it is checkable, then calls its
+    /// callbacks, in the order they were added, with `widget` (the one the
+    /// action belongs to, if any) and the new state.
     /// Callbacks whose owner is gone are forgotten, and one already running
     /// (the action triggered from its own callback) is skipped. Returns
     /// whether any was called; none is when the action is disabled.
@@ -399,6 +412,9 @@ impl Action {
             if !state.enabled {
                 return false;
             }
+            if let Some(checked) = &mut state.checked {
+                *checked = !*checked;
+            }
             state.callbacks.retain(Slot::is_alive);
             state
                 .callbacks
@@ -406,7 +422,12 @@ impl Action {
                 .map(|slot| (slot.alive.clone(), slot.callback.clone()))
                 .collect()
         };
-        let ctx = ActionCtx { ui, widget };
+        let checked = self.state.borrow().checked;
+        let ctx = ActionCtx {
+            ui,
+            widget,
+            checked,
+        };
         let mut called = false;
         for (alive, callback) in callbacks {
             // The owner may have gone in an earlier callback.
@@ -456,6 +477,62 @@ impl Action {
     /// Enables or disables the action, for all who share it.
     pub fn set_enabled(&self, enabled: bool) {
         self.state.borrow_mut().enabled = enabled;
+    }
+
+    /// Makes the action checkable (a toggle: Word Wrap, Show Toolbar),
+    /// unchecked: each trigger flips it, then calls the callbacks with the
+    /// new state ([`ActionCtx::checked`]). Menus show it checked or not.
+    pub fn checkable(self) -> Self {
+        self.set_checkable(true);
+        self
+    }
+
+    /// Makes the action checkable, unchecked, or not checkable.
+    pub fn set_checkable(&self, checkable: bool) {
+        let mut state = self.state.borrow_mut();
+        state.checked = match (checkable, state.checked) {
+            (true, Some(checked)) => Some(checked),
+            (true, None) => Some(false),
+            (false, _) => None,
+        };
+    }
+
+    /// Makes the action checkable, checked or not.
+    pub fn checked(self, checked: bool) -> Self {
+        self.set_checked(checked);
+        self
+    }
+
+    /// Checks or unchecks the action, making it checkable, for all who
+    /// share it. Calls no callbacks: it is the program saying how things
+    /// are, not the user changing them.
+    pub fn set_checked(&self, checked: bool) {
+        self.state.borrow_mut().checked = Some(checked);
+    }
+
+    pub fn is_checkable(&self) -> bool {
+        self.state.borrow().checked.is_some()
+    }
+
+    /// Whether the action is checked; false when it is not checkable.
+    pub fn is_checked(&self) -> bool {
+        self.state.borrow().checked == Some(true)
+    }
+
+    pub fn visible(self, visible: bool) -> Self {
+        self.set_visible(visible);
+        self
+    }
+
+    /// Shows or hides the action, for all who share it: menus leave a
+    /// hidden action out, and its shortcuts and mnemonic take no keys (as
+    /// Qt's). [`trigger`](Self::trigger) still runs it while enabled.
+    pub fn set_visible(&self, visible: bool) {
+        self.state.borrow_mut().visible = visible;
+    }
+
+    pub fn is_visible(&self) -> bool {
+        self.state.borrow().visible
     }
 
     pub fn set_title(&self, title: impl Into<String>) {
@@ -571,11 +648,16 @@ pub fn parse_mnemonic(title: &str) -> (String, Option<(usize, char)>) {
 /// cursor in text, and moving the focus.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StandardAction {
+    Undo,
+    Redo,
     Cut,
     Copy,
     Paste,
     Delete,
     SelectAll,
+    /// Shows a password field's text: a toggle when its reveal is sticky,
+    /// else a peek of a moment ([`Input::reveal_peek`](crate::Input::reveal_peek)).
+    ShowPassword,
     /// Moves the cursor to the start of the word before it.
     MovePreviousWord,
     /// Moves the cursor past the next word.
@@ -591,11 +673,14 @@ pub enum StandardAction {
 }
 
 impl StandardAction {
+    pub const UNDO: &'static str = "edit.undo";
+    pub const REDO: &'static str = "edit.redo";
     pub const CUT: &'static str = "edit.cut";
     pub const COPY: &'static str = "edit.copy";
     pub const PASTE: &'static str = "edit.paste";
     pub const DELETE: &'static str = "edit.delete";
     pub const SELECT_ALL: &'static str = "edit.select-all";
+    pub const SHOW_PASSWORD: &'static str = "text.show-password";
     pub const MOVE_PREVIOUS_WORD: &'static str = "edit.move-previous-word";
     pub const MOVE_NEXT_WORD: &'static str = "edit.move-next-word";
     pub const MOVE_LINE_START: &'static str = "edit.move-line-start";
@@ -605,11 +690,14 @@ impl StandardAction {
 
     pub fn id(self) -> &'static str {
         match self {
+            Self::Undo => Self::UNDO,
+            Self::Redo => Self::REDO,
             Self::Cut => Self::CUT,
             Self::Copy => Self::COPY,
             Self::Paste => Self::PASTE,
             Self::Delete => Self::DELETE,
             Self::SelectAll => Self::SELECT_ALL,
+            Self::ShowPassword => Self::SHOW_PASSWORD,
             Self::MovePreviousWord => Self::MOVE_PREVIOUS_WORD,
             Self::MoveNextWord => Self::MOVE_NEXT_WORD,
             Self::MoveLineStart => Self::MOVE_LINE_START,
@@ -620,12 +708,15 @@ impl StandardAction {
     }
 
     /// All of them, in the order a menu lists them.
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 14] = [
+        Self::Undo,
+        Self::Redo,
         Self::Cut,
         Self::Copy,
         Self::Paste,
         Self::Delete,
         Self::SelectAll,
+        Self::ShowPassword,
         Self::MovePreviousWord,
         Self::MoveNextWord,
         Self::MoveLineStart,
@@ -643,6 +734,8 @@ impl StandardAction {
     /// ([`StandardAction::shortcuts`]).
     pub fn edit_action(self) -> Option<EditAction> {
         match self {
+            Self::Undo => Some(EditAction::Undo),
+            Self::Redo => Some(EditAction::Redo),
             Self::SelectAll => Some(EditAction::SelectAll),
             Self::MovePreviousWord => Some(EditAction::MoveWordLeft),
             Self::MoveNextWord => Some(EditAction::MoveWordRight),
@@ -667,9 +760,10 @@ impl StandardAction {
     /// - Copy: Ctrl+C and Ctrl+Insert; ⌘C on macOS.
     /// - Paste: Ctrl+V and Shift+Insert; ⌘V on macOS.
     /// - Delete: Delete.
-    /// - Select All and the moves: the keys of `platform`'s
-    ///   [`TextKeyBindings`]: Ctrl+A, Ctrl+Left, Ctrl+Right, Home, End;
-    ///   on macOS ⌘A, ⌥←, ⌥→, Home and ⌘← and ⌃A, End and ⌘→ and ⌃E.
+    /// - Undo, Redo, Select All and the moves: the keys of `platform`'s
+    ///   [`TextKeyBindings`]: Ctrl+Z; Ctrl+Y and Ctrl+Shift+Z; Ctrl+A,
+    ///   Ctrl+Left, Ctrl+Right, Home, End. On macOS ⌘Z; ⇧⌘Z; ⌘A, ⌥←, ⌥→,
+    ///   Home and ⌘← and ⌃A, End and ⌘→ and ⌃E.
     /// - Focus Next: Tab. Focus Previous: Shift+Tab.
     ///
     /// Without a callback: who uses it sets one.
@@ -702,7 +796,10 @@ impl StandardAction {
                 "Delete the selection",
                 vec![Shortcut::new(Modifiers::NONE, Key::Delete)],
             ),
+            Self::Undo => ("&Undo", "Undo the last edit", vec![]),
+            Self::Redo => ("&Redo", "Redo the edit undone last", vec![]),
             Self::SelectAll => ("Select &All", "Select all the text", vec![]),
+            Self::ShowPassword => ("&Show Password", "Show the password", vec![]),
             Self::MovePreviousWord => ("Pre&vious Word", "Move to the previous word", vec![]),
             Self::MoveNextWord => ("Next &Word", "Move to the next word", vec![]),
             Self::MoveLineStart => ("&Start of Line", "Move to the start of the line", vec![]),

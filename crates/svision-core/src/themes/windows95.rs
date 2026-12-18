@@ -6,10 +6,9 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        draw_scroll_arrow, slider_groove_rect, slider_handle_rect, BaseTheme, FrameKind,
-        Palette, ScrollBarSpec,
-        draw_status_texts, ProgressBarSpec, RadioButtonSpec, SliderMetrics, SliderSpec,
-        StatusBarMetrics, StatusBarSpec, TabOrientation, TabSpec, Theme,
+        draw_scroll_arrow, draw_status_texts, slider_groove_rect, slider_handle_rect, BaseTheme,
+        FrameKind, Palette, ProgressBarSpec, RadioButtonSpec, ScrollBarSpec, SliderMetrics,
+        SliderSpec, StatusBarMetrics, StatusBarSpec, TabOrientation, TabSpec, Theme,
     },
     Color, FontSpec, Point, Rect, Size,
 };
@@ -197,6 +196,116 @@ impl Windows95Theme {
 }
 
 impl Theme for Windows95Theme {
+    // Menus as Windows 95 drew them (Win32's classic menus, as ReactOS
+    // does): the button face, a raised two-pixel edge, the highlight across
+    // the whole item in the selection colour, disabled text engraved (white
+    // one pixel down and right, the shadow over it), etched separators,
+    // shortcuts left-aligned in a column after the widest title,
+    // mnemonics always underlined.
+    fn menu_background(&self) -> Color {
+        self.background()
+    }
+
+    fn menu_disabled_text(&self) -> Color {
+        self.palette().frame_shadow
+    }
+
+    fn menu_metrics(&self) -> crate::theme::MenuMetrics {
+        crate::theme::MenuMetrics {
+            padding: Size::new(2.0, 2.0),
+            // Four pixels and the check mark's column (13) on the left; the
+            // submenu arrow's on the right.
+            item_padding: Size::new(17.0, 2.0),
+            // The check goes in the left padding, always there.
+            check_width: 0.0,
+            shortcut_gap: 12.0,
+            separator_height: 9.0,
+            separator_inset: 1.0,
+            shortcuts_left_aligned: true,
+            mnemonics: crate::theme::MnemonicDisplay::Always,
+            ..Default::default()
+        }
+    }
+
+    /// The classic 7×7 check, centred in the column.
+    fn draw_menu_check(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        checked: bool,
+        color: Color,
+    ) {
+        const CHECK: [&str; 7] = [
+            "......#", ".....##", "#...###", "##.###.", "#####..", ".###...", "..#....",
+        ];
+        if !checked {
+            return;
+        }
+        let x = rect.x + ((rect.width - 7.0) * 0.5).round();
+        let y = rect.y + ((rect.height - 7.0) * 0.5).round();
+        for (row, line) in CHECK.iter().enumerate() {
+            for (column, pixel) in line.bytes().enumerate() {
+                if pixel == b'#' {
+                    let dot = Rect::new(x + column as f32, y + row as f32, 1.0, 1.0);
+                    rasterizer.fill_rect(dot, color);
+                }
+            }
+        }
+    }
+
+    /// `EDGE_RAISED`: face and white on the top and left, black and shadow
+    /// on the bottom and right.
+    fn draw_menu_frame(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        let palette = self.palette();
+        rasterizer.fill_rect(rect, self.menu_background());
+        let inner = rect.inset_all(1.0);
+        // FIXME: use colors from palette
+        let edges = [
+            (rect, self.background(), Color::BLACK),
+            (inner, palette.frame_highlight, palette.frame_shadow),
+        ];
+        for (r, light, dark) in edges {
+            rasterizer.fill_rect(Rect::new(r.x, r.y, r.width, 1.0), light);
+            rasterizer.fill_rect(Rect::new(r.x, r.y, 1.0, r.height), light);
+            rasterizer.fill_rect(Rect::new(r.x, r.bottom() - 1.0, r.width, 1.0), dark);
+            rasterizer.fill_rect(Rect::new(r.right() - 1.0, r.y, 1.0, r.height), dark);
+        }
+    }
+
+    fn draw_menu_item(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &crate::theme::MenuItemSpec<'_>,
+    ) {
+        use crate::theme::draw_menu_item_text as text;
+        if spec.highlighted && spec.enabled {
+            rasterizer.fill_rect(rect, self.menu_highlight());
+            let color = self.menu_highlight_text();
+            text(self, rasterizer, rect, spec, (color, color), Point::ZERO);
+        } else if spec.enabled {
+            let color = self.menu_text();
+            text(self, rasterizer, rect, spec, (color, color), Point::ZERO);
+        } else {
+            let palette = self.palette();
+            let (white, gray) = (palette.frame_highlight, palette.frame_shadow);
+            let offset = Point::new(1.0, 1.0);
+            text(self, rasterizer, rect, spec, (white, white), offset);
+            text(self, rasterizer, rect, spec, (gray, gray), Point::ZERO);
+        }
+    }
+
+    /// `EDGE_ETCHED`: the shadow, and white under it.
+    fn draw_menu_separator(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        let palette = self.palette();
+        let inset = self.menu_metrics().separator_inset;
+        let y = (rect.y + rect.height * 0.5).floor() - 1.0;
+        let width = (rect.width - 2.0 * inset).max(0.0);
+        let x = rect.x + inset;
+        rasterizer.fill_rect(Rect::new(x, y, width, 1.0), palette.frame_shadow);
+        rasterizer.fill_rect(Rect::new(x, y + 1.0, width, 1.0), palette.frame_highlight);
+    }
+
     fn palette(&self) -> Palette {
         self.base.palette()
     }
@@ -229,8 +338,18 @@ impl Theme for Windows95Theme {
         let (left, top) = (groove.x, groove.y);
         let (right, bottom) = (groove.right() - 1.0, groove.bottom() - 1.0);
         rasterizer.fill_rect(groove, p.surface);
-        rasterizer.draw_line(Point::new(left, top), Point::new(right, top), p.frame_shadow, 1.0);
-        rasterizer.draw_line(Point::new(left, top), Point::new(left, bottom), p.frame_shadow, 1.0);
+        rasterizer.draw_line(
+            Point::new(left, top),
+            Point::new(right, top),
+            p.frame_shadow,
+            1.0,
+        );
+        rasterizer.draw_line(
+            Point::new(left, top),
+            Point::new(left, bottom),
+            p.frame_shadow,
+            1.0,
+        );
         rasterizer.draw_line(
             Point::new(left, bottom),
             Point::new(right, bottom),
@@ -251,7 +370,12 @@ impl Theme for Windows95Theme {
             p.background
         };
         rasterizer.fill_rect(handle, face);
-        self.draw_frame(rasterizer as &mut dyn Painter, handle, FrameKind::Normal, false);
+        self.draw_frame(
+            rasterizer as &mut dyn Painter,
+            handle,
+            FrameKind::Normal,
+            false,
+        );
 
         // Focus: a dotted outline around the whole control, as classic
         // Windows did.
@@ -324,8 +448,18 @@ impl Theme for Windows95Theme {
 
         // Sunken: dark top/left edges, light bottom/right.
         let (left, top, right, bottom) = (rect.x, rect.y, rect.right() - 1.0, rect.bottom() - 1.0);
-        rasterizer.draw_line(Point::new(left, top), Point::new(right, top), p.frame_shadow, 1.0);
-        rasterizer.draw_line(Point::new(left, top), Point::new(left, bottom), p.frame_shadow, 1.0);
+        rasterizer.draw_line(
+            Point::new(left, top),
+            Point::new(right, top),
+            p.frame_shadow,
+            1.0,
+        );
+        rasterizer.draw_line(
+            Point::new(left, top),
+            Point::new(left, bottom),
+            p.frame_shadow,
+            1.0,
+        );
         rasterizer.draw_line(
             Point::new(left, bottom),
             Point::new(right, bottom),
@@ -359,15 +493,18 @@ impl Theme for Windows95Theme {
         Color::hex(0xffffff)
     }
 
+    // TODO: this should be in the palette... no?
     /// The classic tooltip: pale yellow, outlined in black.
     fn tooltip_background(&self) -> Color {
         Color::hex(0xffffe1)
     }
 
+    // TODO: this should be in the palette... no?
     fn tooltip_text(&self) -> Color {
         Color::hex(0x000000)
     }
 
+    // TODO: this should be in the palette... no?
     fn tooltip_border(&self) -> Color {
         Color::hex(0x000000)
     }
@@ -388,6 +525,7 @@ impl Theme for Windows95Theme {
         for i in 0..layers {
             let inset = i as f32 * width;
             let r = rect.inset_all(inset);
+            // FIXME: use colors from palette
             // Default buttons draw their outermost frame in black.
             let black = kind == FrameKind::Default && i == 0;
             let color = if black {

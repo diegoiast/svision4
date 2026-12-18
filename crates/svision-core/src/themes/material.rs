@@ -5,7 +5,9 @@ use crate::{
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
-    theme::{draw_dotted_rect, BaseTheme, FrameKind, Palette, RadioButtonSpec, SliderMetrics, Theme},
+    theme::{
+        draw_dotted_rect, BaseTheme, FrameKind, Palette, RadioButtonSpec, SliderMetrics, Theme,
+    },
     Color, FontSpec, Point, Rect, Size,
 };
 
@@ -85,16 +87,98 @@ impl MaterialTheme {
 }
 
 impl Theme for MaterialTheme {
+    // Menus as Material 3's: a surface-container list with 8dp above and
+    // below, items 48dp tall with 12dp at the sides, hovered by an
+    // on-surface state layer at 8% (the text keeps its colour), disabled
+    // text at 38%, shortcuts on-surface-variant, outline-variant dividers
+    // with 8dp above and below. No mnemonics. The container's 4dp corners
+    // and elevation shadow need a transparent window: square here, and no
+    // outline (Material has none).
+    fn menu_background(&self) -> Color {
+        if crate::theme::is_dark(self.background()) {
+            Color::hex(0x211f26)
+        } else {
+            Color::hex(0xf3edf7)
+        }
+    }
+
+    /// On-surface.
+    fn menu_text(&self) -> Color {
+        if crate::theme::is_dark(self.background()) {
+            Color::hex(0xe6e0e9)
+        } else {
+            Color::hex(0x1d1b20)
+        }
+    }
+
+    fn menu_border(&self) -> Color {
+        self.menu_background()
+    }
+
+    fn menu_disabled_text(&self) -> Color {
+        // FIXME: use colors from palette
+        // FIXME: on lerp in color drawing
+        self.menu_background().lerp(self.menu_text(), 0.38)
+    }
+
+    fn menu_highlight(&self) -> Color {
+        // FIXME: use colors from palette
+        // FIXME: on lerp in color drawing
+        self.menu_background().lerp(self.menu_text(), 0.08)
+    }
+
+    fn menu_highlight_text(&self) -> Color {
+        self.menu_text()
+    }
+
+    /// On-surface-variant.
+    fn menu_shortcut_text(&self) -> Color {
+        // FIXME: use colors from palette
+        if crate::theme::is_dark(self.background()) {
+            Color::hex(0xcac4d0)
+        } else {
+            Color::hex(0x49454f)
+        }
+    }
+
+    /// Outline-variant.
+    fn menu_separator(&self) -> Color {
+        // FIXME: use colors from palette
+        if crate::theme::is_dark(self.background()) {
+            Color::hex(0x49454f)
+        } else {
+            Color::hex(0xcac4d0)
+        }
+    }
+
+    fn menu_metrics(&self) -> crate::theme::MenuMetrics {
+        crate::theme::MenuMetrics {
+            padding: Size::new(0.0, 7.0),
+            item_padding: Size::new(12.0, 0.0),
+            item_min_height: 48.0,
+            // A leading icon: 24 px, then the 12 px gap.
+            check_width: 36.0,
+            shortcut_gap: 12.0,
+            separator_height: 17.0,
+            separator_inset: 0.0,
+            mnemonics: crate::theme::MnemonicDisplay::Never,
+            ..Default::default()
+        }
+    }
+
     /// Material's plain tooltip: the inverse surface.
     fn tooltip_background(&self) -> Color {
+        // FIXME: use colors from palette
         Color::hex(0x313033)
     }
 
     fn tooltip_text(&self) -> Color {
+        // FIXME: use colors from palette
         Color::hex(0xf4eff4)
     }
 
     fn tooltip_border(&self) -> Color {
+        // FIXME: use colors from palette
         Color::hex(0x313033)
     }
 

@@ -288,7 +288,186 @@ pub trait Widget: Any {
         false
     }
 
+    /// The widget this one wraps ([`WidgetWrapper`]), if any: found by
+    /// [`find`](trait.Widget.html#method.find), so code looking for an
+    /// [`Input`](crate::Input) finds it inside a wrapper too.
+    fn inner(&self) -> Option<&dyn Widget> {
+        None
+    }
+
+    fn inner_mut(&mut self) -> Option<&mut dyn Widget> {
+        None
+    }
+
     fn as_any(&self) -> &dyn Any;
 
     fn as_any_mut(&mut self) -> &mut dyn Any;
+}
+
+impl dyn Widget {
+    /// This widget as a `W`, or the one it wraps, and so on
+    /// ([`Widget::inner`]).
+    pub fn find<W: Widget>(&self) -> Option<&W> {
+        match self.as_any().downcast_ref::<W>() {
+            Some(widget) => Some(widget),
+            None => self.inner()?.find::<W>(),
+        }
+    }
+
+    /// Like [`find`](Self::find), to change it.
+    pub fn find_mut<W: Widget>(&mut self) -> Option<&mut W> {
+        if self.as_any().is::<W>() {
+            return self.as_any_mut().downcast_mut::<W>();
+        }
+        self.inner_mut()?.find_mut::<W>()
+    }
+}
+
+/// A widget made from another, changing some of what it does: a text field
+/// with an action of its own, say. Rust has no inheritance; a wrapper holds
+/// the widget it wraps, gives it in [`inner`](Self::inner) and
+/// [`inner_mut`](Self::inner_mut), and implements only what it changes:
+/// everything else goes to the inner widget. Every `WidgetWrapper` is a
+/// [`Widget`]; implement one or the other, not both.
+///
+/// The wrapped widget is found through the wrapper
+/// ([`find`](trait.Widget.html#method.find)), so its own actions keep
+/// working, and a handle to the wrapper can be cast to it
+/// ([`WidgetHandle::cast`]) as well as to the wrapper.
+///
+/// ```
+/// use svision_core::prelude::*;
+///
+/// /// A text field with an action of its own.
+/// struct UrlField {
+///     input: Input,
+///     open: Action,
+/// }
+///
+/// impl WidgetWrapper for UrlField {
+///     fn inner(&self) -> &dyn Widget {
+///         &self.input
+///     }
+///
+///     fn inner_mut(&mut self) -> &mut dyn Widget {
+///         &mut self.input
+///     }
+///
+///     fn actions(&self) -> Vec<Action> {
+///         let mut actions = self.input.actions();
+///         actions.push(self.open.clone());
+///         actions
+///     }
+/// }
+/// ```
+pub trait WidgetWrapper: Any {
+    fn inner(&self) -> &dyn Widget;
+
+    fn inner_mut(&mut self) -> &mut dyn Widget;
+
+    fn measure(&mut self, ctx: &mut MeasureCtx, available: Size) -> Size {
+        self.inner_mut().measure(ctx, available)
+    }
+
+    fn arrange(&mut self, ctx: &mut ArrangeCtx, bounds: Rect) {
+        self.inner_mut().arrange(ctx, bounds)
+    }
+
+    fn paint(&self, ctx: &mut PaintCtx) {
+        self.inner().paint(ctx)
+    }
+
+    fn min_size(&mut self, ctx: &mut MeasureCtx, available: Size) -> Size {
+        self.inner_mut().min_size(ctx, available)
+    }
+
+    fn size_policy(&self) -> SizePolicy2D {
+        self.inner().size_policy()
+    }
+
+    fn margin(&self, theme: &dyn Theme) -> Insets {
+        self.inner().margin(theme)
+    }
+
+    fn focusable(&self) -> bool {
+        self.inner().focusable()
+    }
+
+    fn cursor_shape(&self, ctx: &CursorCtx) -> Option<CursorShape> {
+        self.inner().cursor_shape(ctx)
+    }
+
+    fn actions(&self) -> Vec<Action> {
+        self.inner().actions()
+    }
+
+    fn tooltip(&self) -> Option<String> {
+        self.inner().tooltip()
+    }
+
+    fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {
+        self.inner_mut().event(ctx, event)
+    }
+}
+
+impl<T: WidgetWrapper> Widget for T {
+    fn measure(&mut self, ctx: &mut MeasureCtx, available: Size) -> Size {
+        WidgetWrapper::measure(self, ctx, available)
+    }
+
+    fn arrange(&mut self, ctx: &mut ArrangeCtx, bounds: Rect) {
+        WidgetWrapper::arrange(self, ctx, bounds)
+    }
+
+    fn paint(&self, ctx: &mut PaintCtx) {
+        WidgetWrapper::paint(self, ctx)
+    }
+
+    fn min_size(&mut self, ctx: &mut MeasureCtx, available: Size) -> Size {
+        WidgetWrapper::min_size(self, ctx, available)
+    }
+
+    fn size_policy(&self) -> SizePolicy2D {
+        WidgetWrapper::size_policy(self)
+    }
+
+    fn margin(&self, theme: &dyn Theme) -> Insets {
+        WidgetWrapper::margin(self, theme)
+    }
+
+    fn focusable(&self) -> bool {
+        WidgetWrapper::focusable(self)
+    }
+
+    fn cursor_shape(&self, ctx: &CursorCtx) -> Option<CursorShape> {
+        WidgetWrapper::cursor_shape(self, ctx)
+    }
+
+    fn actions(&self) -> Vec<Action> {
+        WidgetWrapper::actions(self)
+    }
+
+    fn tooltip(&self) -> Option<String> {
+        WidgetWrapper::tooltip(self)
+    }
+
+    fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {
+        WidgetWrapper::event(self, ctx, event)
+    }
+
+    fn inner(&self) -> Option<&dyn Widget> {
+        Some(WidgetWrapper::inner(self))
+    }
+
+    fn inner_mut(&mut self) -> Option<&mut dyn Widget> {
+        Some(WidgetWrapper::inner_mut(self))
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
 }

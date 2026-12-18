@@ -91,6 +91,53 @@ impl MacOSTheme {
 }
 
 impl Theme for MacOSTheme {
+    // Menus as macOS's. Apple's guidelines: no mnemonics, and context menus
+    // show no shortcuts ("show keyboard shortcuts in your app's main menus,
+    // not in context menus"). Apple publishes no metrics; these follow
+    // AppKit's look: 22pt items, the highlight in the accent colour with
+    // white text, inset 5pt and rounded 4pt, titles after the check mark
+    // column. The menu's rounded corners need a transparent window.
+    fn menu_highlight_text(&self) -> Color {
+        Color::hex(0xffffff)
+    }
+
+    fn menu_metrics(&self) -> crate::theme::MenuMetrics {
+        crate::theme::MenuMetrics {
+            padding: crate::Size::new(0.0, 4.0),
+            item_padding: crate::Size::new(16.0, 2.0),
+            item_margin: crate::Size::new(5.0, 0.0),
+            item_min_height: 22.0,
+            item_radius: 4.0,
+            // Menus always leave room for the check, in the item padding.
+            check_width: 0.0,
+            separator_height: 11.0,
+            separator_inset: 10.0,
+            shows_shortcuts: false,
+            mnemonics: crate::theme::MnemonicDisplay::Never,
+            ..Default::default()
+        }
+    }
+
+    /// A small check, ~10 px, 4 px before the label.
+    fn draw_menu_check(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: crate::Rect,
+        checked: bool,
+        color: crate::Color,
+    ) {
+        if checked {
+            let side = 10.0;
+            let mark = crate::Rect::new(
+                rect.right() - side - 4.0,
+                rect.y + ((rect.height - side) * 0.5).round(),
+                side,
+                side,
+            );
+            crate::theme::draw_check_mark(rasterizer, mark, color);
+        }
+    }
+
     fn palette(&self) -> Palette {
         self.base.palette()
     }

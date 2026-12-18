@@ -88,6 +88,35 @@ impl PlasmaTheme {
 }
 
 impl Theme for PlasmaTheme {
+    /// Breeze: a check box, empty when unchecked.
+    fn draw_menu_check(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        checked: bool,
+        color: Color,
+    ) {
+        let side = rect.height.min(rect.width).min(16.0);
+        let frame = Rect::new(
+            rect.x + ((rect.width - side) * 0.5).round() + 0.5,
+            rect.y + ((rect.height - side) * 0.5).round() + 0.5,
+            side - 1.0,
+            side - 1.0,
+        );
+        let outline = color.lerp(self.menu_background(), 0.35);
+        rasterizer.stroke_round_rect(frame, 2.5, outline, 1.0);
+        if checked {
+            let inset = (side * 0.2).round();
+            let mark = Rect::new(
+                frame.x + inset - 0.5,
+                frame.y + inset - 0.5,
+                side - 2.0 * inset,
+                side - 2.0 * inset,
+            );
+            crate::theme::draw_check_mark(rasterizer, mark, color);
+        }
+    }
+
     fn slider_metrics(&self) -> SliderMetrics {
         SliderMetrics::square(20.0, 6.0)
     }

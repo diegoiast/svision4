@@ -1,22 +1,24 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use std::{borrow::Cow, ops::Range};
+use std::{borrow::Cow, ops::Range, time::Duration};
 
 use crate::{
     action::{Action, StandardAction},
     impl_widget_any,
     keybindings::{next_word_boundary, prev_word_start, EditAction, TextKeyBindings, WordStop},
+    menu::Menu,
     theme::{InputButton, InputButtonKind, InputSpec},
     undo::{UndoCommand, UndoStack},
     widget::{CursorCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
     CursorShape, Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
-    Theme,
+    Theme, TimerId,
 };
 
 /// An input callback: gets the input (its text, [`Input::is_valid`], ...).
 type InputHandler = Box<dyn FnMut(&Input, &mut EventCtx)>;
 type Validator = Box<dyn Fn(&str) -> bool>;
+type MenuHook = Box<dyn Fn(&Input, Menu) -> Menu>;
 
 /// What an [`Input`] does with its [validator](Input::validator).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -145,7 +147,10 @@ impl UndoCommand<Input> for LineEdit {
 ///   ([`password`](Self::password)); on by default,
 ///   [`reveal_button`](Self::reveal_button) turns it off. The password shows
 ///   while the button is held down, or, made
-///   [`sticky`](Self::reveal_sticky), each click shows or hides it.
+///   [`sticky`](Self::reveal_sticky), each click shows or hides it. The
+///   Show Password action, in the field's menu, does the same: sticky, it
+///   is a toggle; else it shows the password for a moment
+///   ([`reveal_peek`](Self::reveal_peek), 1.3 seconds).
 /// - **clear** empties the field. Always the last (rightmost) button.
 ///   Shown while there is text and the field is not read-only; on by
 ///   default, [`clear_button`](Self::clear_button) turns it off.
@@ -180,7 +185,16 @@ pub struct Input {
     on_change: Option<InputHandler>,
     on_submit: Option<InputHandler>,
     password: bool,
+    /// The password shows for three reasons, each kept on its own so none
+    /// ends another's: shown by the sticky reveal (button or action),
+    /// while the reveal button is held, and while a peek lasts (the Show
+    /// Password action, not sticky).
     revealed: bool,
+    reveal_held: bool,
+    peek: Option<TimerId>,
+    /// Counts peeks: a peek's timer ends only its own.
+    peek_serial: u64,
+    peek_duration: Duration,
     reveal_sticky: bool,
     clear_button: bool,
     reveal_button: bool,
@@ -203,6 +217,8 @@ pub struct Input {
     /// The field's actions ([`Input::action`]), kept for the field's life
     /// so callbacks the program connects to them stay.
     actions: Vec<Action>,
+    /// Changes the right click's menu ([`Input::on_context_menu`]).
+    context_menu_hook: Option<MenuHook>,
 }
 
 impl Input {
@@ -222,6 +238,10 @@ impl Input {
             on_submit: None,
             password: false,
             revealed: false,
+            reveal_held: false,
+            peek: None,
+            peek_serial: 0,
+            peek_duration: Duration::from_millis(1300),
             reveal_sticky: false,
             clear_button: true,
             reveal_button: true,
@@ -234,6 +254,7 @@ impl Input {
             pressed_button: None,
             pointer: None,
             actions: Self::new_actions(&TextKeyBindings::native()),
+            context_menu_hook: None,
         }
     }
 
@@ -259,6 +280,8 @@ impl Input {
             })
         };
         vec![
+            action(StandardAction::Undo, |input, _| input.undo()),
+            action(StandardAction::Redo, |input, _| input.redo()),
             action(StandardAction::Cut, |input, ui| input.cut(ui)),
             action(StandardAction::Copy, |input, ui| {
                 input.copy(ui);
@@ -270,6 +293,19 @@ impl Input {
                 input.select_all();
                 false
             }),
+            // Sticky, the trigger toggled it already; else a peek.
+            StandardAction::ShowPassword
+                .action(platform)
+                .on_trigger(|action| {
+                    let checked = action.checked;
+                    action.with_widget(|input: &mut Input, ctx| match checked {
+                        Some(shown) => {
+                            input.revealed = shown;
+                            ctx.invalidate();
+                        }
+                        None => input.start_peek(ctx),
+                    });
+                }),
             move_by(StandardAction::MovePreviousWord),
             move_by(StandardAction::MoveNextWord),
             move_by(StandardAction::MoveLineStart),
@@ -277,8 +313,9 @@ impl Input {
         ]
     }
 
-    /// The field's action `standard` (Cut, Copy, Paste, Delete, Select All,
-    /// or a move: previous or next word, start or end of line), shared:
+    /// The field's action `standard` (Undo, Redo, Cut, Copy, Paste, Delete,
+    /// Select All, or a move: previous or next word, start or end of
+    /// line), shared:
     /// connect callbacks to it, change its title, or show it in a menu.
     /// `None` for an action the field has not. Its shortcuts are the key
     /// bindings' keys, set again when they change.
@@ -312,14 +349,59 @@ impl Input {
                 StandardAction::COPY => visible && selected,
                 StandardAction::PASTE => editable,
                 StandardAction::DELETE => editable && selected,
+                StandardAction::UNDO => editable && self.can_undo(),
+                StandardAction::REDO => editable && self.can_redo(),
                 StandardAction::MOVE_PREVIOUS_WORD
                 | StandardAction::MOVE_NEXT_WORD
                 | StandardAction::MOVE_LINE_START
                 | StandardAction::MOVE_LINE_END => !self.text.is_empty(),
+                StandardAction::SHOW_PASSWORD => {
+                    // Shown on password fields that may show it; a toggle
+                    // when sticky, showing whether it is shown.
+                    action.set_visible(self.password && self.reveal_button);
+                    action.set_checkable(self.reveal_sticky);
+                    if self.reveal_sticky {
+                        action.set_checked(self.revealed);
+                    }
+                    action.is_enabled()
+                }
                 _ => action.is_enabled(),
             };
             action.set_enabled(enabled);
         }
+    }
+
+    /// Shows the password for [`reveal_peek`](Self::reveal_peek), from
+    /// now: a peek already on starts over.
+    fn start_peek(&mut self, ctx: &mut EventCtx) {
+        let ui = ctx.ui().clone();
+        if let Some(timer) = self.peek.take() {
+            ui.stop_timer(timer);
+        }
+        let id = ctx.id();
+        self.peek_serial += 1;
+        let serial = self.peek_serial;
+        let timer = ui.start_timer(self.peek_duration, false, move |ui| {
+            ui.with_widget(id, |widget, ctx| {
+                if let Some(input) = widget.find_mut::<Input>()
+                    && input.peek_serial == serial
+                {
+                    input.peek = None;
+                    ctx.invalidate();
+                }
+            });
+        });
+        self.peek = Some(timer);
+        ctx.invalidate();
+    }
+
+    /// Masks a password shown by a peek or a held button: the focus or
+    /// the window went elsewhere. A sticky reveal stays.
+    fn end_peek(&mut self, ctx: &mut EventCtx) {
+        if let Some(timer) = self.peek.take() {
+            ctx.ui().stop_timer(timer);
+        }
+        self.reveal_held = false;
     }
 
     /// Gives the actions the shortcuts `bindings` give them.
@@ -350,21 +432,38 @@ impl Input {
     pub fn set_password(&mut self, password: bool) {
         self.password = password;
         self.revealed = false;
+        self.reveal_held = false;
+        // Its timer, when it comes, finds another serial.
+        self.peek = None;
+        self.peek_serial += 1;
     }
 
     pub fn is_password(&self) -> bool {
         self.password
     }
 
-    /// Shows (`true`) or masks a password field's text, as the reveal button
-    /// does. No effect on the display of a normal field.
+    /// Shows (`true`) or masks a password field's text, as the sticky
+    /// reveal does (and checks or unchecks the Show Password action, without
+    /// its callbacks). No effect on the display of a normal field.
     pub fn set_revealed(&mut self, revealed: bool) {
         self.revealed = revealed;
     }
 
-    /// Whether a password field currently shows its text.
+    /// Whether a password field currently shows its text: revealed, its
+    /// reveal button held, or a peek on.
     pub fn is_revealed(&self) -> bool {
-        self.revealed
+        self.revealed || self.reveal_held || self.peek.is_some()
+    }
+
+    /// How long the Show Password action shows the password when the reveal
+    /// is not sticky; 1.3 seconds by default.
+    pub fn reveal_peek(mut self, duration: Duration) -> Self {
+        self.peek_duration = duration;
+        self
+    }
+
+    pub fn set_reveal_peek(&mut self, duration: Duration) {
+        self.peek_duration = duration;
     }
 
     /// Makes the reveal button sticky: each click shows or hides the
@@ -390,7 +489,7 @@ impl Input {
 
     /// Whether the text is drawn masked right now.
     pub fn is_masked(&self) -> bool {
-        self.password && !self.revealed
+        self.password && !self.is_revealed()
     }
 
     /// Enables (default) or disables the clear button.
@@ -649,8 +748,18 @@ impl Input {
                     self.notify_change(ctx);
                 }
             }
+            // Through the action, so its callbacks hear of it; once the
+            // event is done, the field back in the tree.
+            InputButtonKind::Reveal if self.reveal_sticky => {
+                self.update_actions();
+                if let Some(action) = self.action(StandardAction::ShowPassword) {
+                    let handle = ctx.handle();
+                    ctx.ui().defer(move |ui| {
+                        action.trigger(ui, Some(handle));
+                    });
+                }
+            }
             // Holding shows it until the release, handled there.
-            InputButtonKind::Reveal if self.reveal_sticky => self.revealed = !self.revealed,
             InputButtonKind::Reveal | InputButtonKind::CapsLock => {}
         }
         ctx.invalidate();
@@ -823,6 +932,23 @@ impl Input {
     /// Callback fired when the user presses Enter, with the input. Fired
     /// whatever the validation says; check [`is_valid`](Self::is_valid) in
     /// it if that matters. Without one, Enter goes on to the parent.
+    /// Changes the menu a right click opens: `hook` gets the field and its
+    /// menu ([`context_menu`](Self::context_menu)), and returns the menu to
+    /// show, with items added, say.
+    ///
+    /// ```
+    /// use svision_core::prelude::*;
+    ///
+    /// let search = Action::new("text.search", "&Search the Web");
+    /// let input = Input::new().on_context_menu(move |_, menu| {
+    ///     menu.separator().action(search.clone())
+    /// });
+    /// ```
+    pub fn on_context_menu(mut self, hook: impl Fn(&Input, Menu) -> Menu + 'static) -> Self {
+        self.context_menu_hook = Some(Box::new(hook));
+        self
+    }
+
     pub fn on_submit<F>(mut self, callback: F) -> Self
     where
         F: FnMut(&Input, &mut EventCtx) + 'static,
@@ -1005,6 +1131,45 @@ impl Input {
         self.scroll = self.visible_scroll(ctx.ui(), &font, text_area);
     }
 
+    /// The menu a right click opens: Undo and Redo; Cut, Copy, Paste and
+    /// Delete; Select All; enabled as they can run now. Then as
+    /// [`on_context_menu`](Self::on_context_menu) changes it.
+    pub fn context_menu(&self) -> Menu {
+        let menu = self.standard_context_menu();
+        match &self.context_menu_hook {
+            Some(hook) => hook(self, menu),
+            None => menu,
+        }
+    }
+
+    fn standard_context_menu(&self) -> Menu {
+        self.update_actions();
+        let action = |standard: StandardAction| self.action(standard).expect("the field's");
+        Menu::new()
+            .action(action(StandardAction::Undo))
+            .action(action(StandardAction::Redo))
+            .separator()
+            .action(action(StandardAction::Cut))
+            .action(action(StandardAction::Copy))
+            .action(action(StandardAction::Paste))
+            .action(action(StandardAction::Delete))
+            .separator()
+            .action(action(StandardAction::SelectAll))
+            .separator()
+            .action(action(StandardAction::ShowPassword))
+    }
+
+    /// The cursor position nearest `position`, a point of the window.
+    fn index_at(&self, ctx: &EventCtx, position: Point) -> usize {
+        let theme = ctx.theme();
+        let font = self.font(theme.font_size());
+        let focused = ctx.state.focused && ctx.state.window_active;
+        let caps_lock = Self::caps_lock_shown(focused, ctx.ui());
+        let text_area = self.text_rect(ctx.bounds, theme.as_ref(), caps_lock);
+        let scroll = self.visible_scroll(ctx.ui(), &font, text_area);
+        self.cursor_at_position(&font, &ctx.ui, position.x - text_area.x + scroll)
+    }
+
     /// Runs `edit` for one of the field's actions, then tells of the change
     /// and redraws.
     fn run_edit(&mut self, ctx: &mut EventCtx, edit: Edit) {
@@ -1154,7 +1319,8 @@ impl Input {
 type Edit = fn(&mut Input, &crate::Ui) -> bool;
 
 impl Widget for Input {
-    /// Cut, Copy, Paste, Delete, Select All, and the moves: previous and
+    /// Undo, Redo, Cut, Copy, Paste, Delete, Select All, and the moves:
+    /// previous and
     /// next word, start and end of line ([`Input::action`]), in that
     /// order, for a menu. A masked password can be neither cut nor copied.
     fn actions(&self) -> Vec<Action> {
@@ -1219,7 +1385,7 @@ impl Widget for Input {
                     hovered: over,
                     pressed: over && self.pressed_button == Some(kind),
                     enabled: ctx.state.enabled,
-                    revealed: self.revealed,
+                    revealed: self.is_revealed(),
                     readonly: self.readonly,
                 }
             })
@@ -1284,6 +1450,30 @@ impl Input {
         match event {
             Event::MouseDown {
                 position,
+                button: MouseButton::Right,
+            } if ctx.bounds.contains(*position) => {
+                ctx.request_focus();
+                let theme = ctx.theme();
+                if self
+                    .button_at(*position, ctx.bounds, theme.as_ref())
+                    .is_none()
+                {
+                    // Outside the selection: the cursor moves there first.
+                    let index = self.index_at(ctx, *position);
+                    let inside = self
+                        .selection()
+                        .is_some_and(|range| range.contains(&index) || range.end == index);
+                    if !inside {
+                        self.move_cursor(index, false);
+                    }
+                }
+                ctx.invalidate();
+                ctx.ui()
+                    .popup_menu(self.context_menu(), *position, Some(ctx.handle()));
+                true
+            }
+            Event::MouseDown {
+                position,
                 button: MouseButton::Left,
             } if ctx.bounds.contains(*position) => {
                 ctx.request_focus();
@@ -1291,7 +1481,7 @@ impl Input {
                 if let Some(kind) = self.button_at(*position, ctx.bounds, theme.as_ref()) {
                     self.pressed_button = Some(kind);
                     if kind == InputButtonKind::Reveal && !self.reveal_sticky {
-                        self.revealed = true;
+                        self.reveal_held = true;
                     }
                     ctx.invalidate();
                     return true;
@@ -1343,7 +1533,7 @@ impl Input {
                 let pressed = self.pressed_button.take();
                 if pressed == Some(InputButtonKind::Reveal) && !self.reveal_sticky {
                     // Shown only while held, wherever the button comes up.
-                    self.revealed = false;
+                    self.reveal_held = false;
                 }
                 let theme = ctx.theme();
                 let released_on = self.button_at(*position, ctx.bounds, theme.as_ref());
@@ -1435,8 +1625,14 @@ impl Input {
                 true
             }
             Event::FocusLost => {
+                self.end_peek(ctx);
                 ctx.invalidate();
                 true
+            }
+            Event::FocusOut => {
+                self.end_peek(ctx);
+                ctx.invalidate();
+                false
             }
             _ => false,
         }

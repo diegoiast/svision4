@@ -152,11 +152,14 @@ fn a_field_lists_its_actions_enabled_as_they_can_run() {
     assert_eq!(
         enabled(&input),
         [
+            (StandardAction::UNDO, false),
+            (StandardAction::REDO, false),
             (StandardAction::CUT, true),
             (StandardAction::COPY, true),
             (StandardAction::PASTE, true),
             (StandardAction::DELETE, true),
             (StandardAction::SELECT_ALL, true),
+            (StandardAction::SHOW_PASSWORD, true),
             (StandardAction::MOVE_PREVIOUS_WORD, true),
             (StandardAction::MOVE_NEXT_WORD, true),
             (StandardAction::MOVE_LINE_START, true),
@@ -167,11 +170,14 @@ fn a_field_lists_its_actions_enabled_as_they_can_run() {
     assert_eq!(
         enabled(&input),
         [
+            (StandardAction::UNDO, false),
+            (StandardAction::REDO, false),
             (StandardAction::CUT, false),
             (StandardAction::COPY, true),
             (StandardAction::PASTE, false),
             (StandardAction::DELETE, false),
             (StandardAction::SELECT_ALL, true),
+            (StandardAction::SHOW_PASSWORD, true),
             (StandardAction::MOVE_PREVIOUS_WORD, true),
             (StandardAction::MOVE_NEXT_WORD, true),
             (StandardAction::MOVE_LINE_START, true),
@@ -189,10 +195,11 @@ fn nothing_selected_nothing_to_cut_copy_or_delete() {
         .iter()
         .map(|action| action.is_enabled())
         .collect();
-    // Cut, Copy, Paste, Delete, Select All, the four moves.
+    // Undo, Redo, Cut, Copy, Paste, Delete, Select All, Show Password
+    // (hidden here), the four moves.
     assert_eq!(
         enabled,
-        [false, false, true, false, true, true, true, true, true]
+        [false, false, false, false, true, false, true, true, true, true, true, true]
     );
 }
 
@@ -607,4 +614,151 @@ fn every_standard_action_is_found_by_its_id() {
         assert_eq!(StandardAction::from_id(standard.id()), Some(standard));
     }
     assert_eq!(StandardAction::from_id("no.such"), None);
+}
+
+#[test]
+fn undo_and_redo_keys_go_through_the_actions() {
+    let (ui, input) = field("abc");
+    let calls = Rc::new(Cell::new(0));
+    for id in [StandardAction::UNDO, StandardAction::REDO] {
+        let counter = calls.clone();
+        input
+            .action(id)
+            .unwrap()
+            .connect(move |_| counter.set(counter.get() + 1));
+    }
+    press(&ui, Key::Character('x'), Modifiers::CTRL);
+    press(&ui, Key::Character('z'), Modifiers::CTRL);
+    assert_eq!(text(&input), "abc");
+    press(&ui, Key::Character('y'), Modifiers::CTRL);
+    assert_eq!(text(&input), "");
+    press(&ui, Key::Character('z'), Modifiers::CTRL);
+    press(&ui, Key::Character('Z'), CTRL_SHIFT);
+    assert_eq!(text(&input), "");
+    assert_eq!(calls.get(), 4);
+}
+
+#[test]
+fn undo_and_redo_shortcuts_follow_the_bindings() {
+    let shortcuts = |platform, standard: StandardAction| {
+        Input::new()
+            .key_bindings(TextKeyBindings::for_platform(platform))
+            .action(standard)
+            .unwrap()
+            .shortcut_list()
+    };
+    let parse = |text: &str| Shortcut::parse(text).unwrap();
+    assert_eq!(
+        shortcuts(KeyPlatform::Linux, StandardAction::Undo),
+        [parse("Ctrl+Z")]
+    );
+    assert_eq!(
+        shortcuts(KeyPlatform::Windows, StandardAction::Redo),
+        [parse("Ctrl+Y"), parse("Ctrl+Shift+Z")]
+    );
+    assert_eq!(
+        shortcuts(KeyPlatform::MacOS, StandardAction::Redo),
+        [parse("Cmd+Shift+Z")]
+    );
+}
+
+#[test]
+fn an_action_is_not_checkable_until_made_so() {
+    let plain = Action::new("view.reload", "&Reload");
+    assert!(!plain.is_checkable());
+    assert!(!plain.is_checked());
+
+    let wrap = Action::new("view.wrap", "&Word Wrap").checkable();
+    assert!(wrap.is_checkable());
+    assert!(!wrap.is_checked());
+
+    let bar = Action::new("view.bar", "Show &Toolbar").checked(true);
+    assert!(bar.is_checkable(), "checked makes it checkable");
+    assert!(bar.is_checked());
+    bar.set_checkable(true);
+    assert!(
+        bar.is_checked(),
+        "making it checkable again keeps its state"
+    );
+    bar.set_checkable(false);
+    assert!(!bar.is_checkable());
+    assert!(!bar.is_checked());
+}
+
+#[test]
+fn triggering_toggles_then_calls_back_with_the_state() {
+    let ui = Ui::new();
+    let seen = Rc::new(RefCell::new(Vec::new()));
+    let record = seen.clone();
+    let wrap = Action::new("view.wrap", "&Word Wrap")
+        .checkable()
+        .on_trigger(move |ctx| record.borrow_mut().push(ctx.checked));
+    assert!(wrap.trigger(&ui, None));
+    assert!(wrap.is_checked());
+    assert!(wrap.trigger(&ui, None));
+    assert!(!wrap.is_checked());
+    assert_eq!(*seen.borrow(), [Some(true), Some(false)]);
+
+    let plain_seen = Rc::new(Cell::new(Some(true)));
+    let record = plain_seen.clone();
+    let plain =
+        Action::new("view.reload", "&Reload").on_trigger(move |ctx| record.set(ctx.checked));
+    plain.trigger(&ui, None);
+    assert_eq!(plain_seen.get(), None, "not checkable");
+}
+
+#[test]
+fn a_disabled_action_does_not_toggle() {
+    let ui = Ui::new();
+    let wrap = Action::new("view.wrap", "&Word Wrap")
+        .checked(true)
+        .enabled(false);
+    assert!(!wrap.trigger(&ui, None));
+    assert!(wrap.is_checked());
+}
+
+#[test]
+fn setting_the_state_calls_no_callbacks() {
+    let calls = Rc::new(Cell::new(0));
+    let counter = calls.clone();
+    let wrap = Action::new("view.wrap", "&Word Wrap")
+        .checkable()
+        .on_trigger(move |_| counter.set(counter.get() + 1));
+    wrap.set_checked(true);
+    assert!(wrap.is_checked());
+    assert_eq!(calls.get(), 0);
+}
+
+#[test]
+fn clones_share_the_state_and_shortcuts_toggle() {
+    let ui = Ui::new();
+    let wrap = Action::new("view.wrap", "&Word Wrap")
+        .checkable()
+        .shortcut(Shortcut::parse("Ctrl+W").unwrap());
+    let menu_copy = wrap.clone();
+    ui.add_action(wrap.clone());
+    press(&ui, Key::Character('w'), Modifiers::CTRL);
+    assert!(menu_copy.is_checked());
+    press(&ui, Key::Character('w'), Modifiers::CTRL);
+    assert!(!wrap.is_checked());
+}
+
+#[test]
+fn a_hidden_action_takes_no_keys_but_can_be_triggered() {
+    let ui = Ui::new();
+    let calls = Rc::new(Cell::new(0));
+    let counter = calls.clone();
+    let save = Action::new("file.save", "&Save")
+        .shortcut(Shortcut::parse("Ctrl+S").unwrap())
+        .visible(false)
+        .on_trigger(move |_| counter.set(counter.get() + 1));
+    ui.add_action(save.clone());
+    press(&ui, Key::Character('s'), Modifiers::CTRL);
+    press(&ui, Key::Character('s'), Modifiers::ALT);
+    assert_eq!(calls.get(), 0, "neither its shortcut nor its mnemonic");
+    assert!(save.trigger(&ui, None));
+    assert_eq!(calls.get(), 1);
+    save.set_visible(true);
+    press(&ui, Key::Character('s'), Modifiers::CTRL);
+    assert_eq!(calls.get(), 2);
 }

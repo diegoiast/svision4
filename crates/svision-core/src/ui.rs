@@ -56,6 +56,9 @@ struct Node {
     cursor: Option<CursorShape>,
     /// The widget's tooltip; `None` shows its nearest parent's.
     tooltip: Option<String>,
+    /// Actions the program added to the widget
+    /// ([`WidgetHandle::add_action`]).
+    actions: Vec<crate::Action>,
 }
 
 pub(crate) struct UiInner {
@@ -93,6 +96,28 @@ pub(crate) struct UiInner {
     tooltip: crate::tooltip::TooltipState,
     /// The program's actions ([`Ui::add_action`]).
     actions: Vec<crate::Action>,
+    /// The popup menu showing ([`Ui::popup_menu`]).
+    menu: Option<crate::menu::MenuState>,
+    /// The last menu's serial ([`crate::Popup::serial`]).
+    menu_serial: u64,
+    /// The menu changed (highlight, opened, closed): its window needs a
+    /// repaint ([`Ui::take_menu_dirty`]).
+    menu_dirty: bool,
+}
+
+/// Where a menu's items are, in its window.
+struct MenuLayout {
+    size: Size,
+    /// One per item, separators too.
+    rows: Vec<Rect>,
+    line_height: f32,
+    shortcut_line_height: f32,
+    /// The widest shortcut.
+    shortcut_column: f32,
+    /// The check column
+    /// ([`MenuMetrics::check_width`](crate::MenuMetrics::check_width)), if
+    /// an item is checkable.
+    check_width: f32,
 }
 
 /// The retained widget tree.
@@ -154,6 +179,9 @@ impl Ui {
                 image_codecs: Rc::new(ImageCodecs::new()),
                 tooltip: Default::default(),
                 actions: Vec::new(),
+                menu: None,
+                menu_serial: 0,
+                menu_dirty: false,
             })),
         };
         let platform = crate::KeyPlatform::native();
@@ -1084,6 +1112,24 @@ impl Ui {
 
     /// Routes a platform-independent event through the retained tree.
     pub fn dispatch(&self, event: Event) {
+        if self.inner.borrow().menu.is_some() {
+            // A menu shows: it takes the keys, and a press elsewhere closes
+            // it (and does nothing more).
+            match &event {
+                Event::KeyDown { key, modifiers } => {
+                    self.menu_key(*key, *modifiers);
+                    return;
+                }
+                Event::KeyUp { .. } | Event::TextInput(_) => return,
+                Event::MouseDown { .. } => {
+                    self.close_menu();
+                    return;
+                }
+                // Alt may show the mnemonics (MnemonicDisplay::WithAlt).
+                Event::ModifiersChanged(_) => self.inner.borrow_mut().menu_dirty = true,
+                _ => {}
+            }
+        }
         self.dispatch_event(&event);
         self.run_deferred();
         self.update_tooltip(&event);
@@ -1201,6 +1247,300 @@ impl Ui {
         theme.draw_tooltip(rasterizer, rect, &spec);
     }
 
+    /// Opens `menu` at `at`, a point of the window (its top left goes
+    /// there), for `widget` (given to the actions' callbacks); see
+    /// [`crate::menu`]. Replaces a menu showing. Hidden actions are left
+    /// out ([`Menu::shown`](crate::Menu::shown)); a menu with nothing to
+    /// show does not open.
+    pub fn popup_menu(&self, menu: crate::Menu, at: Point, widget: Option<WidgetHandle>) {
+        // As it is now: hidden actions left out.
+        let menu = menu.shown();
+        if menu.is_empty() {
+            return;
+        }
+        self.hide_tooltip();
+        let mut inner = self.inner.borrow_mut();
+        inner.menu_serial += 1;
+        let popup = crate::Popup {
+            at,
+            serial: inner.menu_serial,
+        };
+        inner.menu = Some(crate::menu::MenuState {
+            menu,
+            widget,
+            popup,
+            highlighted: None,
+        });
+        inner.menu_dirty = true;
+    }
+
+    /// Closes the menu showing, if any.
+    pub fn close_menu(&self) {
+        let mut inner = self.inner.borrow_mut();
+        if inner.menu.take().is_some() {
+            inner.menu_dirty = true;
+        }
+    }
+
+    /// The menu to show now, if any. The host asks after handling events,
+    /// and shows it in a window of its own, sized by
+    /// [`menu_size`](Self::menu_size), painted by
+    /// [`paint_menu`](Self::paint_menu), its pointer events given to
+    /// [`menu_event`](Self::menu_event).
+    pub fn popup(&self) -> Option<crate::Popup> {
+        self.inner.borrow().menu.as_ref().map(|state| state.popup)
+    }
+
+    /// The menu showing.
+    pub fn menu(&self) -> Option<crate::Menu> {
+        let inner = self.inner.borrow();
+        inner.menu.as_ref().map(|state| state.menu.clone())
+    }
+
+    /// The highlighted item of the menu showing.
+    pub fn menu_highlighted(&self) -> Option<usize> {
+        let inner = self.inner.borrow();
+        inner.menu.as_ref().and_then(|state| state.highlighted)
+    }
+
+    /// Whether the menu changed since the last call: the host repaints its
+    /// window.
+    pub fn take_menu_dirty(&self) -> bool {
+        std::mem::take(&mut self.inner.borrow_mut().menu_dirty)
+    }
+
+    /// The size of the menu's window.
+    pub fn menu_size(&self) -> Option<Size> {
+        let menu = self.menu()?;
+        Some(self.menu_layout(&menu).size)
+    }
+
+    /// Where item `index` of the menu showing is, in its window.
+    pub fn menu_item_rect(&self, index: usize) -> Option<Rect> {
+        let menu = self.menu()?;
+        self.menu_layout(&menu).rows.get(index).copied()
+    }
+
+    fn menu_layout(&self, menu: &crate::Menu) -> MenuLayout {
+        let theme = self.theme();
+        let font = theme.menu_font();
+        let shortcut_font = theme.menu_shortcut_font();
+        let line_height = self.measure_text("Ag", &font).height;
+        let shortcut_line_height = self.measure_text("Ag", &shortcut_font).height;
+        let metrics = theme.menu_metrics();
+        let frame = metrics.padding;
+        let padding = metrics.item_padding;
+        let margin = metrics.item_margin;
+        let mut label_width: f32 = 0.0;
+        let mut shortcut_column: f32 = 0.0;
+        let mut check_width: f32 = 0.0;
+        for action in menu.items().iter().filter_map(|item| match item {
+            crate::MenuItem::Action(action) => Some(action),
+            crate::MenuItem::Separator => None,
+        }) {
+            label_width = label_width.max(self.measure_text(&action.label(), &font).width);
+            if action.is_checkable() {
+                check_width = metrics.check_width;
+            }
+            if let Some(text) = self.menu_shortcut(&*theme, action) {
+                let width = self.measure_text(&text, &shortcut_font).width;
+                shortcut_column = shortcut_column.max(width);
+            }
+        }
+        let shortcuts = if shortcut_column > 0.0 {
+            metrics.shortcut_gap + shortcut_column
+        } else {
+            0.0
+        };
+        let width =
+            (2.0 * (padding.width + margin.width) + check_width + label_width + shortcuts).ceil();
+        let item_height = (line_height + 2.0 * padding.height)
+            .max(metrics.item_min_height)
+            .ceil()
+            + 2.0 * margin.height;
+        let left = frame.width + 1.0;
+        let mut y = frame.height + 1.0;
+        let rows = menu
+            .items()
+            .iter()
+            .map(|item| {
+                let height = match item {
+                    crate::MenuItem::Action(_) => item_height,
+                    crate::MenuItem::Separator => metrics.separator_height,
+                };
+                let row = Rect::new(left, y, width, height);
+                y += height;
+                row
+            })
+            .collect();
+        MenuLayout {
+            size: Size::new(width + 2.0 * left, (y + frame.height + 1.0).ceil()),
+            rows,
+            line_height,
+            shortcut_line_height,
+            shortcut_column,
+            check_width,
+        }
+    }
+
+    /// The shortcut a menu shows for `action`: its first, unless the theme
+    /// shows none.
+    fn menu_shortcut(&self, theme: &dyn Theme, action: &crate::Action) -> Option<String> {
+        if !theme.menu_metrics().shows_shortcuts {
+            return None;
+        }
+        let shortcuts = action.shortcut_list();
+        let platform = crate::KeyPlatform::native();
+        shortcuts.first().map(|shortcut| shortcut.text(platform))
+    }
+
+    /// Paints the menu showing into `rasterizer`, as a whole frame of
+    /// [`menu_size`](Self::menu_size).
+    pub fn paint_menu(&self, rasterizer: &mut dyn TextRasterizer) {
+        let Some(menu) = self.menu() else {
+            return;
+        };
+        let highlighted = self.menu_highlighted();
+        let layout = self.menu_layout(&menu);
+        let theme = self.theme();
+        let font = theme.menu_font();
+        let shortcut_font = theme.menu_shortcut_font();
+        let mnemonics = match theme.menu_metrics().mnemonics {
+            crate::theme::MnemonicDisplay::Always => true,
+            crate::theme::MnemonicDisplay::WithAlt => self.modifiers().alt,
+            crate::theme::MnemonicDisplay::Never => false,
+        };
+        rasterizer.begin_frame(layout.size);
+        rasterizer.clear(theme.menu_background());
+        let size = layout.size;
+        theme.draw_menu_frame(rasterizer, Rect::new(0.0, 0.0, size.width, size.height));
+        for (index, (item, row)) in menu.items().iter().zip(&layout.rows).enumerate() {
+            let action = match item {
+                crate::MenuItem::Action(action) => action,
+                crate::MenuItem::Separator => {
+                    theme.draw_menu_separator(rasterizer, *row);
+                    continue;
+                }
+            };
+            let label = action.label();
+            let mnemonic = action.mnemonic_index().filter(|_| mnemonics).map(|at| {
+                let before = self.measure_text(&label[..at], &font).width;
+                let letter = label[at..].chars().next().unwrap_or(' ').to_string();
+                (before, self.measure_text(&letter, &font).width)
+            });
+            let shortcut = self.menu_shortcut(&*theme, action);
+            let shortcut_width = shortcut
+                .as_ref()
+                .map_or(0.0, |text| self.measure_text(text, &shortcut_font).width);
+            let spec = crate::theme::MenuItemSpec {
+                label: &label,
+                mnemonic,
+                shortcut: shortcut.as_deref(),
+                shortcut_width,
+                shortcut_column: layout.shortcut_column,
+                enabled: action.is_enabled(),
+                checked: action.is_checkable().then(|| action.is_checked()),
+                check_width: layout.check_width,
+                highlighted: highlighted == Some(index),
+                font: font.clone(),
+                line_height: layout.line_height,
+                shortcut_line_height: layout.shortcut_line_height,
+            };
+            theme.draw_menu_item(rasterizer, *row, &spec);
+        }
+    }
+
+    /// An event of the menu's window, in its coordinates: the pointer
+    /// highlights items, releasing a button triggers one. Keys go to
+    /// [`dispatch`](Self::dispatch), as ever.
+    pub fn menu_event(&self, event: Event) {
+        match event {
+            Event::CursorMoved { position } => {
+                let index = self.menu_item_at(position);
+                self.set_menu_highlight(index);
+            }
+            Event::CursorLeft => self.set_menu_highlight(None),
+            Event::MouseUp { position, .. } => {
+                if let Some(index) = self.menu_item_at(position) {
+                    self.activate_menu_item(index);
+                }
+            }
+            Event::KeyDown { .. } | Event::KeyUp { .. } | Event::TextInput(_) => {
+                self.dispatch(event);
+            }
+            _ => {}
+        }
+    }
+
+    /// The enabled item at `position`, in the menu's window.
+    fn menu_item_at(&self, position: Point) -> Option<usize> {
+        let menu = self.menu()?;
+        let layout = self.menu_layout(&menu);
+        let index = layout.rows.iter().position(|row| row.contains(position))?;
+        menu.is_enabled(index).then_some(index)
+    }
+
+    fn set_menu_highlight(&self, index: Option<usize>) {
+        let mut inner = self.inner.borrow_mut();
+        let Some(state) = inner.menu.as_mut() else {
+            return;
+        };
+        if state.highlighted != index {
+            state.highlighted = index;
+            inner.menu_dirty = true;
+        }
+    }
+
+    /// A key while the menu shows; see [`crate::menu`].
+    fn menu_key(&self, key: Key, modifiers: Modifiers) {
+        let (step, end, highlighted, mnemonic) = {
+            let inner = self.inner.borrow();
+            let Some(state) = inner.menu.as_ref() else {
+                return;
+            };
+            let letter = match key {
+                Key::Character(c) if !modifiers.ctrl && !modifiers.meta => state.mnemonic(c),
+                _ => None,
+            };
+            (
+                [state.step(false), state.step(true)],
+                [state.end(true), state.end(false)],
+                state.highlighted,
+                letter,
+            )
+        };
+        match key {
+            Key::Escape => self.close_menu(),
+            Key::Up => self.set_menu_highlight(step[0]),
+            Key::Down => self.set_menu_highlight(step[1]),
+            Key::Home | Key::PageUp => self.set_menu_highlight(end[0]),
+            Key::End | Key::PageDown => self.set_menu_highlight(end[1]),
+            Key::Enter | Key::Space | Key::Character(' ') => {
+                if let Some(index) = highlighted {
+                    self.activate_menu_item(index);
+                }
+            }
+            _ => {
+                if let Some(index) = mnemonic {
+                    self.activate_menu_item(index);
+                }
+            }
+        }
+    }
+
+    /// Closes the menu, then triggers its item `index`.
+    fn activate_menu_item(&self, index: usize) {
+        let state = self.inner.borrow_mut().menu.take();
+        let Some(state) = state else {
+            return;
+        };
+        self.inner.borrow_mut().menu_dirty = true;
+        if let Some(action) = state.menu.action_at(index) {
+            action.trigger(self, state.widget.clone());
+        }
+        self.run_deferred();
+    }
+
     fn dispatch_event(&self, event: &Event) {
         match event {
             Event::CursorMoved { position }
@@ -1231,7 +1571,7 @@ impl Ui {
                         .map(|node| node.rect.contains(*position))
                         .unwrap_or(false);
                     if let Some(widget) = inner.widgets.get_mut(&focus) {
-                        if let Some(combo) = widget.as_any_mut().downcast_mut::<crate::ComboBox>() {
+                        if let Some(combo) = widget.find_mut::<crate::ComboBox>() {
                             if combo.is_open() && !contains {
                                 combo.set_open(false);
                                 inner.dirty = true;
@@ -1282,8 +1622,13 @@ impl Ui {
                 }
             }
             Event::ModifiersChanged(modifiers) => self.inner.borrow_mut().modifiers = *modifiers,
-            Event::FocusGained => self.set_window_active(true),
-            Event::FocusLost => self.set_window_active(false),
+            Event::FocusGained | Event::FocusLost => {
+                self.set_window_active(matches!(event, Event::FocusGained));
+                // And to the focused widget: a password's peek ends.
+                if let Some(focus) = self.focused() {
+                    self.deliver(focus, event);
+                }
+            }
             // Only ever sent to a widget, by set_focus.
             Event::FocusOut => {}
         }
@@ -1416,12 +1761,14 @@ impl Ui {
         for id in self.action_chain() {
             let found = {
                 let inner = self.inner.borrow();
-                inner.widgets.get(&id).and_then(|widget| {
-                    widget
-                        .actions()
-                        .into_iter()
-                        .find(|action| action.is_enabled() && wanted(action))
-                })
+                // The program's first: they win a shortcut both have.
+                let added = inner.nodes.get(&id).map(|node| node.actions.clone());
+                let own = inner.widgets.get(&id).map(|widget| widget.actions());
+                added
+                    .into_iter()
+                    .flatten()
+                    .chain(own.into_iter().flatten())
+                    .find(|action| action.is_enabled() && action.is_visible() && wanted(action))
             };
             if let Some(action) = found {
                 let widget = WidgetHandle::new(self.clone(), id);
@@ -1438,7 +1785,7 @@ impl Ui {
             inner
                 .actions
                 .iter()
-                .find(|action| action.is_enabled() && wanted(action))
+                .find(|action| action.is_enabled() && action.is_visible() && wanted(action))
                 .cloned()
         };
         found.is_some_and(|action| action.trigger(self, None))
@@ -1474,6 +1821,7 @@ fn alloc_node(inner: &mut UiInner, widget: Box<dyn Widget>, parent: Option<Widge
             interaction: ButtonStateHandler::new(),
             cursor: None,
             tooltip: None,
+            actions: Vec::new(),
         },
     );
     inner.widgets.insert(id, widget);
@@ -1542,8 +1890,7 @@ impl WidgetHandle {
     }
 
     pub fn with_concrete<T: Widget, R>(&self, f: impl FnOnce(&T) -> R) -> Option<R> {
-        self.with(|widget| widget.as_any().downcast_ref::<T>().map(f))
-            .flatten()
+        self.with(|widget| widget.find::<T>().map(f)).flatten()
     }
 
     /// Mutates a concrete widget type and schedules a repaint + relayout.
@@ -1555,7 +1902,7 @@ impl WidgetHandle {
         let result = {
             let mut inner = self.ui.inner.borrow_mut();
             let widget = inner.widgets.get_mut(&self.id)?;
-            f(widget.as_any_mut().downcast_mut::<T>()?)
+            f(widget.find_mut::<T>()?)
         };
         if self.is_shown() {
             self.ui.invalidate();
@@ -1569,7 +1916,7 @@ impl WidgetHandle {
     pub fn cast<T: Widget>(&self) -> Option<TypedWidgetHandle<T>> {
         let inner = self.ui.inner.borrow();
         let widget = inner.widgets.get(&self.id)?;
-        if widget.as_any().is::<T>() {
+        if widget.find::<T>().is_some() {
             Some(TypedWidgetHandle {
                 handle: self.clone(),
                 _marker: PhantomData,
@@ -1654,14 +2001,42 @@ impl WidgetHandle {
         inner.tooltip.set_text(self.id, &text);
     }
 
-    /// The widget's own actions ([`Widget::actions`]), for a menu.
+    /// The widget's actions, for a menu: its own ([`Widget::actions`]),
+    /// then those the program added ([`add_action`](Self::add_action)).
     pub fn actions(&self) -> Vec<crate::Action> {
         let inner = self.ui.inner.borrow();
-        inner
-            .widgets
-            .get(&self.id)
-            .map(|widget| widget.actions())
-            .unwrap_or_default()
+        let own = inner.widgets.get(&self.id).map(|widget| widget.actions());
+        let added = inner.nodes.get(&self.id).map(|node| node.actions.clone());
+        own.into_iter()
+            .flatten()
+            .chain(added.into_iter().flatten())
+            .collect()
+    }
+
+    /// Adds `action` to the widget, whatever widget it is: its shortcuts
+    /// work while the widget, or one inside it, has the focus, before the
+    /// widget's own actions (so one can take a shortcut over from them).
+    /// Its callback gets the widget in the [`ActionCtx`](crate::ActionCtx).
+    /// Replaces an action of the same id added before; goes when the widget
+    /// is removed. See [`crate::action`].
+    pub fn add_action(&self, action: crate::Action) {
+        let mut inner = self.ui.inner.borrow_mut();
+        if let Some(node) = inner.nodes.get_mut(&self.id) {
+            node.actions.retain(|own| own.id() != action.id());
+            node.actions.push(action);
+        }
+    }
+
+    /// Removes the action `id` the program added to the widget. Returns
+    /// whether it was there; the widget's own actions stay.
+    pub fn remove_action(&self, id: &str) -> bool {
+        let mut inner = self.ui.inner.borrow_mut();
+        let Some(node) = inner.nodes.get_mut(&self.id) else {
+            return false;
+        };
+        let before = node.actions.len();
+        node.actions.retain(|own| own.id() != id);
+        node.actions.len() != before
     }
 
     /// The widget's action `id`, shared with the widget: connect callbacks
@@ -1857,6 +2232,14 @@ impl<T: Widget> TypedWidgetHandle<T> {
         self.handle.trigger_action(id)
     }
 
+    pub fn add_action(&self, action: crate::Action) {
+        self.handle.add_action(action)
+    }
+
+    pub fn remove_action(&self, id: &str) -> bool {
+        self.handle.remove_action(id)
+    }
+
     pub fn action(&self, id: &str) -> Option<crate::Action> {
         self.handle.action(id)
     }
@@ -1932,32 +2315,32 @@ fn process_auto_repeat_node(ui: &Ui, id: WidgetId, now: Instant, next: &mut Opti
     };
 
     let mut handled_deadline = None;
-    if let Some(button) = widget.as_any_mut().downcast_mut::<crate::Button>() {
+    if let Some(button) = widget.find_mut::<crate::Button>() {
         if let Some(deadline) = button.auto_repeat_tick(&mut ctx, now) {
             handled_deadline = Some(deadline);
         }
     }
-    if let Some(scrollbar) = widget.as_any_mut().downcast_mut::<crate::ScrollBar>() {
+    if let Some(scrollbar) = widget.find_mut::<crate::ScrollBar>() {
         if let Some(deadline) = scrollbar.auto_repeat_tick(&mut ctx, now) {
             handled_deadline = Some(deadline);
         }
     }
-    if let Some(status_bar) = widget.as_any_mut().downcast_mut::<crate::StatusBar>() {
+    if let Some(status_bar) = widget.find_mut::<crate::StatusBar>() {
         if let Some(deadline) = status_bar.animation_tick(&mut ctx, now) {
             handled_deadline = Some(deadline);
         }
     }
-    if let Some(spin_box) = widget.as_any_mut().downcast_mut::<crate::SpinBox>() {
+    if let Some(spin_box) = widget.find_mut::<crate::SpinBox>() {
         if let Some(deadline) = spin_box.auto_repeat_tick(&mut ctx, now) {
             handled_deadline = Some(deadline);
         }
     }
-    if let Some(list_view) = widget.as_any_mut().downcast_mut::<crate::ListView>() {
+    if let Some(list_view) = widget.find_mut::<crate::ListView>() {
         if let Some(deadline) = list_view.auto_repeat_tick(&mut ctx, now) {
             handled_deadline = Some(deadline);
         }
     }
-    if let Some(image_view) = widget.as_any_mut().downcast_mut::<crate::ImageView>() {
+    if let Some(image_view) = widget.find_mut::<crate::ImageView>() {
         if let Some(deadline) = image_view.auto_repeat_tick(&mut ctx, now) {
             handled_deadline = Some(deadline);
         }
