@@ -40,10 +40,6 @@ fn placeholder(ui: &Ui, parent: &WidgetHandle, name: &str) {
     );
 }
 
-fn section_title(ui: &Ui, parent: &WidgetHandle, text: &str) {
-    ui.add_child(parent, Label::new(text).font_size(18.0).bold());
-}
-
 fn add_image_codecs(ui: &Ui) {
     let codecs = ui.image_codecs();
     codecs.add_platform();
@@ -337,7 +333,6 @@ impl Widget for CheckboxColumn {
 
 fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, increase: &Action) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
-    section_title(ui, &tab, "Main controls");
 
     ui.add_child(&tab, Label::new("Hello שלום مرحبا  世界 — code 你好 नमस्ते ☆ ✓ ∑ ∞ ★"));
     placeholder(ui, &tab, "RichLabel (markdown/rich text)");
@@ -503,8 +498,7 @@ fn looks_like_email(text: &str) -> bool {
 
 fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
-    section_title(ui, &tab, "Inputs");
-
+    
     let username_row = ui.add_child(
         &tab,
         Row::new().spacing(8.0).padding(0.0).margin(0.0).align(Align::Center),
@@ -617,8 +611,7 @@ fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
 
 fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
-    section_title(ui, &tab, "Lists / selection");
-
+    
     ui.add_child(&tab, Label::new("ComboBox").muted());
     ui.add_child(&tab, ComboBox::new(["One", "Two", "Three"]).selected(0));
 
@@ -846,8 +839,7 @@ fn build_image_tab(ui: &Ui, tabs: &WidgetHandle) {
 
 fn build_views_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
-    section_title(ui, &tab, "Missing view widgets");
-
+    
     placeholder(ui, &tab, "ScrollArea");
     placeholder(ui, &tab, "Splitter");
     placeholder(ui, &tab, "HtmlView");
@@ -858,8 +850,7 @@ fn build_views_tab(ui: &Ui, tabs: &WidgetHandle) {
 
 fn build_layout_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
-    section_title(ui, &tab, "Missing layout / app chrome");
-
+    
     placeholder(ui, &tab, "GridLayout");
     placeholder(ui, &tab, "FormLayout");
     placeholder(ui, &tab, "Menu / ContextMenu");
