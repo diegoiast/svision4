@@ -18,9 +18,11 @@
 //! Triggering an item closes the menu, then triggers its action, with the
 //! widget the menu was opened for in the [`ActionCtx`](crate::ActionCtx).
 
+use std::rc::Rc;
+
 use crate::{Action, Point, Rect, Size};
 
-/// One line of a [`Menu`].
+/// One line of a [`PopupMenu`].
 #[derive(Clone, Debug)]
 pub enum MenuItem {
     /// An action: its title, with the mnemonic underlined, and its first
@@ -30,22 +32,49 @@ pub enum MenuItem {
     Separator,
 }
 
+/// What a [`PopupMenu`] is, for the theme to draw it so.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MenuKind {
+    /// A menu: [`Theme::draw_menu_frame`](crate::Theme::draw_menu_frame),
+    /// [`Theme::menu_metrics`](crate::Theme::menu_metrics).
+    #[default]
+    Menu,
+    /// A combo box's list: [`Theme::draw_list_frame`](crate::Theme::draw_list_frame),
+    /// [`Theme::list_metrics`](crate::Theme::list_metrics); as a menu
+    /// unless the theme says otherwise.
+    List,
+}
+
 /// A list of actions and separators, shown as a popup menu.
 ///
 /// ```
 /// use svision_core::prelude::*;
 ///
 /// let save = Action::new("file.save", "&Save");
-/// let menu = Menu::new().action(save).separator();
+/// let menu = PopupMenu::new().action(save).separator();
 /// assert_eq!(menu.items().len(), 2);
 /// ```
-// FIXME: this should be renamed PopupMenu
-#[derive(Clone, Debug, Default)]
-pub struct Menu {
+#[derive(Clone, Default)]
+pub struct PopupMenu {
     items: Vec<MenuItem>,
+    kind: MenuKind,
+    min_width: f32,
+    highlighted: Option<usize>,
+    on_close: Option<Rc<dyn Fn()>>,
 }
 
-impl Menu {
+impl std::fmt::Debug for PopupMenu {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PopupMenu")
+            .field("items", &self.items)
+            .field("kind", &self.kind)
+            .field("min_width", &self.min_width)
+            .field("highlighted", &self.highlighted)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PopupMenu {
     pub fn new() -> Self {
         Self::default()
     }
@@ -75,6 +104,47 @@ impl Menu {
         &self.items
     }
 
+    /// What the menu is, for the theme; a [`MenuKind::Menu`] by default.
+    pub fn kind(mut self, kind: MenuKind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    pub fn menu_kind(&self) -> MenuKind {
+        self.kind
+    }
+
+    /// The least width of the menu's window: a combo box's list is as wide
+    /// as the combo box.
+    pub fn min_width(mut self, width: f32) -> Self {
+        self.min_width = width;
+        self
+    }
+
+    pub fn least_width(&self) -> f32 {
+        self.min_width
+    }
+
+    /// Highlights item `index` when the menu opens: a combo box's list
+    /// opens on its current item. Ignored for a disabled item or a
+    /// separator.
+    pub fn highlighted(mut self, index: usize) -> Self {
+        self.highlighted = Some(index);
+        self
+    }
+
+    pub fn first_highlighted(&self) -> Option<usize> {
+        self.highlighted.filter(|index| self.is_enabled(*index))
+    }
+
+    /// Calls `callback` when the menu closes, however it does: an item
+    /// triggered (after its action), Escape, a press elsewhere, another
+    /// menu opening. It must not use the [`Ui`](crate::Ui).
+    pub fn on_close(mut self, callback: impl Fn() + 'static) -> Self {
+        self.on_close = Some(Rc::new(callback));
+        self
+    }
+
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -90,9 +160,10 @@ impl Menu {
     /// The menu as it shows: without hidden actions
     /// ([`Action::set_visible`]), nor the separators that leaves first,
     /// last or next to another.
-    pub fn shown(&self) -> Menu {
+    pub fn shown(&self) -> PopupMenu {
         let mut items: Vec<MenuItem> = Vec::new();
-        for item in &self.items {
+        let mut highlighted = None;
+        for (index, item) in self.items.iter().enumerate() {
             let skip = match item {
                 MenuItem::Action(action) => !action.is_visible(),
                 // First, or after another.
@@ -101,13 +172,20 @@ impl Menu {
                 }
             };
             if !skip {
+                if self.highlighted == Some(index) {
+                    highlighted = Some(items.len());
+                }
                 items.push(item.clone());
             }
         }
         if matches!(items.last(), Some(MenuItem::Separator)) {
             items.pop();
         }
-        Menu { items }
+        PopupMenu {
+            items,
+            highlighted,
+            ..self.clone()
+        }
     }
 
     /// Whether the item at `index` can be triggered: an enabled action.
@@ -129,10 +207,19 @@ pub struct Popup {
 
 /// The menu showing, kept by the [`Ui`](crate::Ui).
 pub(crate) struct MenuState {
-    pub menu: Menu,
+    pub menu: PopupMenu,
     pub widget: Option<crate::WidgetHandle>,
     pub popup: Popup,
     pub highlighted: Option<usize>,
+}
+
+impl Drop for MenuState {
+    /// However the menu closes.
+    fn drop(&mut self) {
+        if let Some(callback) = &self.menu.on_close {
+            callback();
+        }
+    }
 }
 
 impl MenuState {

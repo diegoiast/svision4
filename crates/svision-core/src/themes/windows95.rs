@@ -319,6 +319,36 @@ impl Theme for Windows95Theme {
         }
     }
 
+    /// A combo box's list is a list box: the window colour (white), items
+    /// close together and close to the left, no check column, shortcuts or
+    /// mnemonics.
+    fn list_background(&self) -> Color {
+        self.surface()
+    }
+
+    fn list_metrics(&self) -> crate::theme::MenuMetrics {
+        crate::theme::MenuMetrics {
+            padding: Size::ZERO,
+            item_padding: Size::new(3.0, 1.0),
+            check_width: 0.0,
+            shows_shortcuts: false,
+            mnemonics: crate::theme::MnemonicDisplay::Never,
+            ..Default::default()
+        }
+    }
+
+    /// `WS_BORDER`: a one-pixel line in the window frame colour (black;
+    /// white in the high contrast black scheme).
+    fn draw_list_frame(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        let line = self.palette().text;
+        rasterizer.fill_rect(rect, self.list_background());
+        let (w, h) = (rect.width, rect.height);
+        rasterizer.fill_rect(Rect::new(rect.x, rect.y, w, 1.0), line);
+        rasterizer.fill_rect(Rect::new(rect.x, rect.y, 1.0, h), line);
+        rasterizer.fill_rect(Rect::new(rect.x, rect.bottom() - 1.0, w, 1.0), line);
+        rasterizer.fill_rect(Rect::new(rect.right() - 1.0, rect.y, 1.0, h), line);
+    }
+
     /// `EDGE_ETCHED`: the shadow, and white under it.
     fn draw_menu_separator(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
         let palette = self.palette();

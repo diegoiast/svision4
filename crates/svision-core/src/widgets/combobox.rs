@@ -1,27 +1,33 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use std::{cell::Cell, rc::Rc};
+
 use crate::{
     impl_widget_any,
-    theme::{ComboBoxHeaderSpec, ComboBoxItemSpec},
+    theme::ComboBoxHeaderSpec,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
-    Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
+    Action, Event, FontSpec, Key, MenuKind, MouseButton, Point, PopupMenu, Size, SizePolicy,
+    SizePolicy2D, WidgetHandle,
 };
 
 // FIXME: hardcoded values, should move to the theme
 const HEADER_HEIGHT: f32 = 36.0;
-const ITEM_HEIGHT: f32 = 32.0;
 
 type ChangeHandler = Box<dyn FnMut(usize, &mut EventCtx)>;
 
-/// A simple string combo box.
+/// A simple string combo box. A click, Enter, Space, Alt+Down or F4 open
+/// its list as a popup ([`Ui::popup_menu`](crate::Ui::popup_menu)) under
+/// it, as wide as it, its current item highlighted; choosing an item
+/// selects it. Up, Down, Home and End change the selection while it is
+/// closed.
 #[derive(Default)]
 pub struct ComboBox {
     items: Vec<String>,
     selected: Option<usize>,
     placeholder: Option<String>,
-    open: bool,
-    hovered: Option<usize>,
+    /// While its list shows; the list's menu clears it as it closes.
+    open: Rc<Cell<bool>>,
     min_width: f32,
     on_change: Option<ChangeHandler>,
 }
@@ -39,8 +45,7 @@ impl ComboBox {
                 .collect(),
             selected: None,
             placeholder: None,
-            open: false,
-            hovered: None,
+            open: Rc::default(),
             min_width: 0.0,
             on_change: None,
         }
@@ -121,17 +126,9 @@ impl ComboBox {
         self.placeholder.as_deref()
     }
 
+    /// Whether its list shows.
     pub fn is_open(&self) -> bool {
-        self.open
-    }
-
-    pub fn set_open(&mut self, open: bool) {
-        self.open = open;
-        if open {
-            self.hovered = self.selected;
-        } else {
-            self.hovered = None;
-        }
+        self.open.get()
     }
 
     pub fn set_selected(&mut self, index: Option<usize>) {
@@ -141,78 +138,54 @@ impl ComboBox {
         self.selected = index;
     }
 
-    fn header_rect(bounds: Rect) -> Rect {
-        Rect::new(
-            bounds.x,
-            bounds.y,
-            bounds.width,
-            HEADER_HEIGHT.min(bounds.height),
-        )
-    }
-
-    fn item_rect(bounds: Rect, index: usize) -> Rect {
-        Rect::new(
-            bounds.x + 1.0,
-            bounds.y + HEADER_HEIGHT + index as f32 * ITEM_HEIGHT,
-            (bounds.width - 2.0).max(0.0),
-            ITEM_HEIGHT,
-        )
-    }
-
-    fn item_index_at(bounds: Rect, position: Point) -> Option<usize> {
-        if position.y < bounds.y + HEADER_HEIGHT {
-            return None;
+    /// Shows the list: a menu of the items under the combo box.
+    fn open_list(&mut self, ctx: &mut EventCtx) {
+        if self.items.is_empty() {
+            return;
         }
-        let index = ((position.y - (bounds.y + HEADER_HEIGHT)) / ITEM_HEIGHT).floor() as usize;
-        Some(index)
+        let mut menu = PopupMenu::new()
+            .kind(MenuKind::List)
+            .min_width(ctx.bounds.width);
+        for (index, item) in self.items.iter().enumerate() {
+            // `&` marks a menu's mnemonic: doubled, it shows as written.
+            let title = item.replace('&', "&&");
+            let action = Action::new("combobox.item", title).on_trigger(move |action| {
+                action.with_widget(|combo: &mut ComboBox, ctx| combo.select(index, ctx));
+            });
+            menu.add_action(action);
+        }
+        if let Some(index) = self.selected {
+            menu = menu.highlighted(index);
+        }
+        let open = self.open.clone();
+        open.set(true);
+        let menu = menu.on_close(move || open.set(false));
+        let at = Point::new(ctx.bounds.x, ctx.bounds.bottom());
+        let widget = WidgetHandle::new(ctx.ui.clone(), ctx.id);
+        ctx.ui.popup_menu(menu, at, Some(widget));
+        ctx.invalidate();
     }
 
     fn select(&mut self, index: usize, ctx: &mut EventCtx) {
         if index >= self.items.len() {
             return;
         }
+        let changed = self.selected != Some(index);
         self.selected = Some(index);
-        self.open = false;
-        self.hovered = None;
-        if let Some(callback) = self.on_change.as_mut() {
+        if changed && let Some(callback) = self.on_change.as_mut() {
             callback(index, ctx);
         }
         ctx.invalidate();
     }
 
-    fn notify_change(&mut self, ctx: &mut EventCtx) {
-        if let Some(index) = self.selected {
-            if let Some(callback) = self.on_change.as_mut() {
-                callback(index, ctx);
-            }
-        }
-    }
-
-    fn toggle_open(&mut self) {
-        self.open = !self.open;
-        if self.open {
-            self.hovered = self.selected;
-        } else {
-            self.hovered = None;
-        }
-    }
-
-    fn move_hover(&mut self, delta: i32) {
+    /// Selects the item `index` (clamped to the list) while the list is
+    /// closed.
+    fn select_clamped(&mut self, index: isize, ctx: &mut EventCtx) {
         if self.items.is_empty() {
             return;
         }
-        let current = self.hovered.or(self.selected).unwrap_or(0) as i32;
-        let next = (current + delta).clamp(0, self.items.len() as i32 - 1) as usize;
-        self.hovered = Some(next);
-    }
-
-    fn move_selected(&mut self, delta: i32) {
-        if self.items.is_empty() {
-            return;
-        }
-        let current = self.selected.unwrap_or(0) as i32;
-        let next = (current + delta).clamp(0, self.items.len() as i32 - 1) as usize;
-        self.selected = Some(next);
+        let last = self.items.len() as isize - 1;
+        self.select(index.clamp(0, last) as usize, ctx);
     }
 }
 
@@ -231,12 +204,10 @@ impl Widget for ComboBox {
         // item does not change the width.
         // FIXME: i18n
         let placeholder = self.placeholder.as_deref().unwrap_or("Select...");
-        // An item shows after a bullet, as the theme draws the selection
-        // (Theme::draw_combobox_header).
         let items = self
             .items
             .iter()
-            .map(|item| ctx.measure_text(&format!("• {item}"), &font).width);
+            .map(|item| ctx.measure_text(item, &font).width);
         let text_width = items
             .chain([ctx.measure_text(placeholder, &font).width])
             .fold(0.0, f32::max);
@@ -246,144 +217,56 @@ impl Widget for ComboBox {
         } else {
             width
         };
-        let height = if self.open {
-            HEADER_HEIGHT + self.items.len() as f32 * ITEM_HEIGHT
-        } else {
-            HEADER_HEIGHT
-        };
-        Size::new(width, height)
+        Size::new(width, HEADER_HEIGHT)
     }
 
     fn paint(&self, ctx: &mut PaintCtx) {
         let theme = ctx.theme.clone();
-        let bounds = ctx.bounds;
-        let header = Self::header_rect(bounds);
         let is_focused = ctx.state.focused && ctx.state.window_active;
-        let font = FontSpec::new(theme.font_size());
-
         let text = self
             .selected_text()
             .or(self.placeholder.as_deref())
             // FIXME: i18n
             .unwrap_or("Select...");
-        let header_spec = ComboBoxHeaderSpec {
+        let spec = ComboBoxHeaderSpec {
             text,
             has_selection: self.selected.is_some(),
-            font: font.clone(),
+            font: FontSpec::new(theme.font_size()),
             focused: is_focused,
-            open: self.open,
+            open: self.open.get(),
         };
-        theme.draw_combobox_header(&mut *ctx.rasterizer, header, &header_spec);
-
-        if self.open {
-            let list = Rect::new(
-                bounds.x,
-                header.bottom(),
-                bounds.width,
-                (bounds.height - HEADER_HEIGHT).max(0.0),
-            );
-            theme.draw_combobox_popup(&mut *ctx.rasterizer, list);
-
-            for (index, item) in self.items.iter().enumerate() {
-                let item_rect = Self::item_rect(bounds, index);
-                let spec = ComboBoxItemSpec {
-                    text: item,
-                    index,
-                    selected: self.selected == Some(index),
-                    hovered: self.hovered == Some(index),
-                    font: font.clone(),
-                };
-                theme.draw_combobox_item(&mut *ctx.rasterizer, item_rect, &spec);
-            }
-        }
+        theme.draw_combobox_header(&mut *ctx.rasterizer, ctx.bounds, &spec);
     }
 
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {
         if !ctx.state.enabled {
             return false;
         }
-
         match event {
-            Event::CursorMoved { position } if ctx.bounds.contains(*position) => {
-                if self.open {
-                    let index = Self::item_index_at(ctx.bounds, *position);
-                    let index = index.filter(|value| *value < self.items.len());
-                    if index != self.hovered {
-                        self.hovered = index;
-                        ctx.invalidate();
-                    }
-                }
-                true
-            }
+            // With the list showing, a press here closes it instead (the
+            // Ui takes it).
             Event::MouseDown {
                 position,
                 button: MouseButton::Left,
             } if ctx.bounds.contains(*position) => {
                 ctx.request_focus();
-                let header = Self::header_rect(ctx.bounds);
-                if header.contains(*position) {
-                    self.toggle_open();
-                    ctx.invalidate();
-                    true
-                } else if self.open {
-                    if let Some(index) = Self::item_index_at(ctx.bounds, *position) {
-                        if index < self.items.len() {
-                            self.select(index, ctx);
-                        }
-                    }
-                    true
-                } else {
-                    true
-                }
+                self.open_list(ctx);
+                true
             }
-            // FIXME: add support to home, end, page-up/down. Control modifiers
-            Event::KeyDown { key, .. } if ctx.state.focused => match key {
-                Key::Enter | Key::Space => {
-                    if self.open {
-                        let index = self.hovered.or(self.selected).unwrap_or(0);
-                        self.select(index, ctx);
-                    } else {
-                        self.toggle_open();
-                        ctx.invalidate();
-                    }
-                    true
+            // With the list showing, the keys go to it.
+            Event::KeyDown { key, modifiers } if ctx.state.focused => {
+                let current = self.selected.map_or(-1, |index| index as isize);
+                match key {
+                    Key::Enter | Key::Space | Key::F4 => self.open_list(ctx),
+                    Key::Down if modifiers.alt => self.open_list(ctx),
+                    Key::Up => self.select_clamped(current - 1, ctx),
+                    Key::Down => self.select_clamped(current + 1, ctx),
+                    Key::Home => self.select_clamped(0, ctx),
+                    Key::End => self.select_clamped(isize::MAX, ctx),
+                    _ => return false,
                 }
-                Key::Up if self.open => {
-                    self.move_hover(-1);
-                    ctx.invalidate();
-                    true
-                }
-                Key::Down if self.open => {
-                    self.move_hover(1);
-                    ctx.invalidate();
-                    true
-                }
-                Key::Escape if self.open => {
-                    self.open = false;
-                    self.hovered = None;
-                    ctx.invalidate();
-                    true
-                }
-                Key::Up => {
-                    let before = self.selected;
-                    self.move_selected(-1);
-                    if self.selected != before {
-                        self.notify_change(ctx);
-                    }
-                    ctx.invalidate();
-                    true
-                }
-                Key::Down => {
-                    let before = self.selected;
-                    self.move_selected(1);
-                    if self.selected != before {
-                        self.notify_change(ctx);
-                    }
-                    ctx.invalidate();
-                    true
-                }
-                _ => false,
-            },
+                true
+            }
             _ => false,
         }
     }
@@ -400,7 +283,7 @@ impl std::fmt::Debug for ComboBox {
         f.debug_struct("ComboBox")
             .field("items", &self.items.len())
             .field("selected", &self.selected)
-            .field("open", &self.open)
+            .field("open", &self.open.get())
             .finish()
     }
 }

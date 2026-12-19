@@ -66,7 +66,7 @@ pub use clipboard::{Clipboard, MemoryClipboard};
 pub use cursor::CursorShape;
 pub use time::{Clock, Duration, Instant, ManualClock, SystemClock};
 pub use tooltip::Tooltip;
-pub use menu::{Menu, MenuItem, Popup};
+pub use menu::{PopupMenu, MenuItem, MenuKind, Popup};
 pub use undo::{UndoCommand, UndoStack};
 pub use keybindings::{
     next_word_boundary, prev_word_start, EditAction, KeyPlatform, TextKeyBindings, WordStop,
@@ -128,7 +128,7 @@ pub mod prelude {
         TextRasterizer, Theme, TimerId, Clock, Duration, Instant, ManualClock, Image, ImageCodecs, ImageFilter, CursorShape, Scroller, ImageView, Zoom, CursorCtx, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle,
         WidgetId,
         WidgetState, WidgetWrapper, Windows11Theme, Windows95Theme, DRAG_THRESHOLD, TAB_HEIGHT,
-        Action, ActionCtx, ActionOwner, CallbackId, Shortcut, StandardAction, Menu, MenuItem,
+        Action, ActionCtx, ActionOwner, CallbackId, Shortcut, StandardAction, PopupMenu, MenuItem, MenuKind,
         ToolBar, ToolButton, ToolSeparator,
     };
 }

@@ -310,9 +310,9 @@ fn the_program_opens_its_own_menu() {
         assert!(ctx.widget.is_none());
         counter.set(counter.get() + 1);
     });
-    ui.popup_menu(Menu::new(), Point::ZERO, None);
+    ui.popup_menu(PopupMenu::new(), Point::ZERO, None);
     assert_eq!(ui.popup(), None, "an empty menu does not open");
-    ui.popup_menu(Menu::new().action(save), Point::new(5.0, 5.0), None);
+    ui.popup_menu(PopupMenu::new().action(save), Point::new(5.0, 5.0), None);
     press(&ui, Key::Character('s'), Modifiers::NONE);
     assert_eq!(calls.get(), 1);
 }
@@ -385,7 +385,7 @@ fn a_read_only_field_cannot_undo() {
 fn a_menu_item_toggles_its_action() {
     let ui = Ui::new();
     let wrap = Action::new("view.wrap", "&Word Wrap").checkable();
-    let menu = Menu::new().action(wrap.clone());
+    let menu = PopupMenu::new().action(wrap.clone());
     ui.popup_menu(menu.clone(), Point::new(5.0, 5.0), None);
     click_item(&ui, 0);
     assert!(wrap.is_checked());
@@ -400,7 +400,7 @@ fn a_checkable_item_makes_room_for_its_check() {
     let ui = Ui::new();
     ui.set_theme(std::rc::Rc::new(GnomeTheme::light()));
     let width = |action: Action| {
-        ui.popup_menu(Menu::new().action(action), Point::ZERO, None);
+        ui.popup_menu(PopupMenu::new().action(action), Point::ZERO, None);
         let width = ui.menu_size().unwrap().width;
         ui.close_menu();
         width
@@ -419,7 +419,7 @@ fn a_checkable_item_makes_room_for_its_check() {
 #[test]
 fn hidden_actions_and_the_separators_they_leave_are_not_shown() {
     let action = |id, visible| Action::new(id, id).visible(visible);
-    let menu = Menu::new()
+    let menu = PopupMenu::new()
         .separator()
         .action(action("a", true))
         .separator()
@@ -441,7 +441,7 @@ fn hidden_actions_and_the_separators_they_leave_are_not_shown() {
 
     let ui = Ui::new();
     ui.popup_menu(
-        Menu::new().action(action("hidden", false)),
+        PopupMenu::new().action(action("hidden", false)),
         Point::ZERO,
         None,
     );

@@ -7,7 +7,7 @@ use crate::{
     action::{Action, StandardAction},
     impl_widget_any,
     keybindings::{next_word_boundary, prev_word_start, EditAction, TextKeyBindings, WordStop},
-    menu::Menu,
+    menu::PopupMenu,
     theme::{InputButton, InputButtonKind, InputSpec},
     undo::{UndoCommand, UndoStack},
     widget::{CursorCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
@@ -18,7 +18,7 @@ use crate::{
 /// An input callback: gets the input (its text, [`Input::is_valid`], ...).
 type InputHandler = Box<dyn FnMut(&Input, &mut EventCtx)>;
 type Validator = Box<dyn Fn(&str) -> bool>;
-type MenuHook = Box<dyn Fn(&Input, Menu) -> Menu>;
+type MenuHook = Box<dyn Fn(&Input, PopupMenu) -> PopupMenu>;
 
 /// What an [`Input`] does with its [validator](Input::validator).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -944,7 +944,10 @@ impl Input {
     ///     menu.separator().action(search.clone())
     /// });
     /// ```
-    pub fn on_context_menu(mut self, hook: impl Fn(&Input, Menu) -> Menu + 'static) -> Self {
+    pub fn on_context_menu(
+        mut self,
+        hook: impl Fn(&Input, PopupMenu) -> PopupMenu + 'static,
+    ) -> Self {
         self.context_menu_hook = Some(Box::new(hook));
         self
     }
@@ -1134,7 +1137,7 @@ impl Input {
     /// The menu a right click opens: Undo and Redo; Cut, Copy, Paste and
     /// Delete; Select All; enabled as they can run now. Then as
     /// [`on_context_menu`](Self::on_context_menu) changes it.
-    pub fn context_menu(&self) -> Menu {
+    pub fn context_menu(&self) -> PopupMenu {
         let menu = self.standard_context_menu();
         match &self.context_menu_hook {
             Some(hook) => hook(self, menu),
@@ -1142,10 +1145,10 @@ impl Input {
         }
     }
 
-    fn standard_context_menu(&self) -> Menu {
+    fn standard_context_menu(&self) -> PopupMenu {
         self.update_actions();
         let action = |standard: StandardAction| self.action(standard).expect("the field's");
-        Menu::new()
+        PopupMenu::new()
             .action(action(StandardAction::Undo))
             .action(action(StandardAction::Redo))
             .separator()

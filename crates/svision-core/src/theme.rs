@@ -196,6 +196,9 @@ pub struct MenuItemSpec<'a> {
     /// The height of one line of the shortcut's font
     /// ([`Theme::menu_shortcut_font`]).
     pub shortcut_line_height: f32,
+    /// Around the text ([`MenuMetrics::item_padding`] of the menu's kind:
+    /// [`Theme::menu_metrics`] or [`Theme::list_metrics`]).
+    pub item_padding: Size,
 }
 
 /// Draws a check mark (✓) filling the square `rect`.
@@ -416,7 +419,7 @@ pub fn draw_menu_item_text<T: Theme + ?Sized>(
 ) {
     let (color, shortcut_color) = colors;
     let metrics = theme.menu_metrics();
-    let padding = metrics.item_padding;
+    let padding = spec.item_padding;
     let text_y = rect.y + ((rect.height - spec.line_height) * 0.5).round() + offset.y;
     if let Some(checked) = spec.checked {
         // Left of the label: its padding and the check column.
@@ -503,24 +506,19 @@ pub struct ImageViewSpec {
     pub image_opaque: bool,
 }
 
-/// A combo box header (closed state / selected value area), as drawn by [`Theme::draw_combobox_header`].
+/// A combo box, as drawn by [`Theme::draw_combobox_header`]: its current
+/// item, or its placeholder. Its list is a popup menu
+/// ([`Theme::draw_menu_item`]).
 #[derive(Clone, Debug)]
 pub struct ComboBoxHeaderSpec<'a> {
+    /// The current item, or the placeholder without one.
     pub text: &'a str,
+    /// An item is selected: `text` is not the placeholder.
     pub has_selection: bool,
     pub font: FontSpec,
     pub focused: bool,
+    /// Its list shows.
     pub open: bool,
-}
-
-/// A combo box popup item, as drawn by [`Theme::draw_combobox_item`].
-#[derive(Clone, Debug)]
-pub struct ComboBoxItemSpec<'a> {
-    pub text: &'a str,
-    pub index: usize,
-    pub selected: bool,
-    pub hovered: bool,
-    pub font: FontSpec,
 }
 
 /// A scroll bar, as drawn by [`Theme::draw_scrollbar`].
@@ -1291,6 +1289,25 @@ pub trait Theme {
         rasterizer.stroke_rect(rect, self.menu_border(), 1.0);
     }
 
+    /// A combo box's list's background ([`MenuKind::List`](crate::MenuKind)):
+    /// a menu's by default.
+    fn list_background(&self) -> Color {
+        self.menu_background()
+    }
+
+    /// A combo box's list's sizes ([`MenuKind::List`](crate::MenuKind)): a
+    /// menu's by default.
+    fn list_metrics(&self) -> MenuMetrics {
+        self.menu_metrics()
+    }
+
+    /// Draws a combo box's list's background and outline
+    /// ([`MenuKind::List`](crate::MenuKind)), filling `rect`, its window: a
+    /// menu's by default.
+    fn draw_list_frame(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        self.draw_menu_frame(rasterizer, rect);
+    }
+
     /// Draws a menu item in `rect` (its row, margin included): its
     /// highlight, the title with the mnemonic underlined, and the shortcut.
     fn draw_menu_item(
@@ -2018,16 +2035,15 @@ pub trait Theme {
             spec.focused,
         );
 
-        let text_prefix = if spec.has_selection { "• " } else { "" };
-        let color = self.text();
+        // The placeholder muted, as an input's.
+        let color = if spec.has_selection {
+            self.text()
+        } else {
+            self.text_muted()
+        };
         let x = rect.x + 12.0;
         let y = rect.y + (rect.height - spec.font.size * 1.25) * 0.5;
-        rasterizer.draw_text(
-            &format!("{text_prefix}{}", spec.text),
-            Point::new(x, y),
-            &spec.font,
-            color,
-        );
+        rasterizer.draw_text(spec.text, Point::new(x, y), &spec.font, color);
 
         let chevron_x = rect.right() - 16.0;
         let chevron_y = rect.y + rect.height * 0.5;
@@ -2053,42 +2069,6 @@ pub trait Theme {
                 1.5,
             );
         }
-    }
-
-    /// Draws the popup/background of a combo box list.
-    fn draw_combobox_popup(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
-        rasterizer.fill_round_rect(rect, self.radius(), self.surface());
-        rasterizer.stroke_round_rect(rect, self.radius(), self.border(), 1.0);
-    }
-
-    /// Draws one item in a combo box popup.
-    fn draw_combobox_item(
-        &self,
-        rasterizer: &mut dyn TextRasterizer,
-        rect: Rect,
-        spec: &ComboBoxItemSpec<'_>,
-    ) {
-        let background = if spec.selected {
-            self.accent()
-        } else if spec.hovered {
-            self.surface_hover()
-        } else {
-            self.surface()
-        };
-        rasterizer.fill_rect(rect, background);
-        let text_color = if spec.selected {
-            self.accent_text()
-        } else {
-            self.text()
-        };
-        let prefix = if spec.selected { "✓ " } else { "  " };
-        let text_y = rect.y + (rect.height - spec.font.size * 1.25) * 0.5;
-        rasterizer.draw_text(
-            &format!("{prefix}{}", spec.text),
-            Point::new(rect.x + 12.0, text_y),
-            &spec.font,
-            text_color,
-        );
     }
 
     /// Whether scroll bars have arrow buttons at their ends. Without them

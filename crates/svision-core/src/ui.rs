@@ -107,6 +107,14 @@ pub(crate) struct UiInner {
     close_requested: bool,
 }
 
+/// The sizes of `menu`, as its kind is drawn.
+fn menu_metrics(theme: &dyn Theme, menu: &crate::PopupMenu) -> crate::MenuMetrics {
+    match menu.menu_kind() {
+        crate::MenuKind::Menu => theme.menu_metrics(),
+        crate::MenuKind::List => theme.list_metrics(),
+    }
+}
+
 /// Where a menu's items are, in its window.
 struct MenuLayout {
     size: Size,
@@ -1260,9 +1268,9 @@ impl Ui {
     /// Opens `menu` at `at`, a point of the window (its top left goes
     /// there), for `widget` (given to the actions' callbacks); see
     /// [`crate::menu`]. Replaces a menu showing. Hidden actions are left
-    /// out ([`Menu::shown`](crate::Menu::shown)); a menu with nothing to
+    /// out ([`PopupMenu::shown`](crate::PopupMenu::shown)); a menu with nothing to
     /// show does not open.
-    pub fn popup_menu(&self, menu: crate::Menu, at: Point, widget: Option<WidgetHandle>) {
+    pub fn popup_menu(&self, menu: crate::PopupMenu, at: Point, widget: Option<WidgetHandle>) {
         // As it is now: hidden actions left out.
         let menu = menu.shown();
         if menu.is_empty() {
@@ -1275,21 +1283,33 @@ impl Ui {
             at,
             serial: inner.menu_serial,
         };
-        inner.menu = Some(crate::menu::MenuState {
+        let highlighted = menu.first_highlighted();
+        let old = inner.menu.replace(crate::menu::MenuState {
             menu,
             widget,
             popup,
-            highlighted: None,
+            highlighted,
         });
         inner.menu_dirty = true;
+        // Tells the menu it replaces, with the Ui free.
+        drop(inner);
+        drop(old);
     }
 
     /// Closes the menu showing, if any.
     pub fn close_menu(&self) {
-        let mut inner = self.inner.borrow_mut();
-        if inner.menu.take().is_some() {
-            inner.menu_dirty = true;
-        }
+        let closed = {
+            let mut inner = self.inner.borrow_mut();
+            let closed = inner.menu.take();
+            if closed.is_some() {
+                inner.menu_dirty = true;
+                // What opened it may show that it is open.
+                inner.dirty = true;
+            }
+            closed
+        };
+        // Tells the menu, with the Ui free.
+        drop(closed);
     }
 
     /// The menu to show now, if any. The host asks after handling events,
@@ -1302,7 +1322,7 @@ impl Ui {
     }
 
     /// The menu showing.
-    pub fn menu(&self) -> Option<crate::Menu> {
+    pub fn menu(&self) -> Option<crate::PopupMenu> {
         let inner = self.inner.borrow();
         inner.menu.as_ref().map(|state| state.menu.clone())
     }
@@ -1344,13 +1364,13 @@ impl Ui {
         self.menu_layout(&menu).rows.get(index).copied()
     }
 
-    fn menu_layout(&self, menu: &crate::Menu) -> MenuLayout {
+    fn menu_layout(&self, menu: &crate::PopupMenu) -> MenuLayout {
         let theme = self.theme();
         let font = theme.menu_font();
         let shortcut_font = theme.menu_shortcut_font();
         let line_height = self.measure_text("Ag", &font).height;
         let shortcut_line_height = self.measure_text("Ag", &shortcut_font).height;
-        let metrics = theme.menu_metrics();
+        let metrics = menu_metrics(&*theme, menu);
         let frame = metrics.padding;
         let padding = metrics.item_padding;
         let margin = metrics.item_margin;
@@ -1375,13 +1395,14 @@ impl Ui {
         } else {
             0.0
         };
+        let left = frame.width + 1.0;
         let width =
             (2.0 * (padding.width + margin.width) + check_width + label_width + shortcuts).ceil();
+        let width = width.max(menu.least_width() - 2.0 * left);
         let item_height = (line_height + 2.0 * padding.height)
             .max(metrics.item_min_height)
             .ceil()
             + 2.0 * margin.height;
-        let left = frame.width + 1.0;
         let mut y = frame.height + 1.0;
         let rows = menu
             .items()
@@ -1428,15 +1449,23 @@ impl Ui {
         let theme = self.theme();
         let font = theme.menu_font();
         let shortcut_font = theme.menu_shortcut_font();
-        let mnemonics = match theme.menu_metrics().mnemonics {
+        let metrics = menu_metrics(&*theme, &menu);
+        let list = menu.menu_kind() == crate::MenuKind::List;
+        let mnemonics = match metrics.mnemonics {
             crate::theme::MnemonicDisplay::Always => true,
             crate::theme::MnemonicDisplay::WithAlt => self.modifiers().alt,
             crate::theme::MnemonicDisplay::Never => false,
         };
         rasterizer.begin_frame(layout.size);
-        rasterizer.clear(theme.menu_background());
         let size = layout.size;
-        theme.draw_menu_frame(rasterizer, Rect::new(0.0, 0.0, size.width, size.height));
+        let window = Rect::new(0.0, 0.0, size.width, size.height);
+        if list {
+            rasterizer.clear(theme.list_background());
+            theme.draw_list_frame(rasterizer, window);
+        } else {
+            rasterizer.clear(theme.menu_background());
+            theme.draw_menu_frame(rasterizer, window);
+        }
         for (index, (item, row)) in menu.items().iter().zip(&layout.rows).enumerate() {
             let action = match item {
                 crate::MenuItem::Action(action) => action,
@@ -1468,6 +1497,7 @@ impl Ui {
                 font: font.clone(),
                 line_height: layout.line_height,
                 shortcut_line_height: layout.shortcut_line_height,
+                item_padding: metrics.item_padding,
             };
             theme.draw_menu_item(rasterizer, *row, &spec);
         }
@@ -1557,7 +1587,11 @@ impl Ui {
         let Some(state) = state else {
             return;
         };
-        self.inner.borrow_mut().menu_dirty = true;
+        {
+            let mut inner = self.inner.borrow_mut();
+            inner.menu_dirty = true;
+            inner.dirty = true;
+        }
         if let Some(action) = state.menu.action_at(index) {
             action.trigger(self, state.widget.clone());
         }
@@ -1586,22 +1620,6 @@ impl Ui {
                 }
             }
             Event::MouseDown { position, .. } => {
-                if let Some(focus) = self.focused() {
-                    let mut inner = self.inner.borrow_mut();
-                    let contains = inner
-                        .nodes
-                        .get(&focus)
-                        .map(|node| node.rect.contains(*position))
-                        .unwrap_or(false);
-                    if let Some(widget) = inner.widgets.get_mut(&focus) {
-                        if let Some(combo) = widget.find_mut::<crate::ComboBox>() {
-                            if combo.is_open() && !contains {
-                                combo.set_open(false);
-                                inner.dirty = true;
-                            }
-                        }
-                    }
-                }
                 let hit = self.hit_test(*position);
                 self.change_hover(hit);
                 let target = hit.and_then(|hit| self.deliver_chain(hit, event));

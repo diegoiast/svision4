@@ -1,28 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-//! A toolbar: a row of tool buttons, each showing an [`Action`], and of
-//! separators and other widgets (a combo box, a checkbox).
-//!
-//! ```
-//! use svision_core::prelude::*;
-//!
-//! let ui = Ui::new();
-//! let root = ui.set_root(Column::new());
-//! let save = Action::new("file.save", "&Save").on_trigger(|_| println!("saved"));
-//! let bar = ui.add_child(&root, ToolBar::new());
-//! ui.add_child(&bar, ToolButton::new(save.clone()));
-//! ui.add_child(&bar, ToolSeparator::new());
-//! ui.add_child(&bar, Spacer::horizontal_stretch());
-//! ui.add_child(&bar, ComboBox::new(["Light", "Dark"]));
-//! // Its shortcut works window wide when the window has it too.
-//! ui.add_action(save);
-//! ```
-//!
-//! A tool button shows its action; it does not own its shortcut: add the
-//! action to the window ([`Ui::add_action`](crate::Ui::add_action)) for
-//! the keys to work. Tool buttons take no focus, so a click leaves it where
-//! it was.
+//! Toolbars: [`ToolBar`], [`ToolButton`], [`ToolSeparator`].
 
 use crate::{
     action::Action,
@@ -32,7 +11,28 @@ use crate::{
 };
 
 /// A row of tool buttons, separators and other widgets, added as its
-/// children; see [the module](self).
+/// children: tool buttons each show an [`Action`], beside separators and
+/// other widgets (a combo box, a checkbox).
+///
+/// ```
+/// use svision_core::prelude::*;
+///
+/// let ui = Ui::new();
+/// let root = ui.set_root(Column::new());
+/// let save = Action::new("file.save", "&Save").on_trigger(|_| println!("saved"));
+/// let bar = ui.add_child(&root, ToolBar::new());
+/// ui.add_child(&bar, ToolButton::new(save.clone()));
+/// ui.add_child(&bar, ToolSeparator::new());
+/// ui.add_child(&bar, Spacer::horizontal_stretch());
+/// ui.add_child(&bar, ComboBox::new(["Light", "Dark"]));
+/// // Its shortcut works window wide when the window has it too.
+/// ui.add_action(save);
+/// ```
+///
+/// A tool button shows its action; it does not own its shortcut: add the
+/// action to the window ([`Ui::add_action`](crate::Ui::add_action)) for
+/// the keys to work. Tool buttons take no focus, so a click leaves it where
+/// it was.
 pub struct ToolBar {
     row: Row,
 }
