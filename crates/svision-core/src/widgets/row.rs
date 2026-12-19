@@ -199,6 +199,10 @@ impl Widget for Row {
         self.resolved_margin(theme)
     }
 
+    fn padding(&self, theme: &dyn Theme) -> Insets {
+        self.resolved_padding(theme)
+    }
+
     fn measure(&mut self, ctx: &mut MeasureCtx, available: Size) -> Size {
         let theme = ctx.theme();
         let padding = self.resolved_padding(theme.as_ref());

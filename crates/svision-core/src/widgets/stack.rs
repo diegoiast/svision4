@@ -156,6 +156,10 @@ impl Widget for Stack {
         self.resolved_margin(theme)
     }
 
+    fn padding(&self, theme: &dyn Theme) -> Insets {
+        self.resolved_padding(theme)
+    }
+
     fn min_size(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         let theme = ctx.theme();
         let padding = self.resolved_padding(theme.as_ref());

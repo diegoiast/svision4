@@ -278,6 +278,13 @@ pub trait Widget: Any {
         Insets::ZERO
     }
 
+    /// The room inside the widget, between its edges and what it holds:
+    /// for the widget inspector ([`crate::inspector`]) to show. None by
+    /// default.
+    fn padding(&self, _theme: &dyn Theme) -> Insets {
+        Insets::ZERO
+    }
+
     /// Whether this widget can receive focus via Tab navigation.
     fn focusable(&self) -> bool {
         false
@@ -455,6 +462,10 @@ pub trait WidgetWrapper: Any {
         self.inner().margin(theme)
     }
 
+    fn padding(&self, theme: &dyn Theme) -> Insets {
+        self.inner().padding(theme)
+    }
+
     fn focusable(&self) -> bool {
         self.inner().focusable()
     }
@@ -518,6 +529,10 @@ impl<T: WidgetWrapper> Widget for T {
 
     fn margin(&self, theme: &dyn Theme) -> Insets {
         WidgetWrapper::margin(self, theme)
+    }
+
+    fn padding(&self, theme: &dyn Theme) -> Insets {
+        WidgetWrapper::padding(self, theme)
     }
 
     fn focusable(&self) -> bool {

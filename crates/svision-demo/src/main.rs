@@ -111,8 +111,9 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
     ui.add_action(count.clone());
     build_toolbar(ui, &root, &themes, &count);
 
-    let debug_ui = ui.clone();
     let stats_ui = ui.clone();
+    let debug_ui = ui.clone();
+    let inspector_ui = ui.clone();
     let tabs = ui
         .add_child(
             &root,
@@ -134,6 +135,12 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
                     let on = matches!(state, CheckState::Checked);
                     debug_ui.set_layout_debug(on);
                     eprintln!("[demo] layout debug: {on}");
+                }),
+                // As svision3's.
+                Checkbox::new("Show widget inspector").on_change(move |state, _ctx| {
+                    let on = matches!(state, CheckState::Checked);
+                    inspector_ui.set_inspector(on);
+                    eprintln!("[demo] widget inspector: {on}");
                 }),
                 Checkbox::new("Print statistics").on_change(move |state, _ctx| {
                     let on = matches!(state, CheckState::Checked);

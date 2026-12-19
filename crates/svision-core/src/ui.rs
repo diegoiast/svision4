@@ -80,6 +80,8 @@ pub(crate) struct UiInner {
     focus: Option<WidgetId>,
     window_active: bool,
     layout_debug: bool,
+    /// The widget inspector shows ([`Ui::set_inspector`]).
+    inspector: bool,
     /// Work queued with [`Ui::defer`], run when the current event is done.
     deferred: Vec<DeferredTask>,
     timers: Vec<Timer>,
@@ -176,6 +178,7 @@ impl Ui {
                 focus: None,
                 window_active: true,
                 layout_debug: false,
+                inspector: false,
                 deferred: Vec::new(),
                 timers: Vec::new(),
                 next_timer_id: 1,
@@ -408,6 +411,27 @@ impl Ui {
             inner.layout_debug = debug;
             inner.dirty = true;
         }
+    }
+
+    /// Whether the widget inspector shows; see [`crate::inspector`].
+    pub fn inspector(&self) -> bool {
+        self.inner.borrow().inspector
+    }
+
+    /// Shows the widget inspector over the window, or hides it: size guides
+    /// for every widget, and the one under the pointer described. See
+    /// [`crate::inspector`].
+    pub fn set_inspector(&self, on: bool) {
+        let mut inner = self.inner.borrow_mut();
+        if inner.inspector != on {
+            inner.inspector = on;
+            inner.dirty = true;
+        }
+    }
+
+    /// Where the pointer was last seen; `None` outside the window.
+    pub(crate) fn pointer(&self) -> Option<Point> {
+        self.inner.borrow().pointer
     }
 
     pub fn set_theme(&self, theme: Rc<dyn Theme>) {
@@ -900,6 +924,34 @@ impl Ui {
             .unwrap_or_default()
     }
 
+    pub(crate) fn padding_node(&self, id: WidgetId, theme: &dyn Theme) -> Insets {
+        let inner = self.inner.borrow();
+        inner
+            .widgets
+            .get(&id)
+            .map(|widget| widget.padding(theme))
+            .unwrap_or_default()
+    }
+
+    /// The widgets shown (they and all above them visible), with their
+    /// bounds, in the order they are painted.
+    pub(crate) fn shown_nodes(&self) -> Vec<(WidgetId, Rect)> {
+        let inner = self.inner.borrow();
+        let mut shown = Vec::new();
+        let mut stack: Vec<WidgetId> = inner.root.into_iter().collect();
+        while let Some(id) = stack.pop() {
+            let Some(node) = inner.nodes.get(&id) else {
+                continue;
+            };
+            if !node.visible {
+                continue;
+            }
+            shown.push((id, node.rect));
+            stack.extend(node.children.iter().rev());
+        }
+        shown
+    }
+
     pub(crate) fn measure_node(&self, id: WidgetId, available: Size) -> Size {
         let (mut widget, children) = {
             let mut inner = self.inner.borrow_mut();
@@ -975,10 +1027,17 @@ impl Ui {
         self.inner.borrow_mut().needs_layout = false;
     }
 
-    /// Paints the whole tree into `rasterizer` (clearing it first).
+    /// Paints the whole tree into `rasterizer` (clearing it first), and the
+    /// widget inspector over it while it shows ([`Ui::set_inspector`]).
     pub fn paint(&self, rasterizer: &mut dyn TextRasterizer) {
         self.layout();
+        self.paint_tree(rasterizer);
+        if self.inspector() {
+            crate::inspector::paint(self, rasterizer);
+        }
+    }
 
+    fn paint_tree(&self, rasterizer: &mut dyn TextRasterizer) {
         let inner = self.inner.borrow();
         rasterizer.begin_frame(inner.size);
         rasterizer.clear(self.theme().background());
@@ -1620,6 +1679,10 @@ impl Ui {
             }
             Event::CursorLeft => self.inner.borrow_mut().pointer = None,
             _ => {}
+        }
+        if matches!(event, Event::CursorMoved { .. } | Event::CursorLeft) && self.inspector() {
+            // It describes the widget under the pointer.
+            self.inner.borrow_mut().dirty = true;
         }
         match event {
             Event::CursorMoved { position } => {

@@ -36,6 +36,7 @@ pub mod cursor;
 mod event;
 mod geometry;
 pub mod image;
+pub mod inspector;
 pub mod json;
 pub mod menu;
 mod keybindings;

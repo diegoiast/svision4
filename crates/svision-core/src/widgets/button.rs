@@ -530,6 +530,10 @@ impl Button {
 }
 
 impl Widget for Button {
+    fn padding(&self, _theme: &dyn crate::Theme) -> Insets {
+        self.padding
+    }
+
     fn to_json(&self) -> JsonObject {
         let mut json = JsonObject::new();
         json.insert("text".into(), self.text.clone().into());

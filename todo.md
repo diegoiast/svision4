@@ -6,7 +6,6 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 
 ## next
 
-6. Debug UI using JSON data
 7. Menu
 8. Desktop integration (fonts, default light/dark, mouse clicks?) 
 9. XDG icon loading
