@@ -64,6 +64,9 @@ pub struct TabBar {
     hovered: Option<usize>,
     /// Tab whose close button is under the pointer.
     hovered_close: Option<usize>,
+    /// Tab whose close button is pressed: it closes the tab on release
+    /// over it ([`TabWidget`](crate::TabWidget) acts on it).
+    pressed_close: Option<usize>,
     /// Whether tabs show close buttons.
     closable: bool,
     font_size: Option<f32>,
@@ -95,6 +98,7 @@ impl TabBar {
             selected: 0,
             hovered: None,
             hovered_close: None,
+            pressed_close: None,
             closable: false,
             font_size: None,
             orientation: TabOrientation::North,
@@ -132,6 +136,7 @@ impl TabBar {
             .collect();
         self.extras.resize(self.titles.len(), TabExtra::default());
         self.hovered_close = None;
+        self.pressed_close = None;
         if self.selected >= self.titles.len() {
             self.selected = self.titles.len().saturating_sub(1);
         }
@@ -194,6 +199,7 @@ impl TabBar {
         self.selected = moved_index(self.selected, from, to);
         self.hovered = self.hovered.map(|index| moved_index(index, from, to));
         self.hovered_close = None;
+        self.pressed_close = None;
         if let Some((index, offset)) = self.drag {
             self.drag = Some((moved_index(index, from, to), offset));
         }
@@ -221,6 +227,7 @@ impl TabBar {
         }
         self.hovered = None;
         self.hovered_close = None;
+        self.pressed_close = None;
         self.drag = None;
         index
     }
@@ -242,6 +249,7 @@ impl TabBar {
         self.selected = self.selected.min(self.titles.len().saturating_sub(1));
         self.hovered = None;
         self.hovered_close = None;
+        self.pressed_close = None;
         self.drag = None;
         true
     }
@@ -291,6 +299,7 @@ impl TabBar {
     pub fn set_closable(&mut self, closable: bool) {
         self.closable = closable;
         self.hovered_close = None;
+        self.pressed_close = None;
         self.tab_rects.clear();
     }
 
@@ -305,6 +314,7 @@ impl TabBar {
             Some(extra) => {
                 extra.closable = closable;
                 self.hovered_close = None;
+                self.pressed_close = None;
                 self.tab_rects.clear();
                 true
             }
@@ -357,6 +367,16 @@ impl TabBar {
             ),
         };
         Some(Rect::new(x, y, CLOSE_SIZE, CLOSE_SIZE))
+    }
+
+    /// The tab whose close button is pressed, if any.
+    pub(crate) fn pressed_close(&self) -> Option<usize> {
+        self.pressed_close
+    }
+
+    /// Presses or releases (`None`) a tab's close button.
+    pub(crate) fn set_pressed_close(&mut self, index: Option<usize>) {
+        self.pressed_close = index;
     }
 
     /// The tab whose close button is at `position`.
@@ -615,6 +635,8 @@ impl Widget for TabBar {
                 close: self.close_rect(index).map(|rect| TabClose {
                     rect,
                     hovered: self.hovered_close == Some(index),
+                    // Held down, and the pointer still over it.
+                    pressed: self.pressed_close == Some(index) && self.hovered_close == Some(index),
                 }),
             })
         };

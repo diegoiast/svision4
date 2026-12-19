@@ -1362,15 +1362,36 @@ impl Widget for TabWidget {
             bounds: tabs_area,
             state: ctx.state,
         };
-        if let Event::MouseDown {
-            position,
-            button: MouseButton::Left,
-        } = event
-            && tabs_area.contains(*position)
-            && let Some(index) = self.tab_bar.close_index_at(*position)
-        {
-            self.request_close(index, ctx);
-            return true;
+        // The close button is a button: pressed here, the tab closes on
+        // release over the same one; released elsewhere, nothing happens.
+        // Claiming the press makes the release come back here.
+        match event {
+            Event::MouseDown {
+                position,
+                button: MouseButton::Left,
+            } if tabs_area.contains(*position) => {
+                if let Some(index) = self.tab_bar.close_index_at(*position) {
+                    self.tab_bar.set_pressed_close(Some(index));
+                    ctx.invalidate();
+                    return true;
+                }
+            }
+            Event::MouseUp {
+                position,
+                button: MouseButton::Left,
+            } => {
+                if let Some(index) = self.tab_bar.pressed_close() {
+                    self.tab_bar.set_pressed_close(None);
+                    ctx.invalidate();
+                    let over = tabs_area.contains(*position)
+                        && self.tab_bar.close_index_at(*position) == Some(index);
+                    if over {
+                        self.request_close(index, ctx);
+                    }
+                    return true;
+                }
+            }
+            _ => {}
         }
 
         let previous = self.tab_bar.selected();

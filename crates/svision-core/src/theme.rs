@@ -768,6 +768,9 @@ pub struct TabClose {
     pub rect: Rect,
     /// Whether the pointer is over it.
     pub hovered: bool,
+    /// Whether it is held down with the pointer over it: the tab closes
+    /// when it is released there.
+    pub pressed: bool,
 }
 
 /// Visual state of a checkbox.
@@ -1118,10 +1121,13 @@ pub trait Theme {
     }
 
     /// Draws a tab's close button: a light "x", turning white on a red tile
-    /// while hovered.
+    /// while hovered, a darker one while pressed.
     fn draw_tab_close(&self, rasterizer: &mut dyn TextRasterizer, close: &TabClose) {
         let rect = close.rect;
-        let color = if close.hovered {
+        let color = if close.pressed {
+            rasterizer.fill_round_rect(rect, 4.0, Color::rgb(176, 32, 32));
+            Color::WHITE
+        } else if close.hovered {
             rasterizer.fill_round_rect(rect, 4.0, Color::rgb(229, 51, 51));
             Color::WHITE
         } else {
