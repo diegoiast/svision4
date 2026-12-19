@@ -700,7 +700,8 @@ impl Theme for Windows95Theme {
             self.draw_frame(painter, rect, FrameKind::Normal, false);
         }
 
-        let x = rect.x + ((rect.width - spec.text_size.width) * 0.5).round();
+        let label = crate::theme::button_label_rect(self, rect, spec);
+        let x = label.x + ((label.width - spec.text_size.width) * 0.5).round();
         let y = rect.y + ((rect.height - spec.text_size.height) * 0.5).round();
         let (text, font) = (spec.text, &spec.font);
         let height = spec.text_size.height;
@@ -723,6 +724,18 @@ impl Theme for Windows95Theme {
             draw(Point::new(x + 1.0, y + 1.0), p.text_pressed);
         } else {
             draw(Point::new(x, y), p.text);
+        }
+        if spec.menu {
+            // As the text: pushed in with it, engraved when disabled.
+            let pushed = Rect::new(rect.x + 1.0, rect.y + 1.0, rect.width, rect.height);
+            if !spec.enabled {
+                self.draw_menu_indicator(rasterizer, pushed, p.frame_highlight);
+                self.draw_menu_indicator(rasterizer, rect, p.text_muted);
+            } else if pressed || checked {
+                self.draw_menu_indicator(rasterizer, pushed, p.text_pressed);
+            } else {
+                self.draw_menu_indicator(rasterizer, rect, p.text);
+            }
         }
     }
 

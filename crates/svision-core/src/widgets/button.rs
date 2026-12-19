@@ -1,15 +1,17 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use std::borrow::Cow;
+use std::{borrow::Cow, cell::Cell, rc::Rc};
 
 use crate::time::{Duration, Instant};
 use crate::{
     action::{parse_mnemonic, Action},
     impl_widget_any,
+    menu::PopupMenu,
     theme::ButtonSpec,
+    ui::WidgetHandle,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
-    ButtonState, Event, FontSpec, Insets, Key, MouseButton, Size, SizePolicy, SizePolicy2D,
+    ButtonState, Event, FontSpec, Insets, Key, MouseButton, Point, Size, SizePolicy, SizePolicy2D,
 };
 
 type ClickHandler = Box<dyn FnMut(&mut EventCtx)>;
@@ -31,6 +33,21 @@ struct ClickAnimation {
 /// from anywhere in the window; `&&` is a plain `&`. Such a click, and the
 /// bound action triggered from elsewhere (a shortcut, a menu), show the
 /// button pressed for a moment.
+///
+/// With a [`menu`](Self::menu) attached, the button opens it instead of
+/// clicking: on a press, Enter, Space or its mnemonic, as Qt's and
+/// svision3's do. It shows an arrow at its end, and stays pressed while
+/// the menu shows.
+///
+/// ```
+/// use svision_core::prelude::*;
+///
+/// let menu = PopupMenu::new()
+///     .action(Action::new("file.save", "&Save"))
+///     .action(Action::new("file.export", "&Export"));
+/// let button = Button::new("&File").menu(menu);
+/// assert!(button.attached_menu().is_some());
+/// ```
 pub struct Button {
     /// As given: with the mnemonic marker.
     text: String,
@@ -60,6 +77,10 @@ pub struct Button {
     /// The bound action's [`trigger_count`](Action::trigger_count) last
     /// seen: when it moves on, the action ran from elsewhere.
     seen_triggers: u64,
+    /// Opened instead of a click ([`menu`](Self::menu)).
+    menu: Option<PopupMenu>,
+    /// Whether the menu shows: cleared when it closes, however it does.
+    menu_open: Rc<Cell<bool>>,
 }
 
 impl Button {
@@ -100,6 +121,8 @@ impl Button {
             measured_text: Size::ZERO,
             animation: None,
             seen_triggers: 0,
+            menu: None,
+            menu_open: Rc::new(Cell::new(false)),
         }
     }
 
@@ -232,6 +255,56 @@ impl Button {
 
     pub fn bound_action(&self) -> Option<&Action> {
         self.action.as_ref()
+    }
+
+    /// Attaches `menu`: the button opens it, below itself, instead of
+    /// clicking (its click callback and action do not run).
+    pub fn menu(mut self, menu: PopupMenu) -> Self {
+        self.menu = Some(menu);
+        self
+    }
+
+    /// Attaches a menu, or takes it away (`None`).
+    pub fn set_menu(&mut self, menu: Option<PopupMenu>) {
+        self.menu = menu;
+    }
+
+    pub fn attached_menu(&self) -> Option<&PopupMenu> {
+        self.menu.as_ref()
+    }
+
+    /// Whether the attached menu shows.
+    pub fn is_menu_open(&self) -> bool {
+        self.menu_open.get()
+    }
+
+    /// Opens the attached menu below the button, if it has one and it is
+    /// not showing. Returns whether the button has a menu.
+    fn open_menu(&mut self, ctx: &mut EventCtx) -> bool {
+        let Some(menu) = &self.menu else {
+            return false;
+        };
+        if self.menu_open.get() {
+            return true;
+        }
+        let open = self.menu_open.clone();
+        let theirs = menu.close_callback();
+        let menu = menu.clone().on_close(move || {
+            open.set(false);
+            if let Some(callback) = &theirs {
+                callback();
+            }
+        });
+        self.menu_open.set(true);
+        let at = Point::new(ctx.bounds.x, ctx.bounds.bottom());
+        let widget = WidgetHandle::new(ctx.ui.clone(), ctx.id);
+        ctx.ui.popup_menu(menu, at, Some(widget));
+        // An empty menu does not open.
+        if ctx.ui.popup().is_none() {
+            self.menu_open.set(false);
+        }
+        ctx.invalidate();
+        true
     }
 
     /// Whether a click gives the button the focus, and Tab stops at it;
@@ -412,8 +485,14 @@ impl Widget for Button {
         let font = self.font(theme.font_size());
         let text = ctx.measure_text(&self.shown_text().0, &font);
         self.measured_text = text;
+        // Room for the menu's arrow, beside the text.
+        let indicator = if self.menu.is_some() {
+            theme.menu_indicator_width()
+        } else {
+            0.0
+        };
         Size::new(
-            (text.width + self.padding.horizontal()).max(self.min_width),
+            (text.width + self.padding.horizontal() + indicator).max(self.min_width),
             (text.height + self.padding.vertical()).max(self.min_height),
         )
     }
@@ -431,13 +510,14 @@ impl Widget for Button {
             enabled: ctx.state.enabled && self.action_enabled(),
             focused: ctx.state.focused && ctx.state.window_active,
             hovered: ctx.state.is_hovered(),
-            pressed: ctx.state.is_pressed() || self.animation.is_some(),
+            pressed: ctx.state.is_pressed() || self.animation.is_some() || self.menu_open.get(),
             checked: match &self.action {
                 Some(action) if action.is_checkable() => action.is_checked(),
                 _ => self.toggle && self.checked,
             },
             primary: self.primary,
             flat: self.flat,
+            menu: self.menu.is_some(),
         };
         theme.draw_button(&mut *ctx.rasterizer, ctx.bounds, &spec);
     }
@@ -458,6 +538,11 @@ impl Widget for Button {
                 if self.takes_focus {
                     ctx.request_focus();
                 }
+                // On the press, as Qt's: a drag to an item and a release
+                // there chooses it.
+                if self.open_menu(ctx) {
+                    return true;
+                }
                 if self.auto_repeat {
                     self.auto_repeat_paused = false;
                     let now = ctx.now();
@@ -472,7 +557,10 @@ impl Widget for Button {
                 position,
                 button: MouseButton::Left,
             } if ctx.state.interaction == ButtonState::ClickedInside => {
-                if self.auto_repeat {
+                if self.menu.is_some() {
+                    // The press opened the menu: no click.
+                    ctx.invalidate();
+                } else if self.auto_repeat {
                     self.stop_auto_repeat();
                 } else {
                     self.fire(ctx);
@@ -493,8 +581,10 @@ impl Widget for Button {
                 key: Key::Enter | Key::Space,
                 ..
             } if ctx.state.focused => {
-                self.fire(ctx);
-                ctx.invalidate();
+                if !self.open_menu(ctx) {
+                    self.fire(ctx);
+                    ctx.invalidate();
+                }
                 true
             }
             _ => false,
@@ -509,7 +599,8 @@ impl Widget for Button {
         self.shown_text().1.map(|(_, letter)| letter)
     }
 
-    /// Focuses the button (if it takes the focus) and clicks it, shown.
+    /// Focuses the button (if it takes the focus) and clicks it, shown;
+    /// or opens its menu.
     fn activate_mnemonic(&mut self, ctx: &mut EventCtx) -> bool {
         if !self.action_enabled() {
             return false;
@@ -517,7 +608,9 @@ impl Widget for Button {
         if self.takes_focus {
             ctx.request_focus();
         }
-        self.animate_click(ctx);
+        if !self.open_menu(ctx) {
+            self.animate_click(ctx);
+        }
         true
     }
 

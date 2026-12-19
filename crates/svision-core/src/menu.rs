@@ -145,6 +145,12 @@ impl PopupMenu {
         self
     }
 
+    /// The callback [`on_close`](Self::on_close) set, to call from another
+    /// (a button keeping track of its menu calls the program's too).
+    pub(crate) fn close_callback(&self) -> Option<Rc<dyn Fn()>> {
+        self.on_close.clone()
+    }
+
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }

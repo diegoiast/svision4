@@ -154,7 +154,8 @@ impl Theme for PlasmaTheme {
         if spec.flat && !(spec.enabled && shown) {
             let p = self.palette();
             let color = if spec.enabled { p.text } else { p.text_muted };
-            let x = rect.x + (rect.width - spec.text_size.width) * 0.5;
+            let label = crate::theme::button_label_rect(self, rect, spec);
+            let x = label.x + (label.width - spec.text_size.width) * 0.5;
             let y = rect.y + (rect.height - spec.text_size.height) * 0.5;
             crate::theme::draw_text_with_mnemonic(
                 rasterizer,
@@ -165,6 +166,9 @@ impl Theme for PlasmaTheme {
                 color,
                 spec.mnemonic,
             );
+            if spec.menu {
+                self.draw_menu_indicator(rasterizer, rect, color);
+            }
             return;
         }
         let push = ButtonSpec {

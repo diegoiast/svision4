@@ -106,6 +106,7 @@ fn spec(state: State) -> ButtonSpec<'static> {
         checked: state.checked,
         primary: state.primary,
         flat: state.flat,
+        menu: false,
     }
 }
 

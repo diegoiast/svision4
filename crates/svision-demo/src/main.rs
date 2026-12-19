@@ -395,10 +395,46 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, incr
         });
     });
 
-    let repeat_row = ui.add_child(&tab, Row::new().spacing(8.0));
+    let buttons = ui.add_child(&tab, Row::new().spacing(8.0).align(Align::Center));
     let count = Rc::new(Cell::new(0));
+    ui.add_child(
+        &buttons,
+        Button::new("Auto &repeat")
+            .auto_repeat(true)
+            .auto_repeat_delay(1.0)
+            .auto_repeat_interval(0.2)
+            .action(increase.clone()),
+    );
+
+    // svision3's Open File asks for a file to open in the editor tab;
+    // there is no file dialog yet. No icons yet either.
+    let open_menu = PopupMenu::new()
+        .action(Action::new("demo.open.file", "Open File").on_trigger(|_| {
+            eprintln!("[demo] Open File: no file dialog yet");
+        }))
+        .action(
+            Action::new("demo.open.document", "Open Document").on_trigger(|_| {
+                eprintln!("[demo] Open Document");
+            }),
+        )
+        .action(
+            Action::new("demo.open.image", "Open Image").on_trigger(|_| {
+                eprintln!("[demo] Open Image");
+            }),
+        );
+    ui.add_child(&buttons, Button::new("Open").menu(open_menu));
+
+    let toggled = Rc::new(Cell::new(false));
+    ui.add_child(
+        &buttons,
+        Button::new("Toggle me").toggle(true).on_click(move |_ctx| {
+            toggled.set(!toggled.get());
+            eprintln!("[demo] Button toggled: {}", toggled.get());
+        }),
+    );
+
     let count_label = ui
-        .add_child(&tab, Label::new("Count: 0"))
+        .add_child(&buttons, Label::new("Count: 0"))
         .cast::<Label>()
         .expect("label");
     // The toolbar's Increase count: the same action.
@@ -409,26 +445,6 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, incr
         c.set(v);
         l.edit(|label: &mut Label| label.set_text(format!("Count: {v}")));
     });
-    ui.add_child(
-        &repeat_row,
-        Button::new("Auto repeat")
-            .auto_repeat(true)
-            .auto_repeat_delay(1.0)
-            .auto_repeat_interval(0.2)
-            .action(increase.clone()),
-    );
-
-    let buttons = ui.add_child(&tab, Row::new().spacing(8.0));
-    ui.add_child(&buttons, Button::new("Open (no icon/menu)").min_width(120.0));
-    ui.add_child(
-        &buttons,
-        Button::new("Toggle me")
-            .toggle(true)
-            .min_width(120.0)
-            .on_click(|_ctx| {
-                eprintln!("[demo] toggle button clicked");
-            }),
-    );
 
     let sliders = ui.add_child(&tab, Row::new().spacing(12.0).padding(0.0).margin(0.0));
     let horizontal = ui.add_child(&sliders, Column::new().spacing(6.0).padding(0.0).margin(0.0));

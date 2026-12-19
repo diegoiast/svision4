@@ -81,6 +81,10 @@ pub struct ButtonSpec<'a> {
     pub primary: bool,
     /// No background or frame until hovered, pressed or checked.
     pub flat: bool,
+    /// The button opens a menu: an arrow at its end
+    /// ([`Theme::draw_menu_indicator`]), the text centered beside it
+    /// ([`button_label_rect`]).
+    pub menu: bool,
 }
 
 /// A single-line text input, as drawn by [`Theme::draw_input`].
@@ -405,7 +409,8 @@ pub fn draw_button<T: Theme + ?Sized>(
     } else {
         theme.text()
     };
-    let x = rect.x + (rect.width - spec.text_size.width) * 0.5;
+    let label = button_label_rect(theme, rect, spec);
+    let x = label.x + (label.width - spec.text_size.width) * 0.5;
     let y = rect.y + (rect.height - spec.text_size.height) * 0.5;
     draw_text_with_mnemonic(
         rasterizer,
@@ -416,6 +421,20 @@ pub fn draw_button<T: Theme + ?Sized>(
         text_color,
         spec.mnemonic,
     );
+    if spec.menu {
+        theme.draw_menu_indicator(rasterizer, rect, text_color);
+    }
+}
+
+/// Where a button's text is centered: all of `rect`, but for the room
+/// at its end that a menu's arrow takes ([`ButtonSpec::menu`],
+/// [`Theme::menu_indicator_width`]).
+pub fn button_label_rect<T: Theme + ?Sized>(theme: &T, rect: Rect, spec: &ButtonSpec<'_>) -> Rect {
+    if !spec.menu {
+        return rect;
+    }
+    let width = (rect.width - theme.menu_indicator_width()).max(0.0);
+    Rect::new(rect.x, rect.y, width, rect.height)
 }
 
 /// Draws `text` at `origin` in `color`, and a line under its mnemonic,
@@ -889,6 +908,26 @@ pub trait Theme {
     fn frame_inside(&self, rect: Rect, kind: FrameKind) -> (Rect, f32) {
         let _ = kind;
         (rect.inset_all(1.0), (self.radius() - 1.0).max(0.0))
+    }
+
+    /// The room the arrow of a button opening a menu takes at its end,
+    /// beside the text ([`ButtonSpec::menu`]); the button is that much
+    /// wider.
+    fn menu_indicator_width(&self) -> f32 {
+        18.0
+    }
+
+    /// Draws the arrow of a button opening a menu, at the end of `rect`
+    /// (the button's), in `color` (the text's): a chevron pointing down.
+    fn draw_menu_indicator(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, color: Color) {
+        let room = self.menu_indicator_width();
+        let center = Point::new(rect.right() - room * 0.5 - 2.0, rect.center().y);
+        let arm = 4.0;
+        let tip = Point::new(center.x, center.y + arm * 0.5);
+        for side in [-1.0, 1.0] {
+            let end = Point::new(center.x + side * arm, center.y - arm * 0.5);
+            rasterizer.draw_line(end, tip, color, 1.5);
+        }
     }
 
     /// Draws a panel: the background of a content area.

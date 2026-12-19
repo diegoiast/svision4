@@ -1209,6 +1209,7 @@ impl Widget for TabWidget {
                     checked: false,
                     primary: false,
                     flat: false,
+                    menu: false,
                 };
                 theme.draw_button(r, rect, &spec);
             };
