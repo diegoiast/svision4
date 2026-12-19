@@ -271,6 +271,40 @@ impl Default for MenuMetrics {
     }
 }
 
+/// How a toolbar lays out its items; see [`Theme::toolbar_metrics`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ToolBarMetrics {
+    /// Around the items, inside the bar: left and right, above and below.
+    pub padding: Size,
+    /// Between items.
+    pub spacing: f32,
+    /// Around a tool button's text: left and right, above and below.
+    pub button_padding: Size,
+    /// A space's width more left and right of a tool button's text, as Qt's
+    /// `QToolButton` adds before the style's margins.
+    pub button_text_spaces: bool,
+    /// A tool button's least height: 0 to fit its text and padding, or
+    /// [`Button::DEFAULT_MIN_HEIGHT`](crate::Button::DEFAULT_MIN_HEIGHT),
+    /// with the push button's padding above and below, for tool buttons as
+    /// tall as push buttons.
+    pub button_min_height: f32,
+    /// A separator's width, its line in the middle.
+    pub separator_width: f32,
+}
+
+impl Default for ToolBarMetrics {
+    fn default() -> Self {
+        Self {
+            padding: Size::new(4.0, 3.0),
+            spacing: 2.0,
+            button_padding: Size::new(10.0, 5.0),
+            button_text_spaces: false,
+            button_min_height: 0.0,
+            separator_width: 9.0,
+        }
+    }
+}
+
 /// Whether `color` is dark: a dark style's background.
 pub(crate) fn is_dark(color: Color) -> bool {
     let luma = 0.299 * color.r as f32 + 0.587 * color.g as f32 + 0.114 * color.b as f32;
@@ -286,6 +320,87 @@ pub enum MnemonicDisplay {
     WithAlt,
     /// Never: the platform has none (macOS, Material).
     Never,
+}
+
+/// The default push button ([`Theme::draw_button`]): filled, framed with
+/// [`Theme::draw_frame`] (the accent for checked and primary ones); a flat
+/// one is only tinted while hovered, pressed or checked.
+pub fn draw_button<T: Theme + ?Sized>(
+    theme: &T,
+    rasterizer: &mut dyn TextRasterizer,
+    rect: Rect,
+    spec: &ButtonSpec<'_>,
+) {
+    let background = if !spec.enabled {
+        theme.surface()
+    } else if spec.checked {
+        if spec.pressed {
+            theme.accent_pressed()
+        } else if spec.primary && spec.hovered {
+            theme.accent()
+        } else if spec.hovered {
+            theme.accent_hover()
+        } else {
+            theme.accent()
+        }
+    } else if spec.primary && spec.pressed {
+        theme.accent_pressed()
+    } else if spec.pressed {
+        theme.surface_pressed()
+    } else if spec.primary && spec.hovered {
+        theme.accent()
+    } else if spec.hovered {
+        theme.accent_hover()
+    } else if spec.primary {
+        theme.accent()
+    } else {
+        theme.surface()
+    };
+
+    if spec.flat {
+        // Only interaction shows the button: hover and press tint it, a
+        // checked toggle keeps its accent. No frame.
+        let tint = if !spec.enabled {
+            None
+        } else if spec.checked {
+            Some(background)
+        } else if spec.pressed {
+            Some(theme.surface_pressed())
+        } else if spec.hovered {
+            Some(theme.surface_hover())
+        } else {
+            None
+        };
+        if let Some(tint) = tint {
+            rasterizer.fill_round_rect(rect, theme.radius(), tint);
+        }
+    } else {
+        rasterizer.fill_round_rect(rect, theme.radius(), background);
+        let frame_kind = if spec.primary {
+            FrameKind::Default
+        } else {
+            FrameKind::Normal
+        };
+        theme.draw_frame(
+            rasterizer as &mut dyn Painter,
+            rect,
+            frame_kind,
+            spec.focused,
+        );
+    }
+
+    let text_color = if !spec.enabled {
+        theme.text_muted()
+    } else if spec.pressed {
+        theme.text_pressed()
+    } else if spec.checked || spec.primary {
+        theme.accent_text()
+    } else {
+        theme.text()
+    };
+    let x = rect.x + (rect.width - spec.text_size.width) * 0.5;
+    let y = rect.y + (rect.height - spec.text_size.height) * 0.5;
+    rasterizer.draw_text(spec.text, Point::new(x, y), &spec.font, text_color);
 }
 
 /// Draws a menu item's title and shortcut in `rect` with `color` and
@@ -1325,78 +1440,10 @@ pub trait Theme {
         14.0
     }
 
-    /// Draws a push button.
+    /// Draws a push button. The default is [`draw_button`], which a
+    /// theme can call for the cases it does not draw itself.
     fn draw_button(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &ButtonSpec<'_>) {
-        let background = if !spec.enabled {
-            self.surface()
-        } else if spec.checked {
-            if spec.pressed {
-                self.accent_pressed()
-            } else if spec.primary && spec.hovered {
-                self.accent()
-            } else if spec.hovered {
-                self.accent_hover()
-            } else {
-                self.accent()
-            }
-        } else if spec.primary && spec.pressed {
-            self.accent_pressed()
-        } else if spec.pressed {
-            self.surface_pressed()
-        } else if spec.primary && spec.hovered {
-            self.accent()
-        } else if spec.hovered {
-            self.accent_hover()
-        } else if spec.primary {
-            self.accent()
-        } else {
-            self.surface()
-        };
-
-        if spec.flat {
-            // Only interaction shows the button: hover and press tint it, a
-            // checked toggle keeps its accent. No frame.
-            let tint = if !spec.enabled {
-                None
-            } else if spec.checked {
-                Some(background)
-            } else if spec.pressed {
-                Some(self.surface_pressed())
-            } else if spec.hovered {
-                Some(self.surface_hover())
-            } else {
-                None
-            };
-            if let Some(tint) = tint {
-                rasterizer.fill_round_rect(rect, self.radius(), tint);
-            }
-        } else {
-            rasterizer.fill_round_rect(rect, self.radius(), background);
-            let frame_kind = if spec.primary {
-                FrameKind::Default
-            } else {
-                FrameKind::Normal
-            };
-            self.draw_frame(
-                rasterizer as &mut dyn Painter,
-                rect,
-                frame_kind,
-                spec.focused,
-            );
-        }
-
-        let text_color = if !spec.enabled {
-            self.text_muted()
-        } else if spec.pressed {
-            self.text_pressed()
-        } else if spec.checked || spec.primary {
-            self.accent_text()
-        } else {
-            self.text()
-        };
-        let x = rect.x + (rect.width - spec.text_size.width) * 0.5;
-        let y = rect.y + (rect.height - spec.text_size.height) * 0.5;
-        rasterizer.draw_text(spec.text, Point::new(x, y), &spec.font, text_color);
+        draw_button(self, rasterizer, rect, spec);
     }
 
     /// Draws a single-line input field.
@@ -1784,6 +1831,27 @@ pub trait Theme {
             let underline_y = (y + spec.text_size.height - 2.0).round();
             rasterizer.fill_rect(Rect::new(x + offset, underline_y, width, 1.0), color);
         }
+    }
+
+    /// A toolbar's sizes ([`ToolBarMetrics`]).
+    fn toolbar_metrics(&self) -> ToolBarMetrics {
+        ToolBarMetrics::default()
+    }
+
+    /// Draws a toolbar's background, filling `rect`: a line along its
+    /// bottom, between it and what is below.
+    fn draw_toolbar(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        let line = Rect::new(rect.x, rect.bottom() - 1.0, rect.width, 1.0);
+        rasterizer.fill_rect(line, self.border());
+    }
+
+    /// Draws a toolbar separator: a line down the middle of `rect`, short
+    /// of its ends.
+    fn draw_toolbar_separator(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        let x = (rect.x + rect.width * 0.5).floor();
+        let inset = (rect.height * 0.2).round();
+        let line = Rect::new(x, rect.y + inset, 1.0, (rect.height - 2.0 * inset).max(0.0));
+        rasterizer.fill_rect(line, self.border());
     }
 
     /// Draws a list view background/frame.

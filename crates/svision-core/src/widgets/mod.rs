@@ -20,6 +20,7 @@ mod statusbar;
 mod stack;
 mod tabbar;
 mod tabwidget;
+pub mod toolbar;
 
 pub use button::Button;
 pub type HBoxLayout = Row;
@@ -46,6 +47,7 @@ pub use statusbar::{
 pub use stack::Stack;
 pub use tabbar::{TabBar, TAB_HEIGHT};
 pub use tabwidget::TabWidget;
+pub use toolbar::{ToolBar, ToolButton, ToolSeparator};
 
 /// Alignment along either axis.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

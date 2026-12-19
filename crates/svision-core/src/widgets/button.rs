@@ -3,6 +3,7 @@
 
 use crate::time::{Duration, Instant};
 use crate::{
+    action::Action,
     impl_widget_any,
     theme::ButtonSpec,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
@@ -11,12 +12,14 @@ use crate::{
 
 type ClickHandler = Box<dyn FnMut(&mut EventCtx)>;
 
-/// A push button with a stored click callback.
+/// A push button with a stored click callback, or bound to an [`Action`]
+/// ([`action`](Self::action)).
 pub struct Button {
     text: String,
     font_size: Option<f32>,
     bold: bool,
     min_width: f32,
+    min_height: f32,
     padding: Insets,
     primary: bool,
     flat: bool,
@@ -29,17 +32,30 @@ pub struct Button {
     auto_repeat_last_fired: Option<Instant>,
     auto_repeat_paused: bool,
     on_click: Option<ClickHandler>,
+    /// Triggered by a click; its state shows: disabled, checked.
+    action: Option<Action>,
+    /// Whether a click gives it the focus, and Tab stops at it.
+    takes_focus: bool,
     measured_text: Size,
 }
 
 impl Button {
+    /// A push button's least height, unless [`min_height`](Self::min_height)
+    /// says otherwise.
+    pub const DEFAULT_MIN_HEIGHT: f32 = 36.0;
+
+    /// The space around a push button's text, unless
+    /// [`padding`](Self::padding) says otherwise.
+    pub const DEFAULT_PADDING: Insets = Insets::symmetric(18.0, 10.0);
+
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
             font_size: None,
             bold: false,
             min_width: 0.0,
-            padding: Insets::symmetric(18.0, 10.0),
+            min_height: Self::DEFAULT_MIN_HEIGHT,
+            padding: Self::DEFAULT_PADDING,
             primary: false,
             flat: false,
             toggle: false,
@@ -51,6 +67,8 @@ impl Button {
             auto_repeat_last_fired: None,
             auto_repeat_paused: false,
             on_click: None,
+            action: None,
+            takes_focus: true,
             measured_text: Size::ZERO,
         }
     }
@@ -133,6 +151,23 @@ impl Button {
         self
     }
 
+    /// The space around the text, on each side.
+    pub fn set_padding(&mut self, padding: Insets) {
+        self.padding = padding;
+    }
+
+    /// The least height; [`DEFAULT_MIN_HEIGHT`](Self::DEFAULT_MIN_HEIGHT)
+    /// by default.
+    pub fn min_height(mut self, height: f32) -> Self {
+        self.min_height = height;
+        self
+    }
+
+    /// Changes the least height.
+    pub fn set_min_height(&mut self, height: f32) {
+        self.min_height = height;
+    }
+
     /// Stores a callback. The callback may capture widget handles and mutate
     /// other widgets; it must not construct a new event dispatch.
     pub fn on_click<F>(mut self, callback: F) -> Self
@@ -148,6 +183,37 @@ impl Button {
         F: FnMut(&mut EventCtx) + 'static,
     {
         self.on_click = Some(Box::new(callback));
+    }
+
+    /// Binds the button to `action`, shared: a click triggers it (after
+    /// the click callback, if any), and the button shows its state: greyed
+    /// while it is disabled, pressed while checked when checkable. Its
+    /// tooltip is the action's, with the shortcut. The text stays the
+    /// button's own.
+    pub fn action(mut self, action: Action) -> Self {
+        self.set_action(Some(action));
+        self
+    }
+
+    pub fn set_action(&mut self, action: Option<Action>) {
+        self.action = action;
+    }
+
+    pub fn bound_action(&self) -> Option<&Action> {
+        self.action.as_ref()
+    }
+
+    /// Whether a click gives the button the focus, and Tab stops at it;
+    /// yes by default. A toolbar button does not: the focus stays in the
+    /// field it acts on.
+    pub fn takes_focus(mut self, takes_focus: bool) -> Self {
+        self.takes_focus = takes_focus;
+        self
+    }
+
+    /// Enabled, as far as the button knows: its action, if any, is.
+    fn action_enabled(&self) -> bool {
+        self.action.as_ref().is_none_or(Action::is_enabled)
     }
 
     pub fn text(&self) -> &str {
@@ -185,6 +251,9 @@ impl Button {
         }
         if let Some(callback) = self.on_click.as_mut() {
             callback(ctx);
+        }
+        if let Some(action) = &self.action {
+            action.trigger(ctx.ui(), None);
         }
     }
 
@@ -254,7 +323,7 @@ impl Widget for Button {
         self.measured_text = text;
         Size::new(
             (text.width + self.padding.horizontal()).max(self.min_width),
-            (text.height + self.padding.vertical()).max(36.0),
+            (text.height + self.padding.vertical()).max(self.min_height),
         )
     }
 
@@ -265,11 +334,14 @@ impl Widget for Button {
             text: &self.text,
             text_size: self.measured_text,
             font,
-            enabled: ctx.state.enabled,
+            enabled: ctx.state.enabled && self.action_enabled(),
             focused: ctx.state.focused && ctx.state.window_active,
             hovered: ctx.state.is_hovered(),
             pressed: ctx.state.is_pressed(),
-            checked: if self.toggle { self.checked } else { false },
+            checked: match &self.action {
+                Some(action) if action.is_checkable() => action.is_checked(),
+                _ => self.toggle && self.checked,
+            },
             primary: self.primary,
             flat: self.flat,
         };
@@ -277,7 +349,10 @@ impl Widget for Button {
     }
 
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {
-        if !ctx.state.enabled {
+        if !ctx.state.enabled || !self.action_enabled() {
+            if self.auto_repeat {
+                self.stop_auto_repeat();
+            }
             return false;
         }
 
@@ -286,7 +361,9 @@ impl Widget for Button {
                 position,
                 button: MouseButton::Left,
             } if ctx.bounds.contains(*position) => {
-                ctx.request_focus();
+                if self.takes_focus {
+                    ctx.request_focus();
+                }
                 if self.auto_repeat {
                     self.auto_repeat_paused = false;
                     let now = ctx.now();
@@ -331,7 +408,13 @@ impl Widget for Button {
     }
 
     fn focusable(&self) -> bool {
-        true
+        self.takes_focus
+    }
+
+    fn tooltip(&self) -> Option<String> {
+        let action = self.action.as_ref()?;
+        let text = action.display_tooltip(crate::KeyPlatform::native());
+        (!text.is_empty()).then_some(text)
     }
 
     impl_widget_any!();

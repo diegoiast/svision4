@@ -850,6 +850,10 @@ where
         let Some(ui) = &self.ui else {
             return;
         };
+        if ui.take_close_request() {
+            event_loop.exit();
+            return;
+        }
         let now = ui.now();
         let next = ui.process_timers(now);
         if let (Some(deadline), Some(window)) = (self.repeat_deadline, &self.window)
@@ -1111,6 +1115,7 @@ fn map_key(key: &WinitKey) -> Key {
         WinitKey::Named(NamedKey::End) => Key::End,
         WinitKey::Named(NamedKey::PageUp) => Key::PageUp,
         WinitKey::Named(NamedKey::PageDown) => Key::PageDown,
+        WinitKey::Named(named) => function_key(*named).unwrap_or(Key::Other),
         WinitKey::Character(text) if text == " " => Key::Space,
         WinitKey::Character(text) => text
             .chars()
@@ -1121,9 +1126,45 @@ fn map_key(key: &WinitKey) -> Key {
     }
 }
 
+/// F1 to F20; `None` for any other key.
+fn function_key(key: NamedKey) -> Option<Key> {
+    let key = match key {
+        NamedKey::F1 => Key::F1,
+        NamedKey::F2 => Key::F2,
+        NamedKey::F3 => Key::F3,
+        NamedKey::F4 => Key::F4,
+        NamedKey::F5 => Key::F5,
+        NamedKey::F6 => Key::F6,
+        NamedKey::F7 => Key::F7,
+        NamedKey::F8 => Key::F8,
+        NamedKey::F9 => Key::F9,
+        NamedKey::F10 => Key::F10,
+        NamedKey::F11 => Key::F11,
+        NamedKey::F12 => Key::F12,
+        NamedKey::F13 => Key::F13,
+        NamedKey::F14 => Key::F14,
+        NamedKey::F15 => Key::F15,
+        NamedKey::F16 => Key::F16,
+        NamedKey::F17 => Key::F17,
+        NamedKey::F18 => Key::F18,
+        NamedKey::F19 => Key::F19,
+        NamedKey::F20 => Key::F20,
+        _ => return None,
+    };
+    Some(key)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn function_keys_map_up_to_f20() {
+        assert_eq!(map_key(&WinitKey::Named(NamedKey::F1)), Key::F1);
+        assert_eq!(map_key(&WinitKey::Named(NamedKey::F20)), Key::F20);
+        assert_eq!(map_key(&WinitKey::Named(NamedKey::F21)), Key::Other);
+        assert_eq!(map_key(&WinitKey::Named(NamedKey::CapsLock)), Key::Other);
+    }
 
     fn letter(text: &str) -> WinitKey {
         WinitKey::Character(text.into())

@@ -72,10 +72,10 @@ pub use keybindings::{
     next_word_boundary, prev_word_start, EditAction, KeyPlatform, TextKeyBindings, WordStop,
 };
 pub use theme::{
-    draw_status_texts, slider_groove_rect, slider_handle_rect, BaseTheme, CheckState, CheckboxSpec, FrameKind,
+    draw_status_texts, slider_groove_rect, slider_handle_rect, BaseTheme, ButtonSpec, CheckState, CheckboxSpec, FrameKind,
     ImageViewSpec, InputButton, InputButtonKind, Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics,
     SliderSpec, SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose, TabOrientation, TabSpec, Theme, TooltipSpec, MenuItemSpec,
-    MnemonicDisplay, MenuMetrics, draw_check_mark, draw_menu_item_text,
+    MnemonicDisplay, MenuMetrics, ToolBarMetrics, draw_button, draw_check_mark, draw_menu_item_text,
 };
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;
@@ -93,7 +93,8 @@ pub use widgets::{
     checkbox, radiobutton, Align, AppearEffect, Button, Checkbox, Column, ComboBox, CrossAlign, HBoxLayout,
     ImageView, Input, Label, ListView, Orientation, ProgressBar, RadioButton, RadioButtonGroup, Row,
     PulseEffect, ScrollBar, Slider, Spacer, SpinBox, SpinnerEffect, StatusBar, StatusSection,
-    Stack, TabBar, TabWidget, TextAlign, TextEffect, ValidationMode, VBoxLayout, Zoom, TAB_HEIGHT,
+    Stack, TabBar, TabWidget, TextAlign, TextEffect, ToolBar, ToolButton, ToolSeparator,
+    ValidationMode, VBoxLayout, Zoom, TAB_HEIGHT,
 };
 
 /// Implements the `Any` escape hatches required by [`Widget`].
@@ -128,5 +129,6 @@ pub mod prelude {
         WidgetId,
         WidgetState, WidgetWrapper, Windows11Theme, Windows95Theme, DRAG_THRESHOLD, TAB_HEIGHT,
         Action, ActionCtx, ActionOwner, CallbackId, Shortcut, StandardAction, Menu, MenuItem,
+        ToolBar, ToolButton, ToolSeparator,
     };
 }

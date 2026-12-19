@@ -7,8 +7,8 @@ use crate::{
     text::TextRasterizer,
     theme::{
         draw_scroll_arrow, draw_status_texts, slider_groove_rect, slider_handle_rect, BaseTheme,
-        FrameKind, Palette, ProgressBarSpec, RadioButtonSpec, ScrollBarSpec, SliderMetrics,
-        SliderSpec, StatusBarMetrics, StatusBarSpec, TabOrientation, TabSpec, Theme,
+        ButtonSpec, FrameKind, Palette, ProgressBarSpec, RadioButtonSpec, ScrollBarSpec,
+        SliderMetrics, SliderSpec, StatusBarMetrics, StatusBarSpec, TabOrientation, TabSpec, Theme,
     },
     Color, FontSpec, Point, Rect, Size,
 };
@@ -96,6 +96,14 @@ impl Windows95Theme {
     /// Shared theme infrastructure (palette + base metrics).
     pub const fn base(&self) -> &BaseTheme {
         &self.base
+    }
+
+    /// The dithered face of a checked button: white and the face colour in
+    /// one-pixel dots, as the scroll bar's track.
+    fn fill_dithered(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        let p = self.palette();
+        let (light, dark) = (p.frame_highlight, p.background);
+        rasterizer.fill_checkerboard(rect, rect.origin(), 1.0, light, dark);
     }
 
     fn draw_tab_bevel(
@@ -193,6 +201,22 @@ impl Windows95Theme {
             );
         }
     }
+}
+
+/// A one-pixel edge: `light` along the top and left, `dark` along the
+/// bottom and right (raised; swapped, sunken). On whole pixels, so it stays
+/// sharp wherever layout put the button.
+fn thin_edge(rasterizer: &mut dyn TextRasterizer, rect: Rect, light: Color, dark: Color) {
+    let (left, top) = (rect.x.round(), rect.y.round());
+    let (right, bottom) = (rect.right().round(), rect.bottom().round());
+    let (width, height) = (right - left, bottom - top);
+    if width < 2.0 || height < 2.0 {
+        return;
+    }
+    rasterizer.fill_rect(Rect::new(left, top, width, 1.0), light);
+    rasterizer.fill_rect(Rect::new(left, top, 1.0, height), light);
+    rasterizer.fill_rect(Rect::new(left, bottom - 1.0, width, 1.0), dark);
+    rasterizer.fill_rect(Rect::new(right - 1.0, top, 1.0, height), dark);
 }
 
 impl Theme for Windows95Theme {
@@ -308,6 +332,33 @@ impl Theme for Windows95Theme {
 
     fn palette(&self) -> Palette {
         self.base.palette()
+    }
+
+    /// Etched, as its menu separators: a groove along the bottom.
+    fn draw_toolbar(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        let palette = self.palette();
+        let y = rect.bottom() - 2.0;
+        rasterizer.fill_rect(Rect::new(rect.x, y, rect.width, 1.0), palette.frame_shadow);
+        rasterizer.fill_rect(
+            Rect::new(rect.x, y + 1.0, rect.width, 1.0),
+            palette.frame_highlight,
+        );
+    }
+
+    /// An etched groove down the middle.
+    fn draw_toolbar_separator(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        let palette = self.palette();
+        let x = (rect.x + rect.width * 0.5).floor() - 1.0;
+        let inset = (rect.height * 0.15).round();
+        let height = (rect.height - 2.0 * inset).max(0.0);
+        rasterizer.fill_rect(
+            Rect::new(x, rect.y + inset, 1.0, height),
+            palette.frame_shadow,
+        );
+        rasterizer.fill_rect(
+            Rect::new(x + 1.0, rect.y + inset, 1.0, height),
+            palette.frame_highlight,
+        );
     }
 
     fn progress_bar_height(&self) -> f32 {
@@ -565,6 +616,64 @@ impl Theme for Windows95Theme {
                 },
                 width,
             );
+        }
+    }
+
+    /// Push buttons as the default, but where classic Windows differs:
+    /// pressed, a black outline with a shadow one inside it and the text a
+    /// pixel down and right; checked (a toggle), sunken over the dithered
+    /// face; disabled, the text engraved. Flat (toolbar) buttons show only
+    /// their text until hovered, then a thin raised edge; pressed or
+    /// checked, a thin sunken one, checked over the dithered face
+    /// (`TBSTYLE_FLAT`).
+    fn draw_button(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &ButtonSpec<'_>) {
+        let p = self.palette();
+        let pressed = spec.enabled && spec.pressed;
+        let checked = spec.enabled && spec.checked;
+        if spec.flat {
+            if checked {
+                self.fill_dithered(rasterizer, rect.inset_all(1.0));
+            }
+            if pressed || checked {
+                thin_edge(rasterizer, rect, p.frame_shadow, p.frame_highlight);
+            } else if spec.enabled && spec.hovered {
+                thin_edge(rasterizer, rect, p.frame_highlight, p.frame_shadow);
+            }
+        } else if pressed {
+            // FIXME: use colors from palette
+            rasterizer.fill_rect(rect, self.surface());
+            thin_edge(rasterizer, rect, Color::BLACK, Color::BLACK);
+            let inner = rect.inset_all(1.0);
+            thin_edge(rasterizer, inner, p.frame_shadow, p.frame_shadow);
+        } else if checked {
+            // EDGE_SUNKEN over the dithered face.
+            self.fill_dithered(rasterizer, rect);
+            thin_edge(rasterizer, rect, p.frame_shadow, p.frame_highlight);
+            // FIXME: use colors from palette
+            let inner = rect.inset_all(1.0);
+            thin_edge(rasterizer, inner, Color::BLACK, self.background());
+        } else if spec.enabled {
+            crate::theme::draw_button(self, rasterizer, rect, spec);
+            return;
+        } else {
+            rasterizer.fill_rect(rect, self.surface());
+            let painter = rasterizer as &mut dyn Painter;
+            self.draw_frame(painter, rect, FrameKind::Normal, false);
+        }
+
+        let x = rect.x + ((rect.width - spec.text_size.width) * 0.5).round();
+        let y = rect.y + ((rect.height - spec.text_size.height) * 0.5).round();
+        let (text, font) = (spec.text, &spec.font);
+        if !spec.enabled {
+            // Engraved: a white copy a pixel down and right, the grey over it.
+            let below = Point::new(x + 1.0, y + 1.0);
+            rasterizer.draw_text(text, below, font, p.frame_highlight);
+            rasterizer.draw_text(text, Point::new(x, y), font, p.text_muted);
+        } else if pressed || checked {
+            let pushed = Point::new(x + 1.0, y + 1.0);
+            rasterizer.draw_text(text, pushed, font, p.text_pressed);
+        } else {
+            rasterizer.draw_text(text, Point::new(x, y), font, p.text);
         }
     }
 

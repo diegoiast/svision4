@@ -6,10 +6,10 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        draw_dotted_rect, BaseTheme, FrameKind, Orientation, Palette, RadioButtonSpec,
-        ScrollBarSpec, SliderMetrics, Theme,
+        draw_dotted_rect, BaseTheme, ButtonSpec, FrameKind, Orientation, Palette, RadioButtonSpec,
+        ScrollBarSpec, SliderMetrics, Theme, ToolBarMetrics,
     },
-    Color, FontSpec, Point, Rect,
+    Color, FontSpec, Point, Rect, Size,
 };
 
 /// KDE Plasma 6 light palette.
@@ -126,6 +126,44 @@ impl Theme for PlasmaTheme {
     }
     fn radius(&self) -> f32 {
         self.base.radius()
+    }
+
+    /// Breeze's (`breezemetrics.h`): tool buttons 6 px around their text
+    /// (`ToolButton_MarginWidth`) and the space Qt adds on either side, as
+    /// tall as push buttons; the bar 6 px around its items
+    /// (`ToolBar_ItemMargin`) with none between them
+    /// (`ToolBar_ItemSpacing`); separators 8 px wide
+    /// (`ToolBar_SeparatorWidth`).
+    fn toolbar_metrics(&self) -> ToolBarMetrics {
+        ToolBarMetrics {
+            padding: Size::new(6.0, 6.0),
+            spacing: 0.0,
+            // Breeze's 6 px across; as tall as push buttons.
+            button_padding: Size::new(6.0, crate::Button::DEFAULT_PADDING.top),
+            button_text_spaces: true,
+            button_min_height: crate::Button::DEFAULT_MIN_HEIGHT,
+            separator_width: 8.0,
+        }
+    }
+
+    /// Flat buttons show only their text at rest; hovered, pressed,
+    /// checked or focused, they are drawn as push buttons in that state:
+    /// filled and framed.
+    fn draw_button(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &ButtonSpec<'_>) {
+        let shown = spec.hovered || spec.pressed || spec.checked || spec.focused;
+        if spec.flat && !(spec.enabled && shown) {
+            let p = self.palette();
+            let color = if spec.enabled { p.text } else { p.text_muted };
+            let x = rect.x + (rect.width - spec.text_size.width) * 0.5;
+            let y = rect.y + (rect.height - spec.text_size.height) * 0.5;
+            rasterizer.draw_text(spec.text, Point::new(x, y), &spec.font, color);
+            return;
+        }
+        let push = ButtonSpec {
+            flat: false,
+            ..spec.clone()
+        };
+        crate::theme::draw_button(self, rasterizer, rect, &push);
     }
 
     fn draw_frame(&self, painter: &mut dyn Painter, rect: Rect, _kind: FrameKind, focused: bool) {

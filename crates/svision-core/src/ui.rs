@@ -103,6 +103,8 @@ pub(crate) struct UiInner {
     /// The menu changed (highlight, opened, closed): its window needs a
     /// repaint ([`Ui::take_menu_dirty`]).
     menu_dirty: bool,
+    /// The program asked to close the window ([`Ui::request_close`]).
+    close_requested: bool,
 }
 
 /// Where a menu's items are, in its window.
@@ -182,6 +184,7 @@ impl Ui {
                 menu: None,
                 menu_serial: 0,
                 menu_dirty: false,
+                close_requested: false,
             })),
         };
         let platform = crate::KeyPlatform::native();
@@ -686,6 +689,13 @@ impl Ui {
         Some(focusable[next_index])
     }
 
+    /// Whether a press on `id` gives it the focus: it is focusable.
+    fn takes_focus(&self, id: WidgetId) -> bool {
+        let inner = self.inner.borrow();
+        let widget = inner.widgets.get(&id);
+        widget.is_some_and(|widget| widget.focusable())
+    }
+
     fn focusable_widget_ids(&self) -> Vec<WidgetId> {
         let inner = self.inner.borrow();
         let mut result = Vec::new();
@@ -835,7 +845,7 @@ impl Ui {
             let Some(widget) = inner.widgets.get(&id) else {
                 return SizePolicy2D::default();
             };
-            let is_row = widget.as_any().is::<crate::Row>();
+            let is_row = widget.find::<crate::Row>().is_some();
             let children = if is_row {
                 inner
                     .nodes
@@ -1303,6 +1313,19 @@ impl Ui {
         inner.menu.as_ref().and_then(|state| state.highlighted)
     }
 
+    /// Asks the host to close the window, as its close button does: the
+    /// program quits when it is its only window. Takes effect once the
+    /// event being handled is over.
+    pub fn request_close(&self) {
+        self.inner.borrow_mut().close_requested = true;
+    }
+
+    /// Whether the program asked to close the window since the last call
+    /// ([`request_close`](Self::request_close)): the host closes it.
+    pub fn take_close_request(&self) -> bool {
+        std::mem::take(&mut self.inner.borrow_mut().close_requested)
+    }
+
     /// Whether the menu changed since the last call: the host repaints its
     /// window.
     pub fn take_menu_dirty(&self) -> bool {
@@ -1585,7 +1608,11 @@ impl Ui {
                 if let Some(target) = target {
                     self.press_interaction(target);
                     self.set_capture(Some(target));
-                    self.set_focus(Some(target));
+                    // A widget that takes no focus (a toolbar button) leaves
+                    // it where it is: Cut cuts from the field still focused.
+                    if self.takes_focus(target) {
+                        self.set_focus(Some(target));
+                    }
                 } else {
                     self.set_focus(None);
                 }

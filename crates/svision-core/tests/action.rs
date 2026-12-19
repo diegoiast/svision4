@@ -762,3 +762,68 @@ fn a_hidden_action_takes_no_keys_but_can_be_triggered() {
     press(&ui, Key::Character('s'), Modifiers::CTRL);
     assert_eq!(calls.get(), 2);
 }
+
+#[test]
+fn function_keys_parse_up_to_f20() {
+    let parse = |text| Shortcut::parse(text);
+    assert_eq!(parse("F1"), Some(Shortcut::new(Modifiers::NONE, Key::F1)));
+    assert_eq!(parse("f12"), Some(Shortcut::new(Modifiers::NONE, Key::F12)));
+    assert_eq!(
+        parse("Ctrl+F5"),
+        Some(Shortcut::new(Modifiers::CTRL, Key::F5))
+    );
+    assert_eq!(
+        parse("Shift+F20"),
+        Some(Shortcut::new(Modifiers::SHIFT, Key::F20))
+    );
+    assert_eq!(parse("F21"), None);
+    assert_eq!(parse("F0"), None);
+    assert_eq!(parse("Fx"), None);
+    assert_eq!(
+        parse("Ctrl+F"),
+        Some(Shortcut::new(Modifiers::CTRL, Key::Character('f'))),
+        "a lone F is the letter"
+    );
+}
+
+#[test]
+fn function_keys_are_written_as_f_and_their_number() {
+    let shortcut = Shortcut::new(Modifiers::NONE, Key::F4);
+    assert_eq!(shortcut.text(KeyPlatform::Linux), "F4");
+    assert_eq!(shortcut.text(KeyPlatform::MacOS), "F4");
+    let with_ctrl = Shortcut::new(Modifiers::CTRL, Key::F11);
+    assert_eq!(with_ctrl.text(KeyPlatform::Windows), "Ctrl+F11");
+    assert_eq!(
+        Shortcut::parse(&with_ctrl.text(KeyPlatform::Linux)),
+        Some(with_ctrl)
+    );
+}
+
+#[test]
+fn a_function_key_triggers_its_action() {
+    let ui = Ui::new();
+    let calls = Rc::new(Cell::new(0));
+    let counter = calls.clone();
+    ui.add_action(
+        Action::new("demo.count", "Increase count")
+            .shortcut(Shortcut::new(Modifiers::NONE, Key::F4))
+            .on_trigger(move |_| counter.set(counter.get() + 1)),
+    );
+    press(&ui, Key::F4, Modifiers::NONE);
+    press(&ui, Key::F5, Modifiers::NONE);
+    press(&ui, Key::F4, Modifiers::SHIFT);
+    assert_eq!(calls.get(), 1, "F4 alone");
+}
+
+#[test]
+fn function_keys_from_and_to_their_numbers() {
+    assert_eq!(Key::function(1), Some(Key::F1));
+    assert_eq!(Key::function(20), Some(Key::F20));
+    assert_eq!(Key::function(0), None);
+    assert_eq!(Key::function(21), None);
+    assert_eq!(Key::F7.function_number(), Some(7));
+    assert_eq!(Key::Home.function_number(), None);
+    for (index, key) in Key::FUNCTION_KEYS.iter().enumerate() {
+        assert_eq!(key.function_number(), Some(index as u8 + 1));
+    }
+}

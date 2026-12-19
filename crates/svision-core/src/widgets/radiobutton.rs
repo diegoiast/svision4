@@ -161,6 +161,9 @@ impl Widget for RadioButton {
 /// callback fired whenever the selection changes.
 pub struct RadioButtonGroup {
     selected_id: Option<String>,
+    /// The program chose `selected_id` ([`select`](Self::select)): the next
+    /// arrange checks that radio, whatever is checked now.
+    chosen: bool,
     radios: Vec<(WidgetId, String)>,
     on_change: Option<Box<dyn FnMut(String)>>,
     spacing: f32,
@@ -171,6 +174,7 @@ impl RadioButtonGroup {
     pub fn new() -> Self {
         Self {
             selected_id: None,
+            chosen: false,
             radios: Vec::new(),
             on_change: None,
             spacing: 8.0,
@@ -201,16 +205,13 @@ impl RadioButtonGroup {
         self.selected_id.as_deref()
     }
 
-    /// Programmatically select the radio with the given id.
-    pub fn select(&mut self, id: &str, ui: &Ui) {
+    /// Selects the radio with the given id, without calling `on_change`.
+    /// The radios show it at the next layout: this may run inside
+    /// [`WidgetHandle::edit`] (editing them from here would borrow the `Ui`
+    /// twice), which lays the window out again.
+    pub fn select(&mut self, id: &str, _ui: &Ui) {
         self.selected_id = Some(id.to_string());
-        for (child_id, child_id_str) in &self.radios {
-            let handle = WidgetHandle::new(ui.clone(), *child_id);
-            let want = child_id_str == id;
-            let _ = handle.edit(|rb: &mut RadioButton| {
-                rb.set_checked(want);
-            });
-        }
+        self.chosen = true;
     }
 
     /// Sync `selected_id` with the currently checked radio and enforce single
@@ -228,8 +229,13 @@ impl RadioButtonGroup {
             }
         }
 
-        // Keep the newly clicked radio, falling back to the current selection.
-        let keep_id = newly_checked.or_else(|| self.selected_id.clone());
+        // Keep the newly clicked radio, falling back to the current
+        // selection; the program's choice wins over what is checked.
+        let keep_id = if std::mem::take(&mut self.chosen) {
+            self.selected_id.clone()
+        } else {
+            newly_checked.or_else(|| self.selected_id.clone())
+        };
 
         // Apply the single-selection state to all radios.
         for (child_id, child_id_str) in &self.radios {

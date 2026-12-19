@@ -6,10 +6,27 @@ use crate::{
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        draw_dotted_rect, BaseTheme, FrameKind, Palette, RadioButtonSpec, SliderMetrics, Theme,
+        draw_dotted_rect, is_dark, BaseTheme, ButtonSpec, FrameKind, Palette, RadioButtonSpec,
+        SliderMetrics, Theme,
     },
     Color, FontSpec, Point, Rect, Size,
 };
+
+/// Material 3's secondary container and the text on it (light, dark): a
+/// selected toggle's colours.
+// FIXME: use colors from palette
+const SECONDARY_CONTAINER: [(Color, Color); 2] = [
+    (Color::hex(0xE8DEF8), Color::hex(0x1D192B)),
+    (Color::hex(0x4A4458), Color::hex(0xE8DEF8)),
+];
+
+/// Material 3's state layers: the content colour over the button, 8% while
+/// hovered, 10% while focused or pressed.
+const HOVER_LAYER: u8 = 20;
+const PRESS_LAYER: u8 = 26;
+
+/// Disabled content: 38%.
+const DISABLED_CONTENT: u8 = 97;
 
 /// Material light palette.
 pub const LIGHT_PALETTE: Palette = Palette {
@@ -195,6 +212,47 @@ impl Theme for MaterialTheme {
     }
     fn radius(&self) -> f32 {
         self.base.radius()
+    }
+
+    /// Flat buttons as Material 3's text buttons: a pill, only the text
+    /// (in primary) at rest; a state layer of it while hovered (8%),
+    /// focused or pressed (10%); a selected toggle on the secondary
+    /// container. Disabled, the text at 38%. Push buttons keep the default.
+    fn draw_button(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &ButtonSpec<'_>) {
+        if !spec.flat {
+            crate::theme::draw_button(self, rasterizer, rect, spec);
+            return;
+        }
+        let p = self.palette();
+        let radius = rect.height.min(rect.width) * 0.5;
+        let content = if !spec.enabled {
+            p.text.with_alpha(DISABLED_CONTENT)
+        } else if spec.checked {
+            let (container, on_container) = SECONDARY_CONTAINER[is_dark(p.background) as usize];
+            rasterizer.fill_round_rect(rect, radius, container);
+            on_container
+        } else {
+            p.accent
+        };
+        if spec.enabled {
+            let layer = if spec.pressed || spec.focused {
+                Some(PRESS_LAYER)
+            } else if spec.hovered {
+                Some(HOVER_LAYER)
+            } else {
+                None
+            };
+            if let Some(alpha) = layer {
+                rasterizer.fill_round_rect(rect, radius, content.with_alpha(alpha));
+            }
+            if spec.focused {
+                let ring = rect.inset_all(1.0);
+                rasterizer.stroke_round_rect(ring, (radius - 1.0).max(0.0), p.focus, 2.0);
+            }
+        }
+        let x = rect.x + (rect.width - spec.text_size.width) * 0.5;
+        let y = rect.y + (rect.height - spec.text_size.height) * 0.5;
+        rasterizer.draw_text(spec.text, Point::new(x, y), &spec.font, content);
     }
 
     fn draw_frame(&self, painter: &mut dyn Painter, rect: Rect, _kind: FrameKind, focused: bool) {

@@ -159,6 +159,11 @@ fn parse_key(name: &str) -> Option<Key> {
         "end" => Key::End,
         "pageup" | "pgup" => Key::PageUp,
         "pagedown" | "pgdn" => Key::PageDown,
+        // F1 to F20; a lone "f" is the letter.
+        _ if lower.len() > 1 && lower.starts_with('f') => {
+            let number: u8 = lower[1..].parse().ok()?;
+            Key::function(number)?
+        }
         _ => {
             let mut chars = name.chars();
             let (Some(c), None) = (chars.next(), chars.next()) else {
@@ -220,6 +225,10 @@ fn key_name(key: Key, platform: KeyPlatform) -> String {
         Key::PageDown => "PgDown",
         Key::Character(c) => return c.to_uppercase().collect(),
         Key::Other => "?",
+        function => match function.function_number() {
+            Some(number) => return format!("F{number}"),
+            None => "?",
+        },
     };
     name.to_string()
 }

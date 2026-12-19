@@ -2596,6 +2596,8 @@ fn single_button(ui: &Ui, button: Button) -> WidgetHandle {
 #[test]
 fn flat_button_has_no_background_until_hovered() {
     let ui = Ui::new();
+    // The default flat drawing (Plasma draws Breeze's outline instead).
+    ui.set_theme(Style::Windows11.theme(false));
     let button = single_button(&ui, Button::new("x").flat(true));
     assert_eq!(button_fills(&ui, &button), 0, "idle flat button draws no background");
 
@@ -2616,6 +2618,8 @@ fn normal_button_always_has_a_background() {
 #[test]
 fn checked_flat_toggle_shows_its_state() {
     let ui = Ui::new();
+    // The default flat drawing (Plasma draws Breeze's outline instead).
+    ui.set_theme(Style::Windows11.theme(false));
     let button = single_button(&ui, Button::new("x").flat(true).toggle(true));
     click(&ui, button.bounds().center());
     move_to(&ui, Point::new(290.0, 190.0));

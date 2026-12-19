@@ -1,5 +1,5 @@
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     error::Error,
     path::{Path, PathBuf},
     rc::Rc,
@@ -59,9 +59,16 @@ fn build(ui: &Ui) {
     add_image_codecs(ui);
     let root = ui.set_root(Column::new().spacing(0.0).padding(0.0).margin(0.0));
 
-    // MenuBar / Toolbar are missing in svision4.
+    // MenuBar is missing in svision4.
     placeholder(ui, &root, "MenuBar");
-    placeholder(ui, &root, "Toolbar");
+    let themes = ThemeControls::new(ui);
+    // On the toolbar and on the main tab's auto repeat button; F4 anywhere
+    // in the window, as in the legacy demo.
+    let count = Action::new("demo.count", "Increase count")
+        .tooltip("Increase the counter")
+        .shortcut(Shortcut::new(Modifiers::NONE, Key::F4));
+    ui.add_action(count.clone());
+    build_toolbar(ui, &root, &themes, &count);
 
     let debug_ui = ui.clone();
     let stats_ui = ui.clone();
@@ -97,7 +104,7 @@ fn build(ui: &Ui) {
         .cast::<TabWidget>()
         .expect("tab widget");
 
-    build_main_tab(ui, &tabs.handle());
+    build_main_tab(ui, &tabs.handle(), &themes, &count);
     build_inputs_tab(ui, &tabs.handle());
     build_lists_tab(ui, &tabs.handle());
     build_tab_styles_tab(ui, &tabs.handle());
@@ -117,6 +124,119 @@ fn build(ui: &Ui) {
         .add_section("pulse", "Scanning")
         .pulse(Duration::from_millis(100));
     ui.add_child(&root, status_bar);
+}
+
+/// The theme the demo shows, and the controls choosing it (the toolbar's
+/// and the main tab's), kept showing the same.
+struct ThemeControls {
+    ui: Ui,
+    style: Cell<Style>,
+    dark: Cell<bool>,
+    // Plain handles: editing the control busy calling back (out of the
+    // tree while it does) does nothing, where a typed handle would panic.
+    combos: RefCell<Vec<WidgetHandle>>,
+    light_boxes: RefCell<Vec<WidgetHandle>>,
+    schemes: RefCell<Vec<WidgetHandle>>,
+}
+
+impl ThemeControls {
+    fn new(ui: &Ui) -> Rc<Self> {
+        Rc::new(Self {
+            ui: ui.clone(),
+            style: Cell::new(Style::Plasma),
+            dark: Cell::new(false),
+            combos: RefCell::default(),
+            light_boxes: RefCell::default(),
+            schemes: RefCell::default(),
+        })
+    }
+
+    fn style_index(&self) -> usize {
+        Style::ALL
+            .iter()
+            .position(|style| *style == self.style.get())
+            .unwrap_or(0)
+    }
+
+    fn set_style(&self, style: Style) {
+        if self.style.replace(style) != style {
+            self.apply();
+        }
+    }
+
+    fn set_dark(&self, dark: bool) {
+        if self.dark.replace(dark) != dark {
+            self.apply();
+        }
+    }
+
+    /// Sets the theme, and shows it on every control (the one changed
+    /// shows it already).
+    fn apply(&self) {
+        let dark = self.dark.get();
+        self.ui.set_theme(self.style.get().theme(dark));
+        let index = self.style_index();
+        for combo in self.combos.borrow().iter() {
+            combo.edit(|combo: &mut ComboBox| combo.set_selected(Some(index)));
+        }
+        let light = if dark {
+            CheckState::Unchecked
+        } else {
+            CheckState::Checked
+        };
+        for checkbox in self.light_boxes.borrow().iter() {
+            checkbox.edit(|checkbox: &mut Checkbox| checkbox.set_state(light));
+        }
+        let scheme = if dark { "dark" } else { "light" };
+        for group in self.schemes.borrow().iter() {
+            group.edit(|group: &mut RadioButtonGroup| group.select(scheme, &self.ui));
+        }
+    }
+
+    /// A combo box of all the styles, choosing the theme's.
+    fn add_combo(self: &Rc<Self>, ui: &Ui, parent: &WidgetHandle) {
+        let names: Vec<&str> = Style::ALL.iter().map(|style| style.name()).collect();
+        let themes = self.clone();
+        let combo =
+            ComboBox::new(names)
+                .selected(self.style_index())
+                .on_change(move |index, _ctx| {
+                    if let Some(style) = Style::ALL.get(index).copied() {
+                        themes.set_style(style);
+                    }
+                });
+        let combo = ui.add_child(parent, combo);
+        self.combos.borrow_mut().push(combo);
+    }
+}
+
+/// The toolbar, as the legacy demo's: OK, Exit, Disabled and Increase
+/// count, then the theme at the right end.
+fn build_toolbar(ui: &Ui, parent: &WidgetHandle, themes: &Rc<ThemeControls>, count: &Action) {
+    let bar = ui.add_child(parent, ToolBar::new());
+    let ok = Action::new("demo.ok", "OK").tooltip("Trigger the OK action");
+    let exit = Action::new("demo.exit", "Exit")
+        .tooltip("Close the application")
+        .on_trigger(|ctx| ctx.ui.request_close());
+    let disabled = Action::new("demo.disabled", "Disabled")
+        .tooltip("This action is disabled")
+        .enabled(false);
+    ui.add_child(&bar, ToolButton::new(ok));
+    ui.add_child(&bar, ToolButton::new(exit));
+    ui.add_child(&bar, ToolSeparator::new());
+    ui.add_child(&bar, ToolButton::new(disabled));
+    ui.add_child(&bar, ToolButton::new(count.clone()));
+    // The theme's controls go to the right end.
+    ui.add_child(&bar, Spacer::horizontal_stretch());
+    ui.add_child(&bar, ToolSeparator::new());
+
+    let on_light = themes.clone();
+    let light = Checkbox::new("Light theme")
+        .selected(!themes.dark.get())
+        .on_change(move |state, _ctx| on_light.set_dark(state != CheckState::Checked));
+    let light = ui.add_child(&bar, light);
+    themes.light_boxes.borrow_mut().push(light);
+    themes.add_combo(ui, &bar);
 }
 
 /// Checkboxes stacked in a column, for the tab widget's trailing corner: it
@@ -215,7 +335,7 @@ impl Widget for CheckboxColumn {
     impl_widget_any!();
 }
 
-fn build_main_tab(ui: &Ui, tabs: &WidgetHandle) {
+fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, increase: &Action) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
     section_title(ui, &tab, "Main controls");
 
@@ -242,49 +362,27 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle) {
     );
 
     ui.add_child(&tab, Label::new("Theme style").muted());
-    let style = Rc::new(Cell::new(Style::Plasma));
-    let dark = Rc::new(Cell::new(false));
-    let apply = {
-        let ui = ui.clone();
-        let style = style.clone();
-        let dark = dark.clone();
-        move || ui.set_theme(style.get().theme(dark.get()))
-    };
-
-    let default_style_index = Style::ALL
-        .iter()
-        .position(|s| *s == Style::Plasma)
-        .unwrap_or(0);
-    let theme_combo = ui
-        .add_child(
-            &tab,
-            ComboBox::new(Style::ALL.iter().map(|s| s.name()).collect::<Vec<_>>())
-                .selected(default_style_index),
-        )
-        .cast::<ComboBox>()
-        .expect("combo");
-    let style_for_combo = style.clone();
-    let apply_for_combo = apply.clone();
-    theme_combo.edit(|combo: &mut ComboBox| {
-        combo.set_on_change(move |index, _ctx| {
-            if let Some(s) = Style::ALL.get(index).copied() {
-                style_for_combo.set(s);
-                apply_for_combo();
-            }
-        });
-    });
+    themes.add_combo(ui, &tab);
 
     ui.add_child(&tab, Label::new("Color scheme").muted());
-    let scheme = ui.add_child(&tab, RadioButtonGroup::new().on_change({
-        let dark = dark.clone();
-        let apply = apply.clone();
-        move |id| {
-            dark.set(id == "dark");
-            apply();
-        }
-    }));
-    ui.add_child(&scheme, RadioButton::new("Light").id("light").selected(true));
-    ui.add_child(&scheme, RadioButton::new("Dark").id("dark"));
+    let on_scheme = themes.clone();
+    let scheme = ui.add_child(
+        &tab,
+        RadioButtonGroup::new().on_change(move |id| on_scheme.set_dark(id == "dark")),
+    );
+    ui.add_child(
+        &scheme,
+        RadioButton::new("Light")
+            .id("light")
+            .selected(!themes.dark.get()),
+    );
+    ui.add_child(
+        &scheme,
+        RadioButton::new("Dark")
+            .id("dark")
+            .selected(themes.dark.get()),
+    );
+    themes.schemes.borrow_mut().push(scheme);
 
     ui.add_child(&tab, Label::new("Progress (driven by a timer)").muted());
     let progress = ui
@@ -308,21 +406,22 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle) {
         .add_child(&tab, Label::new("Count: 0"))
         .cast::<Label>()
         .expect("label");
+    // The toolbar's Increase count: the same action.
     let c = count.clone();
     let l = count_label.clone();
+    increase.connect(move |_| {
+        let v = c.get() + 1;
+        c.set(v);
+        l.edit(|label: &mut Label| label.set_text(format!("Count: {v}")));
+    });
     ui.add_child(
         &repeat_row,
         Button::new("Auto repeat")
             .auto_repeat(true)
             .auto_repeat_delay(1.0)
             .auto_repeat_interval(0.2)
-            .on_click(move |_ctx| {
-                let v = c.get() + 1;
-                c.set(v);
-                l.edit(|label: &mut Label| label.set_text(format!("Count: {v}")));
-            }),
+            .action(increase.clone()),
     );
-    placeholder(ui, &repeat_row, "Command/action-bound Button");
 
     let buttons = ui.add_child(&tab, Row::new().spacing(8.0));
     ui.add_child(&buttons, Button::new("Open (no icon/menu)").min_width(120.0));

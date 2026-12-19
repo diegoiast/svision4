@@ -15,6 +15,15 @@ pub enum MouseButton {
 }
 
 /// Keyboard keys understood by the widget layer.
+///
+/// Function keys go from F1 to F20; one that does not exist is a compile
+/// error:
+///
+/// ```compile_fail
+/// use svision_core::Key;
+///
+/// let key = Key::F21;
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
     Enter,
@@ -32,8 +41,70 @@ pub enum Key {
     End,
     PageUp,
     PageDown,
+    // Function keys, F1 to F20: one variant each, so a key that does not
+    // exist (F21) does not compile.
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
+    F13,
+    F14,
+    F15,
+    F16,
+    F17,
+    F18,
+    F19,
+    F20,
     Character(char),
     Other,
+}
+
+impl Key {
+    /// The function keys, F1 to F20, in order.
+    pub const FUNCTION_KEYS: [Key; 20] = [
+        Self::F1,
+        Self::F2,
+        Self::F3,
+        Self::F4,
+        Self::F5,
+        Self::F6,
+        Self::F7,
+        Self::F8,
+        Self::F9,
+        Self::F10,
+        Self::F11,
+        Self::F12,
+        Self::F13,
+        Self::F14,
+        Self::F15,
+        Self::F16,
+        Self::F17,
+        Self::F18,
+        Self::F19,
+        Self::F20,
+    ];
+
+    /// The function key `number` (1 to 20), from a number read at run time
+    /// (`Key::function(4)`: F4); `None` for any other number. In code,
+    /// write the key itself: `Key::F4`.
+    pub fn function(number: u8) -> Option<Key> {
+        let index = usize::from(number).checked_sub(1)?;
+        Self::FUNCTION_KEYS.get(index).copied()
+    }
+
+    /// The number of a function key (F4: 4); `None` for any other key.
+    pub fn function_number(self) -> Option<u8> {
+        let index = Self::FUNCTION_KEYS.iter().position(|key| *key == self)?;
+        u8::try_from(index + 1).ok()
+    }
 }
 
 // FIXME: left/right control+shift keys support

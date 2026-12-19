@@ -41,7 +41,7 @@ impl ComboBox {
             placeholder: None,
             open: false,
             hovered: None,
-            min_width: 180.0,
+            min_width: 0.0,
             on_change: None,
         }
     }
@@ -217,20 +217,30 @@ impl ComboBox {
 }
 
 impl Widget for ComboBox {
+    /// As wide as its widest item, without pushing for more: a spacer or
+    /// a text field beside it takes the free space (as Qt's `Preferred`,
+    /// GTK's natural width, svision3's stretch 0).
     fn size_policy(&self) -> SizePolicy2D {
-        SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Minimum)
+        SizePolicy2D::new(SizePolicy::Preferred, SizePolicy::Minimum)
     }
 
     fn measure(&mut self, ctx: &mut MeasureCtx, available: Size) -> Size {
         let theme = ctx.theme();
         let font = FontSpec::new(theme.font_size());
-        let text = self
-            .selected_text()
-            .or(self.placeholder.as_deref())
-            // FIXME: i18n
-            .unwrap_or("Select...");
-        let text_size = ctx.measure_text(text, &font);
-        let width = (text_size.width + 12.0 + 12.0 + 20.0).max(self.min_width);
+        // The widest of the items and the placeholder: choosing another
+        // item does not change the width.
+        // FIXME: i18n
+        let placeholder = self.placeholder.as_deref().unwrap_or("Select...");
+        // An item shows after a bullet, as the theme draws the selection
+        // (Theme::draw_combobox_header).
+        let items = self
+            .items
+            .iter()
+            .map(|item| ctx.measure_text(&format!("• {item}"), &font).width);
+        let text_width = items
+            .chain([ctx.measure_text(placeholder, &font).width])
+            .fold(0.0, f32::max);
+        let width = (text_width + 12.0 + 12.0 + 20.0).max(self.min_width);
         let width = if available.width.is_finite() {
             width.min(available.width).max(0.0)
         } else {
