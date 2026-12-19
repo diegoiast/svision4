@@ -292,6 +292,7 @@ impl Theme for GnomeTheme {
     ) {
         let CheckboxSpec {
             label,
+            mnemonic,
             label_size,
             state,
             enabled,
@@ -379,7 +380,15 @@ impl Theme for GnomeTheme {
             } else {
                 self.text_muted()
             };
-            rasterizer.draw_text(label, Point::new(text_x, text_y), &font, color);
+            crate::theme::draw_text_with_mnemonic(
+                rasterizer,
+                label,
+                Point::new(text_x, text_y),
+                label_size.height,
+                &font,
+                color,
+                mnemonic,
+            );
         }
         if enabled && focused {
             let ring = Rect::new(
@@ -400,6 +409,7 @@ impl Theme for GnomeTheme {
     ) {
         let RadioButtonSpec {
             label,
+            mnemonic,
             label_size,
             checked,
             enabled,
@@ -454,7 +464,15 @@ impl Theme for GnomeTheme {
             } else {
                 self.text_muted()
             };
-            rasterizer.draw_text(label, Point::new(text_x, text_y), &font, color);
+            crate::theme::draw_text_with_mnemonic(
+                rasterizer,
+                label,
+                Point::new(text_x, text_y),
+                label_size.height,
+                &font,
+                color,
+                mnemonic,
+            );
         }
         if enabled && focused {
             draw_dotted_rect(rasterizer, rect, self.focus(), 1.0);

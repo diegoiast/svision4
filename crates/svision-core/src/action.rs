@@ -309,6 +309,8 @@ struct State {
     visible: bool,
     callbacks: Vec<Slot>,
     next_callback: u64,
+    /// How many times it was triggered ([`Action::trigger_count`]).
+    triggers: u64,
 }
 
 /// Something the program or a widget can do; see [the module](self).
@@ -354,6 +356,7 @@ impl Action {
                 visible: true,
                 callbacks: Vec::new(),
                 next_callback: 1,
+                triggers: 0,
             })),
         }
     }
@@ -400,6 +403,13 @@ impl Action {
         state.callbacks.len() != before
     }
 
+    /// How many times the action was triggered while enabled, from
+    /// anywhere: a widget showing it can tell it ran since it last looked
+    /// (a [`Button`](crate::Button) shows a click).
+    pub fn trigger_count(&self) -> u64 {
+        self.state.borrow().triggers
+    }
+
     /// How many callbacks the action has, not counting those whose owner is
     /// gone.
     pub fn callback_count(&self) -> usize {
@@ -414,6 +424,9 @@ impl Action {
     /// Callbacks whose owner is gone are forgotten, and one already running
     /// (the action triggered from its own callback) is skipped. Returns
     /// whether any was called; none is when the action is disabled.
+    ///
+    /// The window is redrawn: a button bound to the action shows a click
+    /// ([`trigger_count`](Self::trigger_count)).
     pub fn trigger(&self, ui: &Ui, widget: Option<WidgetHandle>) -> bool {
         // A copy: callbacks may add and remove callbacks.
         let callbacks: Vec<(Option<Alive>, Callback)> = {
@@ -421,6 +434,7 @@ impl Action {
             if !state.enabled {
                 return false;
             }
+            state.triggers += 1;
             if let Some(checked) = &mut state.checked {
                 *checked = !*checked;
             }
@@ -431,6 +445,7 @@ impl Action {
                 .map(|slot| (slot.alive.clone(), slot.callback.clone()))
                 .collect()
         };
+        ui.invalidate();
         let checked = self.state.borrow().checked;
         let ctx = ActionCtx {
             ui,
@@ -813,13 +828,16 @@ impl StandardAction {
             Self::MoveNextWord => ("Next &Word", "Move to the next word", vec![]),
             Self::MoveLineStart => ("&Start of Line", "Move to the start of the line", vec![]),
             Self::MoveLineEnd => ("&End of Line", "Move to the end of the line", vec![]),
+            // No mnemonics: the window has these, and a window's action
+            // takes Alt and its letter in the whole window (Alt+N, Alt+P),
+            // away from the program's widgets. Tab and Shift+Tab it is.
             Self::FocusNext => (
-                "Focus &Next",
+                "Focus Next",
                 "Move the focus to the next widget",
                 vec![Shortcut::new(Modifiers::NONE, Key::Tab)],
             ),
             Self::FocusPrevious => (
-                "Focus &Previous",
+                "Focus Previous",
                 "Move the focus to the previous widget",
                 vec![Shortcut::new(Modifiers::SHIFT, Key::Tab)],
             ),

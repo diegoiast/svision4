@@ -4,6 +4,18 @@ Legend: [x] done [ ] pending
 
 Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the C++ reference).
 
+## next
+
+2. On mouse up - on tabwidget select tab, widget select, input cursor position
+3. Button - attach menu
+4. Export to json
+5. Preview json
+6. Debug UI using JSON data
+7. Menu
+8. Desktop integration (fonts, default light/dark, mouse clicks?) 
+9. XDG icon loading
+10. Set icons on buttons, and actions
+
 ## Core Architecture
 
 1. [x] Core UI tree (`Ui`, widget nodes, child/parent relationships).
@@ -29,7 +41,7 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 21. [ ] Export to JSON
 22. [ ] Preview JSON
 23. [ ] Debug UI using JSON data
-24. [ ] Image loader support
+24. [x] Image loader support
 25. [ ] XDG icon support
 26. [ ] OS support: use theme matching the OS.
 27. [ ] OS support: use colors (dark, light) matching the OS.
@@ -86,12 +98,12 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 13. [x] `ProgressBar`.
 14. [x] `Slider`.
 15. [x] `SpinBox`.
-16. [ ] `ImageWidget`.
+16. [x] `ImageWidget`.
 17. [ ] `ToastWidget`.
 18. [ ] `ScrollArea`.
 19. [ ] `Splitter`.
 20. [ ] `DockArea`.
-21. [ ] `ToolBar`.
+21. [x] `ToolBar`.
 22. [ ] `MenuBar` / `Menu` / `ContextMenu`.
 23. [x] `StatusBar`.
 24. [ ] `WindowTitleBar` / CSD widgets.
@@ -107,21 +119,21 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 ### Button
 
 1. [ ] Icon support.
-2. [ ] Mnemonic/accelerator support.
-3. [ ] Command/action binding.
+2. [x] Mnemonic/accelerator support.
+3. [x] Command/action binding.
 4. [ ] Attached menu.
 5. [x] Flat style.
 6. [x] `on_toggle(bool)` callback.
 
 ### Checkbox
 
-1. [ ] Mnemonic support.
+1. [x] Mnemonic support.
 2. [x] Tri-state (`CheckState` / indeterminate).
 3. [x] `on_state_change` callback.
 
 ### RadioButton / RadioButtonGroup
 
-1. [ ] Mnemonic support.
+1. [x] Mnemonic support.
 2. [ ] Group selection callback parity (index/id semantics as needed).
 
 ### Input (LineInput)
@@ -137,6 +149,7 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 9. [ ] BiDi/text direction support.
 10. [x] Submit callback.
 11. [x] Horizontal scroll/caret visibility management for long text.
+12. [ ] Cursor blink
 
 ### Label
 

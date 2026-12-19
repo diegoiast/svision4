@@ -1,9 +1,11 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use std::borrow::Cow;
+
 use crate::time::{Duration, Instant};
 use crate::{
-    action::Action,
+    action::{parse_mnemonic, Action},
     impl_widget_any,
     theme::ButtonSpec,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
@@ -12,9 +14,25 @@ use crate::{
 
 type ClickHandler = Box<dyn FnMut(&mut EventCtx)>;
 
+/// A click shown without the pointer: the button looks pressed until
+/// `until`.
+#[derive(Clone, Copy, Debug)]
+struct ClickAnimation {
+    until: Instant,
+    /// Whether the button clicks then (Alt and its mnemonic), or only shows
+    /// a click that happened (its action triggered from elsewhere).
+    clicks: bool,
+}
+
 /// A push button with a stored click callback, or bound to an [`Action`]
 /// ([`action`](Self::action)).
+///
+/// `&` in the text marks its mnemonic (`"&Save"`: Alt+S), which clicks it
+/// from anywhere in the window; `&&` is a plain `&`. Such a click, and the
+/// bound action triggered from elsewhere (a shortcut, a menu), show the
+/// button pressed for a moment.
 pub struct Button {
+    /// As given: with the mnemonic marker.
     text: String,
     font_size: Option<f32>,
     bold: bool,
@@ -37,9 +55,19 @@ pub struct Button {
     /// Whether a click gives it the focus, and Tab stops at it.
     takes_focus: bool,
     measured_text: Size,
+    /// A click being shown ([`CLICK_ANIMATION`](Self::CLICK_ANIMATION)).
+    animation: Option<ClickAnimation>,
+    /// The bound action's [`trigger_count`](Action::trigger_count) last
+    /// seen: when it moves on, the action ran from elsewhere.
+    seen_triggers: u64,
 }
 
 impl Button {
+    // FIXME: timeouts should derive from platform
+    /// How long a click made without the pointer shows the button pressed
+    /// ([`animate_click`](Self::animate_click)); Qt's.
+    pub const CLICK_ANIMATION: Duration = Duration::from_millis(100);
+
     /// A push button's least height, unless [`min_height`](Self::min_height)
     /// says otherwise.
     pub const DEFAULT_MIN_HEIGHT: f32 = 36.0;
@@ -70,6 +98,8 @@ impl Button {
             action: None,
             takes_focus: true,
             measured_text: Size::ZERO,
+            animation: None,
+            seen_triggers: 0,
         }
     }
 
@@ -196,6 +226,7 @@ impl Button {
     }
 
     pub fn set_action(&mut self, action: Option<Action>) {
+        self.seen_triggers = action.as_ref().map_or(0, Action::trigger_count);
         self.action = action;
     }
 
@@ -216,8 +247,66 @@ impl Button {
         self.action.as_ref().is_none_or(Action::is_enabled)
     }
 
+    /// The text as given, with its mnemonic marker.
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// The text as shown, and its mnemonic: where it is (in bytes), and
+    /// the letter.
+    fn shown_text(&self) -> (Cow<'_, str>, Option<(usize, char)>) {
+        if !self.text.contains('&') {
+            return (Cow::Borrowed(&self.text), None);
+        }
+        let (text, mnemonic) = parse_mnemonic(&self.text);
+        (Cow::Owned(text), mnemonic)
+    }
+
+    /// Clicks the button as a key would: it shows pressed for
+    /// [`CLICK_ANIMATION`](Self::CLICK_ANIMATION), then clicks. Again while that runs, it still
+    /// clicks once.
+    pub fn animate_click(&mut self, ctx: &mut EventCtx) {
+        self.animation = Some(ClickAnimation {
+            until: ctx.now() + Self::CLICK_ANIMATION,
+            clicks: true,
+        });
+        ctx.invalidate();
+    }
+
+    /// Whether a click is being shown ([`animate_click`](Self::animate_click),
+    /// or the bound action triggered from elsewhere).
+    pub fn is_animating_click(&self) -> bool {
+        self.animation.is_some()
+    }
+
+    /// Moves the click being shown on to `now`: once over, the button looks
+    /// as before, and clicks if it was [`animate_click`](Self::animate_click).
+    /// A bound action triggered from elsewhere since the last call starts
+    /// one. Returns when it is next due.
+    pub fn click_animation_tick(&mut self, ctx: &mut EventCtx, now: Instant) -> Option<Instant> {
+        if let Some(action) = &self.action {
+            let triggers = action.trigger_count();
+            if triggers != self.seen_triggers {
+                self.seen_triggers = triggers;
+                if self.animation.is_none() {
+                    self.animation = Some(ClickAnimation {
+                        until: now + Self::CLICK_ANIMATION,
+                        clicks: false,
+                    });
+                    ctx.invalidate();
+                }
+            }
+        }
+        let animation = self.animation?;
+        if now < animation.until {
+            return Some(animation.until);
+        }
+        self.animation = None;
+        ctx.invalidate();
+        if animation.clicks && ctx.state.enabled && self.action_enabled() {
+            self.fire(ctx);
+        }
+        None
     }
 
     pub fn set_text(&mut self, text: impl Into<String>) {
@@ -254,6 +343,8 @@ impl Button {
         }
         if let Some(action) = &self.action {
             action.trigger(ctx.ui(), None);
+            // Clicked here: nothing more to show.
+            self.seen_triggers = action.trigger_count();
         }
     }
 
@@ -319,7 +410,7 @@ impl Widget for Button {
     fn measure(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         let theme = ctx.theme();
         let font = self.font(theme.font_size());
-        let text = ctx.measure_text(&self.text, &font);
+        let text = ctx.measure_text(&self.shown_text().0, &font);
         self.measured_text = text;
         Size::new(
             (text.width + self.padding.horizontal()).max(self.min_width),
@@ -330,14 +421,17 @@ impl Widget for Button {
     fn paint(&self, ctx: &mut PaintCtx) {
         let theme = ctx.theme.clone();
         let font = self.font(theme.font_size());
+        let (text, mnemonic) = self.shown_text();
+        let mnemonic = ctx.mnemonic_underline(&text, mnemonic, &font);
         let spec = ButtonSpec {
-            text: &self.text,
+            text: &text,
+            mnemonic,
             text_size: self.measured_text,
             font,
             enabled: ctx.state.enabled && self.action_enabled(),
             focused: ctx.state.focused && ctx.state.window_active,
             hovered: ctx.state.is_hovered(),
-            pressed: ctx.state.is_pressed(),
+            pressed: ctx.state.is_pressed() || self.animation.is_some(),
             checked: match &self.action {
                 Some(action) if action.is_checkable() => action.is_checked(),
                 _ => self.toggle && self.checked,
@@ -409,6 +503,22 @@ impl Widget for Button {
 
     fn focusable(&self) -> bool {
         self.takes_focus
+    }
+
+    fn mnemonic(&self) -> Option<char> {
+        self.shown_text().1.map(|(_, letter)| letter)
+    }
+
+    /// Focuses the button (if it takes the focus) and clicks it, shown.
+    fn activate_mnemonic(&mut self, ctx: &mut EventCtx) -> bool {
+        if !self.action_enabled() {
+            return false;
+        }
+        if self.takes_focus {
+            ctx.request_focus();
+        }
+        self.animate_click(ctx);
+        true
     }
 
     fn tooltip(&self) -> Option<String> {

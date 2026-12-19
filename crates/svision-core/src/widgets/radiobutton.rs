@@ -1,7 +1,10 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use std::borrow::Cow;
+
 use crate::{
+    action::parse_mnemonic,
     geometry::Size,
     theme::RadioButtonSpec,
     widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget},
@@ -13,8 +16,12 @@ use crate::{
 /// Displays a circular outline with a filled dot when checked, followed by the
 /// label text. Carries a string `id` so a [`RadioButtonGroup`] can track which
 /// one is selected.
+///
+/// `&` in the label marks its mnemonic (`"&Red"`: Alt+R), which focuses
+/// and selects it from anywhere in the window; `&&` is a plain `&`.
 pub struct RadioButton {
     id: String,
+    /// As given: with the mnemonic marker.
     label: String,
     checked: bool,
     on_change: Option<Box<dyn FnMut(&mut EventCtx)>>,
@@ -22,10 +29,12 @@ pub struct RadioButton {
 }
 
 impl RadioButton {
+    /// A radio button showing `label`; its id is the label as shown
+    /// (without the mnemonic marker) until [`id`](Self::id) sets one.
     pub fn new(label: impl Into<String>) -> Self {
         let label = label.into();
         Self {
-            id: label.clone(),
+            id: parse_mnemonic(&label).0,
             label,
             checked: false,
             on_change: None,
@@ -65,6 +74,28 @@ impl RadioButton {
     pub fn set_checked(&mut self, checked: bool) {
         self.checked = checked;
     }
+
+    /// The label as shown, and its mnemonic: where it is (in bytes), and
+    /// the letter.
+    fn shown_label(&self) -> (Cow<'_, str>, Option<(usize, char)>) {
+        if !self.label.contains('&') {
+            return (Cow::Borrowed(&self.label), None);
+        }
+        let (label, mnemonic) = parse_mnemonic(&self.label);
+        (Cow::Owned(label), mnemonic)
+    }
+
+    /// Selects the radio, telling `on_change` if it was not: Space, Enter
+    /// or the mnemonic.
+    fn select(&mut self, ctx: &mut EventCtx) {
+        if !self.checked {
+            self.checked = true;
+            ctx.invalidate();
+            if let Some(ref mut f) = self.on_change {
+                f(ctx);
+            }
+        }
+    }
 }
 
 impl Widget for RadioButton {
@@ -75,7 +106,7 @@ impl Widget for RadioButton {
     fn measure(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         let theme = ctx.theme();
         let font = FontSpec::new(theme.font_size());
-        let text = ctx.measure_text(&self.label, &font);
+        let text = ctx.measure_text(&self.shown_label().0, &font);
         self.measured_text = text;
         let side = (text.height * 0.7).max(20.0);
         let gap = 8.0;
@@ -88,8 +119,12 @@ impl Widget for RadioButton {
 
     fn paint(&self, ctx: &mut PaintCtx) {
         let theme = ctx.theme.clone();
+        let (label, mnemonic) = self.shown_label();
+        let font = FontSpec::new(theme.font_size());
+        let mnemonic = ctx.mnemonic_underline(&label, mnemonic, &font);
         let spec = RadioButtonSpec {
-            label: &self.label,
+            label: &label,
+            mnemonic,
             label_size: self.measured_text,
             checked: self.checked,
             enabled: ctx.state.enabled,
@@ -105,13 +140,7 @@ impl Widget for RadioButton {
                 key: Key::Space | Key::Enter,
                 ..
             } => {
-                if !self.checked {
-                    self.checked = true;
-                    ctx.invalidate();
-                    if let Some(ref mut f) = self.on_change {
-                        f(ctx);
-                    }
-                }
+                self.select(ctx);
                 true
             }
             Event::MouseDown {
@@ -142,6 +171,17 @@ impl Widget for RadioButton {
     }
 
     fn focusable(&self) -> bool {
+        true
+    }
+
+    fn mnemonic(&self) -> Option<char> {
+        self.shown_label().1.map(|(_, letter)| letter)
+    }
+
+    /// Focuses the radio and selects it, as Space does.
+    fn activate_mnemonic(&mut self, ctx: &mut EventCtx) -> bool {
+        ctx.request_focus();
+        self.select(ctx);
         true
     }
 

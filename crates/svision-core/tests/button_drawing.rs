@@ -96,6 +96,7 @@ fn states() -> Vec<State> {
 fn spec(state: State) -> ButtonSpec<'static> {
     ButtonSpec {
         text: "Button",
+        mnemonic: None,
         text_size: Size::new(40.0, 16.0),
         font: FontSpec::new(13.0),
         enabled: !state.disabled,

@@ -1,19 +1,26 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use std::borrow::Cow;
+
 use crate::{
+    action::parse_mnemonic,
     geometry::Size,
     widget::{EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget},
     CheckState, CheckboxSpec, Event, FontSpec, Key, MouseButton,
 };
 
-/// A checkbox widget that can be toggled on/off (or tri-state).
-/// It displays a square box that is filled/marked when checked,
-/// and optional label text to the right of the box.
 type ChangeHandler = Box<dyn FnMut(CheckState, &mut EventCtx)>;
 type ClickHandler = Box<dyn FnMut(&mut EventCtx)>;
 
+/// A checkbox widget that can be toggled on/off (or tri-state).
+/// It displays a square box that is filled/marked when checked,
+/// and optional label text to the right of the box.
+///
+/// `&` in the label marks its mnemonic (`"&Bold"`: Alt+B), which focuses
+/// and toggles it from anywhere in the window; `&&` is a plain `&`.
 pub struct Checkbox {
+    /// As given: with the mnemonic marker.
     label: String,
     state: CheckState,
     tri_state: bool,
@@ -98,6 +105,29 @@ impl Checkbox {
         self.on_change = Some(Box::new(f));
     }
 
+    /// The label as shown, and its mnemonic: where it is (in bytes), and
+    /// the letter.
+    fn shown_label(&self) -> (Cow<'_, str>, Option<(usize, char)>) {
+        if !self.label.contains('&') {
+            return (Cow::Borrowed(&self.label), None);
+        }
+        let (label, mnemonic) = parse_mnemonic(&self.label);
+        (Cow::Owned(label), mnemonic)
+    }
+
+    /// Toggles, then tells the callbacks: a click, Space or Enter, or the
+    /// mnemonic.
+    fn click(&mut self, ctx: &mut EventCtx) {
+        self.toggle();
+        ctx.invalidate();
+        if let Some(ref mut f) = self.on_change {
+            f(self.state, ctx);
+        }
+        if let Some(ref mut f) = self.on_click {
+            f(ctx);
+        }
+    }
+
     fn toggle(&mut self) {
         self.state = if self.tri_state {
             match self.state {
@@ -128,7 +158,7 @@ impl Widget for Checkbox {
         let text_size = if self.label.is_empty() {
             Size::ZERO
         } else {
-            ctx.measure_text(&self.label, &font)
+            ctx.measure_text(&self.shown_label().0, &font)
         };
         let side = (text_size.height * 0.6).max(24.0);
         self.measured = text_size;
@@ -141,8 +171,12 @@ impl Widget for Checkbox {
 
     fn paint(&self, ctx: &mut PaintCtx) {
         let theme = ctx.theme.clone();
+        let (label, mnemonic) = self.shown_label();
+        let font = FontSpec::new(theme.font_size());
+        let mnemonic = ctx.mnemonic_underline(&label, mnemonic, &font);
         let spec = CheckboxSpec {
-            label: &self.label,
+            label: &label,
+            mnemonic,
             label_size: self.measured,
             state: self.state,
             enabled: ctx.state.enabled,
@@ -162,14 +196,7 @@ impl Widget for Checkbox {
                 key: Key::Space | Key::Enter,
                 ..
             } => {
-                self.toggle();
-                ctx.invalidate();
-                if let Some(ref mut f) = self.on_change {
-                    f(self.state, ctx);
-                }
-                if let Some(ref mut f) = self.on_click {
-                    f(ctx);
-                }
+                self.click(ctx);
                 true
             }
             Event::MouseDown {
@@ -183,14 +210,7 @@ impl Widget for Checkbox {
                 position,
                 button: MouseButton::Left,
             } if ctx.bounds.contains(*position) => {
-                self.toggle();
-                ctx.invalidate();
-                if let Some(ref mut f) = self.on_change {
-                    f(self.state, ctx);
-                }
-                if let Some(ref mut f) = self.on_click {
-                    f(ctx);
-                }
+                self.click(ctx);
                 true
             }
             _ => false,
@@ -198,6 +218,17 @@ impl Widget for Checkbox {
     }
 
     fn focusable(&self) -> bool {
+        true
+    }
+
+    fn mnemonic(&self) -> Option<char> {
+        self.shown_label().1.map(|(_, letter)| letter)
+    }
+
+    /// Focuses the box and toggles it, as a click does.
+    fn activate_mnemonic(&mut self, ctx: &mut EventCtx) -> bool {
+        ctx.request_focus();
+        self.click(ctx);
         true
     }
 

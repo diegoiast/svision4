@@ -76,6 +76,7 @@ pub use theme::{
     ImageViewSpec, InputButton, InputButtonKind, Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics,
     SliderSpec, SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose, TabOrientation, TabSpec, Theme, TooltipSpec, MenuItemSpec,
     MnemonicDisplay, MenuMetrics, ToolBarMetrics, draw_button, draw_check_mark, draw_menu_item_text,
+    draw_text_with_mnemonic,
 };
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;

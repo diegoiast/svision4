@@ -156,7 +156,15 @@ impl Theme for PlasmaTheme {
             let color = if spec.enabled { p.text } else { p.text_muted };
             let x = rect.x + (rect.width - spec.text_size.width) * 0.5;
             let y = rect.y + (rect.height - spec.text_size.height) * 0.5;
-            rasterizer.draw_text(spec.text, Point::new(x, y), &spec.font, color);
+            crate::theme::draw_text_with_mnemonic(
+                rasterizer,
+                spec.text,
+                Point::new(x, y),
+                spec.text_size.height,
+                &spec.font,
+                color,
+                spec.mnemonic,
+            );
             return;
         }
         let push = ButtonSpec {
@@ -191,6 +199,7 @@ impl Theme for PlasmaTheme {
     ) {
         let RadioButtonSpec {
             label,
+            mnemonic,
             label_size,
             checked,
             enabled,
@@ -247,7 +256,15 @@ impl Theme for PlasmaTheme {
             } else {
                 self.text_muted()
             };
-            rasterizer.draw_text(label, Point::new(text_x, text_y), &font, color);
+            crate::theme::draw_text_with_mnemonic(
+                rasterizer,
+                label,
+                Point::new(text_x, text_y),
+                label_size.height,
+                &font,
+                color,
+                mnemonic,
+            );
         }
         if enabled && focused {
             draw_dotted_rect(rasterizer, rect, self.focus(), 1.0);

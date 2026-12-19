@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use crate::{
     action::parse_mnemonic,
     impl_widget_any,
-    theme::{LabelSpec, MnemonicDisplay},
+    theme::LabelSpec,
     ui::{Ui, WidgetId},
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
     Color, Event, FontSpec, MouseButton, Size, SizePolicy, SizePolicy2D, TextAlign,
@@ -154,16 +154,7 @@ impl Widget for Label {
     fn paint(&self, ctx: &mut PaintCtx) {
         let font = self.font(ctx.theme.font_size());
         let (text, mnemonic) = self.shown_text();
-        let underlined = match ctx.theme.menu_metrics().mnemonics {
-            MnemonicDisplay::Always => true,
-            MnemonicDisplay::WithAlt => ctx.ui.modifiers().alt,
-            MnemonicDisplay::Never => false,
-        };
-        let mnemonic = mnemonic.filter(|_| underlined).map(|(at, letter)| {
-            let before = ctx.ui.measure_text(&text[..at], &font).width;
-            let letter = ctx.ui.measure_text(&letter.to_string(), &font).width;
-            (before, letter)
-        });
+        let mnemonic = ctx.mnemonic_underline(&text, mnemonic, &font);
         let spec = LabelSpec {
             text: &text,
             mnemonic,

@@ -1199,6 +1199,7 @@ impl Widget for TabWidget {
                 let text_size = ctx.ui.measure_text(text, &font);
                 let spec = crate::theme::ButtonSpec {
                     text,
+                    mnemonic: None,
                     text_size,
                     font,
                     enabled: ctx.state.enabled && enabled,

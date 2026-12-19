@@ -66,7 +66,11 @@ pub enum TextAlign {
 /// A push button, as drawn by [`Theme::draw_button`].
 #[derive(Clone, Debug)]
 pub struct ButtonSpec<'a> {
+    /// The text, without the mnemonic marker.
     pub text: &'a str,
+    /// Where under the text the mnemonic's underline goes, when shown:
+    /// from its left, and how wide ([`draw_text_with_mnemonic`]).
+    pub mnemonic: Option<(f32, f32)>,
     pub text_size: Size,
     pub font: FontSpec,
     pub enabled: bool,
@@ -403,7 +407,35 @@ pub fn draw_button<T: Theme + ?Sized>(
     };
     let x = rect.x + (rect.width - spec.text_size.width) * 0.5;
     let y = rect.y + (rect.height - spec.text_size.height) * 0.5;
-    rasterizer.draw_text(spec.text, Point::new(x, y), &spec.font, text_color);
+    draw_text_with_mnemonic(
+        rasterizer,
+        spec.text,
+        Point::new(x, y),
+        spec.text_size.height,
+        &spec.font,
+        text_color,
+        spec.mnemonic,
+    );
+}
+
+/// Draws `text` at `origin` in `color`, and a line under its mnemonic,
+/// if shown: `mnemonic` is where the letter is from the text's left, and
+/// how wide; `height` the text's. For the labels of buttons, check boxes
+/// and radio buttons ([`ButtonSpec::mnemonic`]).
+pub fn draw_text_with_mnemonic(
+    rasterizer: &mut dyn TextRasterizer,
+    text: &str,
+    origin: Point,
+    height: f32,
+    font: &FontSpec,
+    color: Color,
+    mnemonic: Option<(f32, f32)>,
+) {
+    rasterizer.draw_text(text, origin, font, color);
+    if let Some((offset, width)) = mnemonic {
+        let underline_y = (origin.y + height - 2.0).round();
+        rasterizer.fill_rect(Rect::new(origin.x + offset, underline_y, width, 1.0), color);
+    }
 }
 
 /// Draws a menu item's title and shortcut in `rect` with `color` and
@@ -756,8 +788,11 @@ impl CheckState {
 /// A check box, as drawn by [`Theme::draw_checkbox`].
 #[derive(Clone, Copy, Debug)]
 pub struct CheckboxSpec<'a> {
-    /// The label drawn next to the box.
+    /// The label drawn next to the box, without the mnemonic marker.
     pub label: &'a str,
+    /// Where under the label the mnemonic's underline goes, when shown:
+    /// from its left, and how wide ([`draw_text_with_mnemonic`]).
+    pub mnemonic: Option<(f32, f32)>,
     /// The measured size of the label.
     pub label_size: Size,
     /// The check state.
@@ -773,8 +808,11 @@ pub struct CheckboxSpec<'a> {
 /// A radio button, as drawn by [`Theme::draw_radio_button`].
 #[derive(Clone, Copy, Debug)]
 pub struct RadioButtonSpec<'a> {
-    /// The label drawn next to the mark.
+    /// The label drawn next to the mark, without the mnemonic marker.
     pub label: &'a str,
+    /// Where under the label the mnemonic's underline goes, when shown:
+    /// from its left, and how wide ([`draw_text_with_mnemonic`]).
+    pub mnemonic: Option<(f32, f32)>,
     /// The measured size of the label.
     pub label_size: Size,
     /// Whether the button is selected.
@@ -862,6 +900,7 @@ pub trait Theme {
     ) {
         let CheckboxSpec {
             label,
+            mnemonic,
             label_size,
             state,
             enabled,
@@ -933,7 +972,15 @@ pub trait Theme {
             } else {
                 self.text_muted()
             };
-            rasterizer.draw_text(label, Point::new(text_x, text_y), &font, color);
+            draw_text_with_mnemonic(
+                rasterizer,
+                label,
+                Point::new(text_x, text_y),
+                label_size.height,
+                &font,
+                color,
+                mnemonic,
+            );
         }
     }
 

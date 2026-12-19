@@ -167,6 +167,30 @@ pub struct PaintCtx<'a> {
     pub state: WidgetState,
 }
 
+impl PaintCtx<'_> {
+    /// Where under `text` (as shown) the line under its mnemonic goes, from
+    /// its left and how wide, if the theme shows mnemonics now
+    /// ([`MnemonicDisplay`](crate::MnemonicDisplay)): `mnemonic` is where
+    /// it is in `text` and the letter, as
+    /// [`parse_mnemonic`](crate::action::parse_mnemonic) gives them.
+    pub fn mnemonic_underline(
+        &self,
+        text: &str,
+        mnemonic: Option<(usize, char)>,
+        font: &FontSpec,
+    ) -> Option<(f32, f32)> {
+        let shown = match self.theme.menu_metrics().mnemonics {
+            crate::MnemonicDisplay::Always => true,
+            crate::MnemonicDisplay::WithAlt => self.ui.modifiers().alt,
+            crate::MnemonicDisplay::Never => false,
+        };
+        let (at, _) = mnemonic.filter(|_| shown)?;
+        let before = self.ui.measure_text(&text[..at], font).width;
+        let letter = text[at..].chars().next()?.to_string();
+        Some((before, self.ui.measure_text(&letter, font).width))
+    }
+}
+
 /// Context passed to [`Widget::event`].
 pub struct EventCtx {
     pub(crate) ui: Ui,
@@ -301,6 +325,15 @@ pub trait Widget: Any {
     /// what it is for (a label focuses its buddy). Returns whether it did.
     fn activate_mnemonic(&mut self, _ctx: &mut EventCtx) -> bool {
         false
+    }
+
+    /// The widget's type, without its module path (`Checkbox`): for
+    /// messages about it, such as a key two widgets want.
+    fn type_name(&self) -> &'static str {
+        let name = std::any::type_name::<Self>();
+        // Before any generic arguments, the last segment.
+        let base = name.split('<').next().unwrap_or(name);
+        base.rsplit("::").next().unwrap_or(base)
     }
 
     /// The widget this one wraps ([`WidgetWrapper`]), if any: found by

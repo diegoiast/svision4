@@ -1846,6 +1846,8 @@ impl Ui {
     /// Runs the action a key press is the shortcut of, or the program's
     /// action it is the mnemonic of (a widget's work only in menus).
     fn run_shortcut(&self, key: Key, modifiers: Modifiers) -> bool {
+        #[cfg(debug_assertions)]
+        self.log_key_collision(key, modifiers);
         self.run_action(|action| action.matches_shortcut(key, modifiers))
             || self.run_program_action(|action| action.matches_mnemonic(key, modifiers))
             || self.run_widget_mnemonic(key, modifiers)
@@ -1855,11 +1857,22 @@ impl Ui {
     /// mnemonic ([`Widget::mnemonic`]) is Alt and the key pressed.
     // FIXME: "run" is it the best verb?
     fn run_widget_mnemonic(&self, key: Key, modifiers: Modifiers) -> bool {
+        for id in self.mnemonic_widgets(key, modifiers) {
+            if self.with_widget(id, |widget, ctx| widget.activate_mnemonic(ctx)) == Some(true) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The shown and enabled widgets, in tree order, whose mnemonic
+    /// ([`Widget::mnemonic`]) is Alt and the key pressed.
+    fn mnemonic_widgets(&self, key: Key, modifiers: Modifiers) -> Vec<WidgetId> {
         let Key::Character(pressed) = key else {
-            return false;
+            return Vec::new();
         };
         if modifiers != Modifiers::ALT {
-            return false;
+            return Vec::new();
         }
         let candidates = {
             let inner = self.inner.borrow();
@@ -1877,16 +1890,102 @@ impl Ui {
             }
             found
         };
-        for id in candidates {
-            let handle = WidgetHandle::new(self.clone(), id);
-            if !handle.is_shown() || !handle.is_enabled() {
-                continue;
-            }
-            if self.with_widget(id, |widget, ctx| widget.activate_mnemonic(ctx)) == Some(true) {
-                return true;
+        candidates
+            .into_iter()
+            .filter(|id| {
+                let handle = WidgetHandle::new(self.clone(), *id);
+                handle.is_shown() && handle.is_enabled()
+            })
+            .collect()
+    }
+
+    /// Everything a key press may go to, in the order it is offered: the
+    /// focus chain's actions it is the shortcut of, then the program's, the
+    /// program's actions it is the mnemonic of, the widgets it is the
+    /// mnemonic of. Only those that can take it now: enabled and shown.
+    fn key_claimants(&self, key: Key, modifiers: Modifiers) -> Vec<String> {
+        // Its title, id and shortcuts: `"Focus Next" (focus.next, Tab)`.
+        let describe = |action: &crate::Action| {
+            let mut about = vec![action.id().to_string()];
+            about.extend(action.shortcut_list().iter().map(ToString::to_string));
+            format!("\"{}\" ({})", action.label(), about.join(", "))
+        };
+        let widget_name = |id: WidgetId| {
+            let inner = self.inner.borrow();
+            let name = inner
+                .widgets
+                .get(&id)
+                .map_or("?", |widget| widget.type_name());
+            let rect = inner
+                .nodes
+                .get(&id)
+                .map(|node| node.rect)
+                .unwrap_or(Rect::ZERO);
+            format!(
+                "{name} #{} at {},{} {}x{}",
+                id.0, rect.x, rect.y, rect.width, rect.height
+            )
+        };
+        let usable = |action: &crate::Action| action.is_enabled() && action.is_visible();
+        let mut claimants = Vec::new();
+        for id in self.action_chain() {
+            let actions = {
+                let inner = self.inner.borrow();
+                let added = inner.nodes.get(&id).map(|node| node.actions.clone());
+                let own = inner.widgets.get(&id).map(|widget| widget.actions());
+                added
+                    .into_iter()
+                    .flatten()
+                    .chain(own.into_iter().flatten())
+                    .collect::<Vec<_>>()
+            };
+            for action in actions {
+                if usable(&action) && action.matches_shortcut(key, modifiers) {
+                    let owner = widget_name(id);
+                    claimants.push(format!(
+                        "shortcut of {owner}'s action {}",
+                        describe(&action)
+                    ));
+                }
             }
         }
-        false
+        let program = self.inner.borrow().actions.clone();
+        for action in &program {
+            if usable(action) && action.matches_shortcut(key, modifiers) {
+                claimants.push(format!(
+                    "shortcut of the window's action {}",
+                    describe(action)
+                ));
+            }
+        }
+        for action in &program {
+            if usable(action) && action.matches_mnemonic(key, modifiers) {
+                claimants.push(format!(
+                    "mnemonic of the window's action {}",
+                    describe(action)
+                ));
+            }
+        }
+        for id in self.mnemonic_widgets(key, modifiers) {
+            claimants.push(format!("mnemonic of {}", widget_name(id)));
+        }
+        claimants
+    }
+
+    /// Debug builds: a key press more than one thing wants is printed, with
+    /// all of them, the first being the one that gets it (a widget's
+    /// mnemonic that does nothing lets the next have it).
+    #[cfg(debug_assertions)]
+    fn log_key_collision(&self, key: Key, modifiers: Modifiers) {
+        let claimants = self.key_claimants(key, modifiers);
+        if claimants.len() < 2 {
+            return;
+        }
+        let pressed = crate::Shortcut::new(modifiers, key);
+        eprintln!("svision: {pressed} collides, the first takes it:");
+        for (index, claimant) in claimants.iter().enumerate() {
+            eprintln!("svision:   {}. {claimant}", index + 1);
+        }
     }
 }
 
@@ -2410,6 +2509,9 @@ fn process_auto_repeat_node(ui: &Ui, id: WidgetId, now: Instant, next: &mut Opti
         if let Some(deadline) = button.auto_repeat_tick(&mut ctx, now) {
             handled_deadline = Some(deadline);
         }
+        if let Some(deadline) = button.click_animation_tick(&mut ctx, now) {
+            handled_deadline = Some(handled_deadline.map_or(deadline, |d| d.min(deadline)));
+        }
     }
     if let Some(scrollbar) = widget.find_mut::<crate::ScrollBar>() {
         if let Some(deadline) = scrollbar.auto_repeat_tick(&mut ctx, now) {
@@ -2462,5 +2564,99 @@ fn process_auto_repeat_children(
 ) {
     for child in children {
         process_auto_repeat_node(ui, child, now, next);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Action, Checkbox, Column, Shortcut};
+
+    /// A window with a check box marked `label`.
+    fn window(label: &str) -> (Ui, WidgetHandle) {
+        let ui = Ui::new();
+        ui.set_size(Size::new(300.0, 200.0));
+        let column = ui.set_root(Column::new());
+        let check = ui.add_child(&column, Checkbox::new(label));
+        ui.layout();
+        (ui, check)
+    }
+
+    #[test]
+    fn a_key_one_thing_wants_has_one_claimant() {
+        let (ui, _) = window("&Wrap");
+        let claimants = ui.key_claimants(Key::Character('w'), Modifiers::ALT);
+        assert_eq!(claimants.len(), 1, "{claimants:?}");
+        assert!(
+            claimants[0].starts_with("mnemonic of Checkbox #"),
+            "{claimants:?}"
+        );
+    }
+
+    #[test]
+    fn the_claimants_come_in_the_order_they_get_the_key() {
+        let (ui, check) = window("Enable &notifications");
+        ui.add_action(
+            Action::new("demo.new", "New")
+                .shortcut(Shortcut::new(Modifiers::ALT, Key::Character('n'))),
+        );
+        ui.add_action(Action::new("demo.notes", "&Notes"));
+        check.add_action(
+            Action::new("check.toggle", "Toggle")
+                .shortcut(Shortcut::new(Modifiers::ALT, Key::Character('n'))),
+        );
+        ui.set_focus(Some(check.id()));
+        let claimants = ui.key_claimants(Key::Character('n'), Modifiers::ALT);
+        let starts = [
+            "shortcut of Checkbox #",
+            "shortcut of the window's action \"New\" (demo.new, Alt+N)",
+            "mnemonic of the window's action \"Notes\" (demo.notes)",
+            "mnemonic of Checkbox #",
+        ];
+        assert_eq!(claimants.len(), starts.len(), "{claimants:?}");
+        for (claimant, start) in claimants.iter().zip(starts) {
+            assert!(claimant.starts_with(start), "{claimant} / {start}");
+        }
+        assert!(
+            claimants[0].ends_with("action \"Toggle\" (check.toggle, Alt+N)"),
+            "{claimants:?}"
+        );
+    }
+
+    #[test]
+    fn disabled_and_hidden_ones_are_no_claimants() {
+        let (ui, check) = window("Enable &notifications");
+        check.set_enabled(false);
+        let claimants = ui.key_claimants(Key::Character('n'), Modifiers::ALT);
+        assert!(claimants.is_empty(), "{claimants:?}");
+        check.set_enabled(true);
+        check.set_visible(false);
+        let claimants = ui.key_claimants(Key::Character('n'), Modifiers::ALT);
+        assert!(claimants.is_empty(), "{claimants:?}");
+    }
+
+    #[test]
+    fn the_windows_own_actions_take_tab_not_letters() {
+        let (ui, _) = window("x");
+        for letter in 'a'..='z' {
+            let claimants = ui.key_claimants(Key::Character(letter), Modifiers::ALT);
+            assert!(claimants.is_empty(), "Alt+{letter}: {claimants:?}");
+        }
+        let claimants = ui.key_claimants(Key::Tab, Modifiers::NONE);
+        assert_eq!(
+            claimants,
+            ["shortcut of the window's action \"Focus Next\" (focus.next, Tab)"]
+        );
+        let claimants = ui.key_claimants(Key::Tab, Modifiers::SHIFT);
+        assert_eq!(
+            claimants,
+            ["shortcut of the window's action \"Focus Previous\" (focus.previous, Shift+Tab)"]
+        );
+    }
+
+    #[test]
+    fn the_type_name_has_no_module_path() {
+        let (_, check) = window("x");
+        assert_eq!(check.with(|widget| widget.type_name()), Some("Checkbox"));
     }
 }

@@ -339,7 +339,7 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, incr
 
     ui.add_child(
         &tab,
-        Checkbox::new("Enable notifications")
+        Checkbox::new("Enable &notifications")
             .selected(true)
             .on_change(|state, _ctx| {
                 eprintln!("[demo] notifications checkbox: {state:?}");
@@ -367,13 +367,13 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, incr
     );
     ui.add_child(
         &scheme,
-        RadioButton::new("Light")
+        RadioButton::new("&Light")
             .id("light")
             .selected(!themes.dark.get()),
     );
     ui.add_child(
         &scheme,
-        RadioButton::new("Dark")
+        RadioButton::new("&Dark")
             .id("dark")
             .selected(themes.dark.get()),
     );

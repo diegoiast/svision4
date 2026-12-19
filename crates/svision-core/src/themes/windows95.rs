@@ -703,16 +703,26 @@ impl Theme for Windows95Theme {
         let x = rect.x + ((rect.width - spec.text_size.width) * 0.5).round();
         let y = rect.y + ((rect.height - spec.text_size.height) * 0.5).round();
         let (text, font) = (spec.text, &spec.font);
+        let height = spec.text_size.height;
+        let mut draw = |origin: Point, color: Color| {
+            crate::theme::draw_text_with_mnemonic(
+                rasterizer,
+                text,
+                origin,
+                height,
+                font,
+                color,
+                spec.mnemonic,
+            );
+        };
         if !spec.enabled {
             // Engraved: a white copy a pixel down and right, the grey over it.
-            let below = Point::new(x + 1.0, y + 1.0);
-            rasterizer.draw_text(text, below, font, p.frame_highlight);
-            rasterizer.draw_text(text, Point::new(x, y), font, p.text_muted);
+            draw(Point::new(x + 1.0, y + 1.0), p.frame_highlight);
+            draw(Point::new(x, y), p.text_muted);
         } else if pressed || checked {
-            let pushed = Point::new(x + 1.0, y + 1.0);
-            rasterizer.draw_text(text, pushed, font, p.text_pressed);
+            draw(Point::new(x + 1.0, y + 1.0), p.text_pressed);
         } else {
-            rasterizer.draw_text(text, Point::new(x, y), font, p.text);
+            draw(Point::new(x, y), p.text);
         }
     }
 
@@ -831,6 +841,7 @@ impl Theme for Windows95Theme {
     ) {
         let RadioButtonSpec {
             label,
+            mnemonic,
             label_size,
             checked,
             enabled,
@@ -880,7 +891,15 @@ impl Theme for Windows95Theme {
             } else {
                 self.text_muted()
             };
-            rasterizer.draw_text(label, Point::new(text_x, text_y), &font, color);
+            crate::theme::draw_text_with_mnemonic(
+                rasterizer,
+                label,
+                Point::new(text_x, text_y),
+                label_size.height,
+                &font,
+                color,
+                mnemonic,
+            );
         }
 
         // Windows 95 does not use a dotted focus frame.

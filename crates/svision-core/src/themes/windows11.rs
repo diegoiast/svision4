@@ -286,6 +286,7 @@ impl Theme for Windows11Theme {
     ) {
         let RadioButtonSpec {
             label,
+            mnemonic,
             label_size,
             checked,
             enabled,
@@ -352,7 +353,15 @@ impl Theme for Windows11Theme {
             } else {
                 self.text_muted()
             };
-            rasterizer.draw_text(label, Point::new(text_x, text_y), &font, color);
+            crate::theme::draw_text_with_mnemonic(
+                rasterizer,
+                label,
+                Point::new(text_x, text_y),
+                label_size.height,
+                &font,
+                color,
+                mnemonic,
+            );
         }
 
         // Dotted focus frame on Windows themes (non-zero radius).

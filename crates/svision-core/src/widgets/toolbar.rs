@@ -105,7 +105,7 @@ pub struct ToolButton {
 
 impl ToolButton {
     pub fn new(action: Action) -> Self {
-        let button = Button::new(action.label())
+        let button = Button::new(escape_ampersands(&action.label()))
             .flat(true)
             .takes_focus(false)
             .min_height(0.0)
@@ -137,7 +137,8 @@ impl ToolButton {
         self.button
             .set_padding(Insets::symmetric(padding.width, padding.height));
         self.button.set_min_height(metrics.button_min_height);
-        self.button.set_text(self.action.label());
+        self.button
+            .set_text(escape_ampersands(&self.action.label()));
     }
 }
 
@@ -195,4 +196,10 @@ impl Widget for ToolSeparator {
     }
 
     impl_widget_any!();
+}
+
+/// `text` with each `&` doubled: shown as written, not taken by the
+/// button for a mnemonic (the action has its own, in the window).
+fn escape_ampersands(text: &str) -> String {
+    text.replace('&', "&&")
 }
