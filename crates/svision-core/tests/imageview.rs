@@ -59,6 +59,11 @@ fn fit_down_shrinks_large_images_only() {
     assert_eq!(scale(&view), 1.0, "small images keep their size");
 }
 
+/// Helper: how thick the default theme's scroll bars are.
+fn bar() -> f32 {
+    Ui::new().theme().scrollbar_thickness()
+}
+
 fn view_small() -> (Ui, TypedWidgetHandle<ImageView>) {
     view(Size::new(202.0, 202.0), image(50, 20), Zoom::FitDown)
 }
@@ -192,10 +197,11 @@ fn keys_zoom_and_fit() {
 fn zooming_in_keeps_the_middle_in_place() {
     let (_ui, view) = view(Size::new(202.0, 202.0), image(400, 400), Zoom::Fixed(1.0));
     view.edit(|v| v.scroll_to(Point::new(100.0, 100.0)));
-    // Inside the frame, less both scroll bars: 172 wide from x = 1.
-    let middle = 1.0 + 172.0 / 2.0;
+    // Inside the frame, less both scroll bars, from x = 1.
+    let shown = 200.0 - bar();
+    let middle = 1.0 + shown / 2.0;
     let before = (middle - image_rect(&view).x) / scale(&view);
-    assert_eq!(before, 186.0);
+    assert_eq!(before, 100.0 + shown / 2.0);
     view.edit(|v| v.zoom_in());
     let after = (middle - image_rect(&view).x) / scale(&view);
     assert!((after - before).abs() < 0.01, "{after}");
@@ -293,6 +299,8 @@ fn the_image_is_painted_where_it_shows() {
 #[test]
 fn scroll_bars_appear_only_when_needed() {
     let mut scroller = Scroller::new();
+    // As a theme would say.
+    scroller.set_scrollbar_thickness(28.0);
     scroller.set_content_size(Size::new(100.0, 100.0));
     scroller.arrange(Rect::new(0.0, 0.0, 200.0, 200.0));
     assert_eq!(scroller.scrollbar_rects(), (None, None));
@@ -357,9 +365,10 @@ fn no_checkerboard_under_an_opaque_image() {
 #[test]
 fn the_checkerboard_shows_through_transparent_images() {
     let clear = Image::filled(400, 400, Color::TRANSPARENT);
+    let shown = 200.0 - bar();
     assert_eq!(
         checkerboards(clear, Zoom::Fixed(1.0)),
-        [Rect::new(1.0, 1.0, 172.0, 172.0)]
+        [Rect::new(1.0, 1.0, shown, shown)]
     );
 }
 
@@ -368,7 +377,7 @@ fn no_background_is_painted_under_the_image() {
     let (ui, view) = view(Size::new(202.0, 202.0), image(400, 400), Zoom::Fixed(1.0));
     let viewport = view
         .with(|v: &ImageView| v.image_rect())
-        .intersect(Rect::new(1.0, 1.0, 172.0, 172.0))
+        .intersect(Rect::new(1.0, 1.0, 200.0 - bar(), 200.0 - bar()))
         .unwrap();
     let mut painter = ImageRecorder::default();
     ui.paint(&mut painter);

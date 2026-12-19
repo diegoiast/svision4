@@ -12,7 +12,6 @@ pub use crate::theme::Orientation;
 
 // FIXME: hardcoded values, move tp theme
 const DEFAULT_LENGTH: f32 = 100.0;
-const DEFAULT_THICKNESS: f32 = 16.0;
 const MIN_THUMB_SIZE: f32 = 20.0;
 
 type ChangeHandler = Box<dyn FnMut(f32)>;
@@ -25,7 +24,9 @@ pub struct ScrollBar {
     step_small: f32,
     step_page: f32,
     length: f32,
-    thickness: f32,
+    /// The theme's [`scrollbar_thickness`](crate::Theme::scrollbar_thickness),
+    /// as of the last measure, paint or event.
+    thickness: std::cell::Cell<f32>,
     dragging: bool,
     drag_start_mouse: f32,
     drag_start_value: f32,
@@ -55,7 +56,7 @@ impl ScrollBar {
             step_small: 1.0,
             step_page: 10.0,
             length: DEFAULT_LENGTH,
-            thickness: DEFAULT_THICKNESS,
+            thickness: std::cell::Cell::new(crate::theme::SCROLLBAR_THICKNESS),
             dragging: false,
             drag_start_mouse: 0.0,
             drag_start_value: 0.0,
@@ -128,11 +129,6 @@ impl ScrollBar {
 
     pub fn length(mut self, length: f32) -> Self {
         self.length = length;
-        self
-    }
-
-    pub fn thickness(mut self, thickness: f32) -> Self {
-        self.thickness = thickness;
         self
     }
 
@@ -238,7 +234,7 @@ impl ScrollBar {
     /// the theme has no buttons.
     fn button_size(&self) -> f32 {
         if self.buttons.get() {
-            self.thickness
+            self.thickness.get()
         } else {
             0.0
         }
@@ -279,18 +275,19 @@ impl ScrollBar {
 
     pub fn track_rect(&self, bounds: Rect) -> Rect {
         let size = self.button_size();
+        let thickness = self.thickness.get();
         if self.is_horizontal() {
             Rect::new(
                 bounds.x + size,
-                bounds.y + (bounds.height - self.thickness) * 0.5,
+                bounds.y + (bounds.height - thickness) * 0.5,
                 (bounds.width - size * 2.0).max(0.0),
-                self.thickness,
+                thickness,
             )
         } else {
             Rect::new(
-                bounds.x + (bounds.width - self.thickness) * 0.5,
+                bounds.x + (bounds.width - thickness) * 0.5,
                 bounds.y + size,
-                self.thickness,
+                thickness,
                 (bounds.height - size * 2.0).max(0.0),
             )
         }
@@ -340,27 +337,30 @@ impl Widget for ScrollBar {
         }
     }
 
-    fn measure(&mut self, _ctx: &mut MeasureCtx, available: Size) -> Size {
+    fn measure(&mut self, ctx: &mut MeasureCtx, available: Size) -> Size {
+        let thickness = ctx.theme().scrollbar_thickness();
+        self.thickness.set(thickness);
         if self.is_horizontal() {
             let width = if available.width.is_finite() && available.width > 0.0 {
                 available.width
             } else {
                 self.length
             };
-            Size::new(width, self.thickness)
+            Size::new(width, thickness)
         } else {
             let height = if available.height.is_finite() && available.height > 0.0 {
                 available.height
             } else {
                 self.length
             };
-            Size::new(self.thickness, height)
+            Size::new(thickness, height)
         }
     }
 
     fn paint(&self, ctx: &mut PaintCtx) {
         let theme = ctx.theme.clone();
         self.buttons.set(theme.scrollbar_buttons());
+        self.thickness.set(theme.scrollbar_thickness());
         let bounds = ctx.bounds;
         let spec = ScrollBarSpec {
             orientation: self.orientation,
@@ -382,6 +382,7 @@ impl Widget for ScrollBar {
 
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {
         self.buttons.set(ctx.theme().scrollbar_buttons());
+        self.thickness.set(ctx.theme().scrollbar_thickness());
         match event {
             Event::CursorMoved { position } if ctx.bounds.contains(*position) => {
                 if !self.dragging {

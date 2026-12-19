@@ -21,9 +21,6 @@ use crate::{
     Event, Instant, MouseButton, Orientation, Point, Rect, ScrollBar, Size,
 };
 
-/// How thick the scroll bars are.
-// FIXME: the theme should say, as for ScrollBar itself.
-const THICKNESS: f32 = 28.0;
 /// How far one notch of the wheel scrolls, by default.
 const LINE_STEP: f32 = 40.0;
 
@@ -42,6 +39,9 @@ pub struct Scroller {
     /// The bar under the pointer.
     hovered: Option<Orientation>,
     line_step: f32,
+    /// The theme's [`scrollbar_thickness`](crate::Theme::scrollbar_thickness):
+    /// [`set_scrollbar_thickness`](Self::set_scrollbar_thickness).
+    thickness: f32,
 }
 
 impl Default for Scroller {
@@ -57,13 +57,14 @@ impl Scroller {
             offset: Point::ZERO,
             bounds: Rect::ZERO,
             viewport: Rect::ZERO,
-            vertical: ScrollBar::vertical().thickness(THICKNESS),
-            horizontal: ScrollBar::horizontal().thickness(THICKNESS),
+            vertical: ScrollBar::vertical(),
+            horizontal: ScrollBar::horizontal(),
             show_vertical: false,
             show_horizontal: false,
             held: None,
             hovered: None,
             line_step: LINE_STEP,
+            thickness: crate::theme::SCROLLBAR_THICKNESS,
         }
     }
 
@@ -71,6 +72,13 @@ impl Scroller {
     pub fn line_step(mut self, step: f32) -> Self {
         self.line_step = step;
         self
+    }
+
+    /// How thick the bars are: the theme's
+    /// [`scrollbar_thickness`](crate::Theme::scrollbar_thickness), which
+    /// the widget passes on before it [`arrange`](Self::arrange)s.
+    pub fn set_scrollbar_thickness(&mut self, thickness: f32) {
+        self.thickness = thickness;
     }
 
     pub fn content_size(&self) -> Size {
@@ -91,18 +99,18 @@ impl Scroller {
         let mut vertical = !fits(self.content.height, bounds.height);
         let horizontal = !fits(
             self.content.width,
-            bounds.width - if vertical { THICKNESS } else { 0.0 },
+            bounds.width - if vertical { self.thickness } else { 0.0 },
         );
         if horizontal && !vertical {
-            vertical = !fits(self.content.height, bounds.height - THICKNESS);
+            vertical = !fits(self.content.height, bounds.height - self.thickness);
         }
         self.show_vertical = vertical;
         self.show_horizontal = horizontal;
         self.viewport = Rect::new(
             bounds.x,
             bounds.y,
-            (bounds.width - if vertical { THICKNESS } else { 0.0 }).max(0.0),
-            (bounds.height - if horizontal { THICKNESS } else { 0.0 }).max(0.0),
+            (bounds.width - if vertical { self.thickness } else { 0.0 }).max(0.0),
+            (bounds.height - if horizontal { self.thickness } else { 0.0 }).max(0.0),
         );
         self.clamp();
     }
@@ -158,13 +166,13 @@ impl Scroller {
 
     /// The visible bars' rectangles.
     pub fn scrollbar_rects(&self) -> (Option<Rect>, Option<Rect>) {
-        let b = self.bounds;
+        let (b, thickness) = (self.bounds, self.thickness);
         let vertical = self
             .show_vertical
-            .then(|| Rect::new(b.right() - THICKNESS, b.y, THICKNESS, self.viewport.height));
+            .then(|| Rect::new(b.right() - thickness, b.y, thickness, self.viewport.height));
         let horizontal = self
             .show_horizontal
-            .then(|| Rect::new(b.x, b.bottom() - THICKNESS, self.viewport.width, THICKNESS));
+            .then(|| Rect::new(b.x, b.bottom() - thickness, self.viewport.width, thickness));
         (vertical, horizontal)
     }
 

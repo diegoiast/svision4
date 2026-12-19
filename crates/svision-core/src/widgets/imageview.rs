@@ -409,8 +409,10 @@ impl Widget for ImageView {
         MIN_SIZE
     }
 
-    fn arrange(&mut self, _ctx: &mut ArrangeCtx, bounds: Rect) {
+    fn arrange(&mut self, ctx: &mut ArrangeCtx, bounds: Rect) {
         self.bounds = bounds;
+        let thickness = ctx.theme().scrollbar_thickness();
+        self.scroller.set_scrollbar_thickness(thickness);
         self.relayout();
     }
 

@@ -12,7 +12,6 @@ use crate::{
 // FIXME: hardcoded values need to be on the theme
 const ITEM_HEIGHT: f32 = 32.0;
 const DEFAULT_HEIGHT: f32 = 120.0;
-const SCROLLBAR_WIDTH: f32 = 16.0;
 /// How far a notch of the wheel scrolls.
 const WHEEL_STEP: f32 = 24.0;
 
@@ -244,12 +243,14 @@ impl Widget for ListView {
             max_text_width = max_text_width.max(size.width);
         }
         Size::new(
-            (max_text_width + 24.0 + SCROLLBAR_WIDTH).max(self.min_width),
+            (max_text_width + 24.0 + theme.scrollbar_thickness()).max(self.min_width),
             ITEM_HEIGHT,
         )
     }
 
-    fn arrange(&mut self, _ctx: &mut ArrangeCtx, bounds: Rect) {
+    fn arrange(&mut self, ctx: &mut ArrangeCtx, bounds: Rect) {
+        let thickness = ctx.theme().scrollbar_thickness();
+        self.scroller.set_scrollbar_thickness(thickness);
         self.scroller.arrange(bounds);
     }
 
@@ -274,8 +275,12 @@ impl Widget for ListView {
 
         let content_height = self.content_height();
         let scrollable = content_height > viewport_height + 0.5;
-        let width = (max_text_width + 24.0 + if scrollable { SCROLLBAR_WIDTH } else { 0.0 })
-            .max(self.min_width);
+        let bar = if scrollable {
+            theme.scrollbar_thickness()
+        } else {
+            0.0
+        };
+        let width = (max_text_width + 24.0 + bar).max(self.min_width);
         let width = if available.width.is_finite() {
             width.min(available.width).max(0.0)
         } else {

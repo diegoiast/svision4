@@ -878,6 +878,9 @@ impl BaseTheme {
     }
 }
 
+/// [`Theme::scrollbar_thickness`] unless a theme says otherwise.
+pub(crate) const SCROLLBAR_THICKNESS: f32 = 16.0;
+
 /// The look of the user interface.
 ///
 /// This is the base of the theme hierarchy. It declares how each control is
@@ -2182,6 +2185,12 @@ pub trait Theme {
     /// the handle travels the whole length.
     fn scrollbar_buttons(&self) -> bool {
         true
+    }
+
+    /// How thick scroll bars are: a vertical one's width, a horizontal
+    /// one's height. Their arrow buttons are squares this wide.
+    fn scrollbar_thickness(&self) -> f32 {
+        SCROLLBAR_THICKNESS
     }
 
     /// Draws a scroll bar.

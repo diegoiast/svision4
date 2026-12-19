@@ -182,6 +182,11 @@ impl Theme for GnomeTheme {
         false
     }
 
+    /// Adwaita's thin strip, as in svision3.
+    fn scrollbar_thickness(&self) -> f32 {
+        6.0
+    }
+
     /// Adwaita's scroll bar: a thin rounded strip down the middle of the
     /// bar, the handle in translucent text colour (the accent when the
     /// pointer is over it).
