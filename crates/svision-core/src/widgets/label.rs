@@ -1,6 +1,10 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::json::{
+    color_to_json, f32_to_json, size_policy_from_json, size_policy_to_json, JsonName, JsonObject,
+    JsonRead, WidgetLoader,
+};
 use std::borrow::Cow;
 
 use crate::{
@@ -31,6 +35,26 @@ pub struct Label {
 }
 
 impl Label {
+    /// Made from Export to JSON ([`crate::json`]): without its buddy.
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let mut label = Self::new(json.get_str("text").unwrap_or_default());
+        label.font_size = json.get_f32("font_size");
+        if let Some(bold) = json.get_bool("bold") {
+            label.bold = bold;
+        }
+        label.color = json.get_color("color");
+        if let Some(muted) = json.get_bool("muted") {
+            label.muted = muted;
+        }
+        if let Some(align) = json.get_name("align") {
+            label.align = align;
+        }
+        if let Some(policy) = size_policy_from_json(json) {
+            label.size_policy = policy;
+        }
+        label
+    }
+
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
@@ -139,6 +163,22 @@ impl Label {
 }
 
 impl Widget for Label {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        json.insert("text".into(), self.text.clone().into());
+        if let Some(size) = self.font_size {
+            json.insert("font_size".into(), f32_to_json(size));
+        }
+        json.insert("bold".into(), self.bold.into());
+        if let Some(color) = self.color {
+            json.insert("color".into(), color_to_json(color));
+        }
+        json.insert("muted".into(), self.muted.into());
+        json.insert("align".into(), self.align.json_name().into());
+        json.insert("size_policy".into(), size_policy_to_json(self.size_policy));
+        json
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         self.size_policy
     }

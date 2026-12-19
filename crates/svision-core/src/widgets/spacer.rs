@@ -3,6 +3,9 @@
 
 // FIXME: Should we move to layouts subdir?
 
+use crate::json::{
+    f32_to_json, size_policy_from_json, size_policy_to_json, JsonObject, JsonRead, WidgetLoader,
+};
 use crate::{
     impl_widget_any,
     widget::{MeasureCtx, Widget},
@@ -19,6 +22,16 @@ pub struct Spacer {
 }
 
 impl Spacer {
+    /// Made from Export to JSON ([`crate::json`]).
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let mut spacer = Self::new(
+            json.get_f32("width").unwrap_or(0.0),
+            json.get_f32("height").unwrap_or(0.0),
+        );
+        spacer.policy = size_policy_from_json(json);
+        spacer
+    }
+
     pub fn new(width: f32, height: f32) -> Self {
         Self {
             size: Size::new(width, height),
@@ -56,6 +69,16 @@ impl Spacer {
 }
 
 impl Widget for Spacer {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        json.insert("width".into(), f32_to_json(self.size.width));
+        json.insert("height".into(), f32_to_json(self.size.height));
+        if let Some(policy) = self.policy {
+            json.insert("size_policy".into(), size_policy_to_json(policy));
+        }
+        json
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         self.policy
             .unwrap_or(SizePolicy2D::new(SizePolicy::Fixed, SizePolicy::Fixed))

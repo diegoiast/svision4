@@ -1,6 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::json::{f32_to_json, JsonObject, JsonRead, WidgetLoader};
 use crate::{
     impl_widget_any,
     theme::ProgressBarSpec,
@@ -35,6 +36,11 @@ pub struct ProgressBar {
 }
 
 impl ProgressBar {
+    /// Made from Export to JSON ([`crate::json`]).
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        Self::new().value(json.get_f32("value").unwrap_or(0.0))
+    }
+
     /// An empty progress bar.
     pub fn new() -> Self {
         Self::default()
@@ -68,6 +74,12 @@ impl ProgressBar {
 }
 
 impl Widget for ProgressBar {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        json.insert("value".into(), f32_to_json(self.value));
+        json
+    }
+
     /// The progress, in percent.
     fn tooltip(&self) -> Option<String> {
         Some(format!("{:.0}%", self.value * 100.0))

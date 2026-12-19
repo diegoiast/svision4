@@ -211,6 +211,10 @@ impl Ui {
 
     /// Replaces the whole tree with a single root widget.
     pub fn set_root<W: Widget>(&self, widget: W) -> WidgetHandle {
+        self.set_root_boxed(Box::new(widget))
+    }
+
+    pub(crate) fn set_root_boxed(&self, widget: Box<dyn Widget>) -> WidgetHandle {
         let id = {
             let mut inner = self.inner.borrow_mut();
             inner.widgets.clear();
@@ -219,7 +223,7 @@ impl Ui {
             inner.hovered = None;
             inner.capture = None;
             inner.focus = None;
-            let id = alloc_node(&mut inner, Box::new(widget), None);
+            let id = alloc_node(&mut inner, widget, None);
             inner.root = Some(id);
             inner.needs_layout = true;
             inner.dirty = true;
@@ -230,6 +234,14 @@ impl Ui {
 
     /// Adds `child` to `parent` and returns a reference to the new widget.
     pub fn add_child<W: Widget>(&self, parent: &WidgetHandle, child: W) -> WidgetHandle {
+        self.add_child_boxed(parent, Box::new(child))
+    }
+
+    pub(crate) fn add_child_boxed(
+        &self,
+        parent: &WidgetHandle,
+        child: Box<dyn Widget>,
+    ) -> WidgetHandle {
         let id = {
             let mut inner = self.inner.borrow_mut();
             let parent_id = parent.id;
@@ -237,7 +249,7 @@ impl Ui {
                 inner.nodes.contains_key(&parent_id),
                 "cannot add a child to a widget that is no longer in the tree"
             );
-            let id = alloc_node(&mut inner, Box::new(child), Some(parent_id));
+            let id = alloc_node(&mut inner, child, Some(parent_id));
             if let Some(node) = inner.nodes.get_mut(&parent_id) {
                 node.children.push(id);
             }

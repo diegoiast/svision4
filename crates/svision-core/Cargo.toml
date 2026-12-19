@@ -6,6 +6,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+serde_json.workspace = true
 
 # The operating system's image codecs (ImageCodecs::add_platform).
 [target.'cfg(target_os = "linux")'.dependencies]

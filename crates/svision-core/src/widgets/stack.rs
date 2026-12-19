@@ -1,6 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::json::{color_to_json, insets_to_json, JsonName, JsonObject, JsonRead, WidgetLoader};
 use crate::{
     impl_widget_any,
     widget::{ArrangeCtx, MeasureCtx, PaintCtx, Widget},
@@ -25,6 +26,27 @@ pub struct Stack {
 }
 
 impl Stack {
+    /// Made from Export to JSON ([`crate::json`]).
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let mut widget = Self::new();
+        if let Some(padding) = json.get_insets("padding") {
+            widget.padding = Some(padding);
+        }
+        if let Some(margin) = json.get_insets("margin") {
+            widget.margin = Some(margin);
+        }
+        if let Some(color) = json.get_color("background") {
+            widget.background = Some(color);
+        }
+        if let Some(align) = json.get_name("align") {
+            widget.align = align;
+        }
+        if let Some(current) = json.get_usize("current") {
+            widget.current = current;
+        }
+        widget
+    }
+
     pub fn new() -> Self {
         Self {
             current: 0,
@@ -110,6 +132,22 @@ impl Default for Stack {
 }
 
 impl Widget for Stack {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        if let Some(padding) = self.padding {
+            json.insert("padding".into(), insets_to_json(padding));
+        }
+        if let Some(margin) = self.margin {
+            json.insert("margin".into(), insets_to_json(margin));
+        }
+        if let Some(color) = self.background {
+            json.insert("background".into(), color_to_json(color));
+        }
+        json.insert("align".into(), self.align.json_name().into());
+        json.insert("current".into(), self.current.into());
+        json
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Expanding)
     }

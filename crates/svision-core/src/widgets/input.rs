@@ -1,6 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::json::{f32_to_json, JsonName, JsonObject, JsonRead, WidgetLoader};
 use std::{borrow::Cow, ops::Range, time::Duration};
 
 use crate::{
@@ -222,6 +223,39 @@ pub struct Input {
 }
 
 impl Input {
+    /// Made from Export to JSON ([`crate::json`]): without a validator,
+    /// which is code.
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let mut input = Self::new();
+        input.placeholder = json.get_str("placeholder").map(str::to_string);
+        input.font_size = json.get_f32("font_size");
+        if let Some(readonly) = json.get_bool("readonly") {
+            input.readonly = readonly;
+        }
+        if let Some(password) = json.get_bool("password") {
+            input.set_password(password);
+        }
+        if let Some(sticky) = json.get_bool("reveal_sticky") {
+            input.reveal_sticky = sticky;
+        }
+        if let Some(enabled) = json.get_bool("clear_button") {
+            input.clear_button = enabled;
+        }
+        if let Some(enabled) = json.get_bool("reveal_button") {
+            input.reveal_button = enabled;
+        }
+        if let Some(enabled) = json.get_bool("caps_lock_icon") {
+            input.caps_lock_icon = enabled;
+        }
+        if let Some(mode) = json.get_name("validation_mode") {
+            input.validation_mode = mode;
+        }
+        if let Some(text) = json.get_str("text") {
+            input.set_text(text);
+        }
+        input
+    }
+
     /// Creates an empty input.
     pub fn new() -> Self {
         Self {
@@ -1322,6 +1356,28 @@ impl Input {
 type Edit = fn(&mut Input, &crate::Ui) -> bool;
 
 impl Widget for Input {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        json.insert("text".into(), self.text.clone().into());
+        if let Some(placeholder) = &self.placeholder {
+            json.insert("placeholder".into(), placeholder.clone().into());
+        }
+        if let Some(size) = self.font_size {
+            json.insert("font_size".into(), f32_to_json(size));
+        }
+        json.insert("readonly".into(), self.readonly.into());
+        json.insert("password".into(), self.password.into());
+        json.insert("reveal_sticky".into(), self.reveal_sticky.into());
+        json.insert("clear_button".into(), self.clear_button.into());
+        json.insert("reveal_button".into(), self.reveal_button.into());
+        json.insert("caps_lock_icon".into(), self.caps_lock_icon.into());
+        json.insert(
+            "validation_mode".into(),
+            self.validation_mode.json_name().into(),
+        );
+        json
+    }
+
     /// Undo, Redo, Cut, Copy, Paste, Delete, Select All, and the moves:
     /// previous and
     /// next word, start and end of line ([`Input::action`]), in that

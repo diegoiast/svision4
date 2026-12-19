@@ -1,6 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::json::{f32_to_json, JsonObject, JsonRead, WidgetLoader};
 use std::borrow::Cow;
 
 use crate::{
@@ -29,6 +30,18 @@ pub struct RadioButton {
 }
 
 impl RadioButton {
+    /// Made from Export to JSON ([`crate::json`]).
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let mut radio = Self::new(json.get_str("text").unwrap_or_default());
+        if let Some(id) = json.get_str("id") {
+            radio.id = id.to_string();
+        }
+        if let Some(checked) = json.get_bool("checked") {
+            radio.checked = checked;
+        }
+        radio
+    }
+
     /// A radio button showing `label`; its id is the label as shown
     /// (without the mnemonic marker) until [`id`](Self::id) sets one.
     pub fn new(label: impl Into<String>) -> Self {
@@ -99,6 +112,14 @@ impl RadioButton {
 }
 
 impl Widget for RadioButton {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        json.insert("text".into(), self.label.clone().into());
+        json.insert("id".into(), self.id.clone().into());
+        json.insert("checked".into(), self.checked.into());
+        json
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         SizePolicy2D::new(SizePolicy::Fixed, SizePolicy::Fixed)
     }
@@ -211,6 +232,23 @@ pub struct RadioButtonGroup {
 }
 
 impl RadioButtonGroup {
+    /// Made from Export to JSON ([`crate::json`]): its radios are its
+    /// children.
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let mut group = Self::new();
+        if let Some(spacing) = json.get_f32("spacing") {
+            group.spacing = spacing;
+        }
+        if let Some(padding) = json.get_f32("padding") {
+            group.padding = padding;
+        }
+        if let Some(selected) = json.get_str("selected") {
+            group.selected_id = Some(selected.to_string());
+            group.chosen = true;
+        }
+        group
+    }
+
     pub fn new() -> Self {
         Self {
             selected_id: None,
@@ -307,6 +345,16 @@ impl Default for RadioButtonGroup {
 }
 
 impl Widget for RadioButtonGroup {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        json.insert("spacing".into(), f32_to_json(self.spacing));
+        json.insert("padding".into(), f32_to_json(self.padding));
+        if let Some(selected) = &self.selected_id {
+            json.insert("selected".into(), selected.clone().into());
+        }
+        json
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         SizePolicy2D::default()
     }

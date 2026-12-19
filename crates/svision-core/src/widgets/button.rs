@@ -1,6 +1,9 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::json::{
+    action_to_json, f32_to_json, insets_to_json, menu_to_json, JsonObject, JsonRead, WidgetLoader,
+};
 use std::{borrow::Cow, cell::Cell, rc::Rc};
 
 use crate::time::{Duration, Instant};
@@ -84,6 +87,52 @@ pub struct Button {
 }
 
 impl Button {
+    /// Made from Export to JSON ([`crate::json`]): its action and menu
+    /// call what the loader gives them, if anything.
+    pub fn from_json(json: &JsonObject, loader: &WidgetLoader) -> Self {
+        let mut button = Self::new(json.get_str("text").unwrap_or_default());
+        button.font_size = json.get_f32("font_size");
+        if let Some(bold) = json.get_bool("bold") {
+            button.bold = bold;
+        }
+        if let Some(width) = json.get_f32("min_width") {
+            button.min_width = width;
+        }
+        if let Some(height) = json.get_f32("min_height") {
+            button.min_height = height;
+        }
+        if let Some(padding) = json.get_insets("padding") {
+            button.padding = padding;
+        }
+        if let Some(primary) = json.get_bool("primary") {
+            button.primary = primary;
+        }
+        if let Some(flat) = json.get_bool("flat") {
+            button.flat = flat;
+        }
+        if let Some(toggle) = json.get_bool("toggle") {
+            button.toggle = toggle;
+        }
+        if let Some(checked) = json.get_bool("checked") {
+            button.checked = checked;
+        }
+        if let Some(enabled) = json.get_bool("auto_repeat") {
+            button.auto_repeat = enabled;
+        }
+        if let Some(delay) = json.get_f32("auto_repeat_delay") {
+            button.auto_repeat_delay = delay;
+        }
+        if let Some(interval) = json.get_f32("auto_repeat_interval") {
+            button.auto_repeat_interval = interval;
+        }
+        if let Some(takes_focus) = json.get_bool("takes_focus") {
+            button.takes_focus = takes_focus;
+        }
+        button.set_action(json.get("action").and_then(|action| loader.action(action)));
+        button.set_menu(json.get("menu").map(|menu| loader.menu(menu)));
+        button
+    }
+
     // FIXME: timeouts should derive from platform
     /// How long a click made without the pointer shows the button pressed
     /// ([`animate_click`](Self::animate_click)); Qt's.
@@ -164,6 +213,11 @@ impl Button {
     pub fn auto_repeat_interval(mut self, interval: f32) -> Self {
         self.auto_repeat_interval = interval;
         self
+    }
+
+    /// Whether it repeats its click while held ([`auto_repeat`](Self::auto_repeat)).
+    pub fn is_auto_repeat(&self) -> bool {
+        self.auto_repeat
     }
 
     pub fn set_auto_repeat(&mut self, enabled: bool) {
@@ -476,6 +530,39 @@ impl Button {
 }
 
 impl Widget for Button {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        json.insert("text".into(), self.text.clone().into());
+        if let Some(size) = self.font_size {
+            json.insert("font_size".into(), f32_to_json(size));
+        }
+        json.insert("bold".into(), self.bold.into());
+        json.insert("min_width".into(), f32_to_json(self.min_width));
+        json.insert("min_height".into(), f32_to_json(self.min_height));
+        json.insert("padding".into(), insets_to_json(self.padding));
+        json.insert("primary".into(), self.primary.into());
+        json.insert("flat".into(), self.flat.into());
+        json.insert("toggle".into(), self.toggle.into());
+        json.insert("checked".into(), self.checked.into());
+        json.insert("auto_repeat".into(), self.auto_repeat.into());
+        json.insert(
+            "auto_repeat_delay".into(),
+            f32_to_json(self.auto_repeat_delay),
+        );
+        json.insert(
+            "auto_repeat_interval".into(),
+            f32_to_json(self.auto_repeat_interval),
+        );
+        json.insert("takes_focus".into(), self.takes_focus.into());
+        if let Some(action) = &self.action {
+            json.insert("action".into(), action_to_json(action));
+        }
+        if let Some(menu) = &self.menu {
+            json.insert("menu".into(), menu_to_json(menu));
+        }
+        json
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         SizePolicy2D::new(SizePolicy::Fixed, SizePolicy::Fixed)
     }

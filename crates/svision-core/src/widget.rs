@@ -8,6 +8,7 @@ use crate::{
     action::Action,
     button_state::ButtonState,
     event::Event,
+    json::JsonObject,
     text::TextRasterizer,
     theme::Theme,
     ui::{Ui, WidgetHandle, WidgetId},
@@ -336,6 +337,23 @@ pub trait Widget: Any {
         base.rsplit("::").next().unwrap_or(base)
     }
 
+    /// The widget's `"type"` in Export to JSON ([`crate::json`]): the name
+    /// a [`WidgetLoader`](crate::json::WidgetLoader) makes it by. Its type's
+    /// name; a [`WidgetWrapper`] gives its inner widget's, unless it says
+    /// otherwise.
+    fn json_type(&self) -> &'static str {
+        self.type_name()
+    }
+
+    /// The widget's own properties as JSON ([`crate::json`]): its text,
+    /// its value, its settings; what its type's factory reads back. Not its
+    /// children, nor what the window keeps for it (bounds, visible,
+    /// enabled, tooltip: [`WidgetHandle::to_json`] has those), nor code.
+    /// Empty by default.
+    fn to_json(&self) -> JsonObject {
+        JsonObject::new()
+    }
+
     /// The widget this one wraps ([`WidgetWrapper`]), if any: found by
     /// [`find`](trait.Widget.html#method.find), so code looking for an
     /// [`Input`](crate::Input) finds it inside a wrapper too.
@@ -464,6 +482,17 @@ pub trait WidgetWrapper: Any {
     fn activate_mnemonic(&mut self, ctx: &mut EventCtx) -> bool {
         self.inner_mut().activate_mnemonic(ctx)
     }
+
+    /// The inner widget's: a wrapper that only adds behaviour is saved,
+    /// and loaded, as what it wraps. One saved as itself says its own name
+    /// and registers a factory for it.
+    fn json_type(&self) -> &'static str {
+        self.inner().json_type()
+    }
+
+    fn to_json(&self) -> JsonObject {
+        self.inner().to_json()
+    }
 }
 
 impl<T: WidgetWrapper> Widget for T {
@@ -517,6 +546,14 @@ impl<T: WidgetWrapper> Widget for T {
 
     fn activate_mnemonic(&mut self, ctx: &mut EventCtx) -> bool {
         WidgetWrapper::activate_mnemonic(self, ctx)
+    }
+
+    fn json_type(&self) -> &'static str {
+        WidgetWrapper::json_type(self)
+    }
+
+    fn to_json(&self) -> JsonObject {
+        WidgetWrapper::to_json(self)
     }
 
     fn inner(&self) -> Option<&dyn Widget> {

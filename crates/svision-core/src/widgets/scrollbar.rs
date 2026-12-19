@@ -1,6 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::json::{f32_to_json, JsonName, JsonObject, JsonRead, WidgetLoader};
 use crate::{
     impl_widget_any,
     theme::ScrollBarSpec,
@@ -47,6 +48,28 @@ pub struct ScrollBar {
 }
 
 impl ScrollBar {
+    /// Made from Export to JSON ([`crate::json`]).
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let orientation = json.get_name("orientation").unwrap_or_default();
+        let mut bar = Self::new(orientation);
+        if let (Some(min), Some(max)) = (json.get_f32("min"), json.get_f32("max")) {
+            bar = bar.range(min, max);
+        }
+        if let Some(step) = json.get_f32("step_small") {
+            bar = bar.step_small(step);
+        }
+        if let Some(step) = json.get_f32("step_page") {
+            bar = bar.step_page(step);
+        }
+        if let Some(length) = json.get_f32("length") {
+            bar = bar.length(length);
+        }
+        if let Some(value) = json.get_f32("value") {
+            bar = bar.value(value);
+        }
+        bar
+    }
+
     pub fn new(orientation: Orientation) -> Self {
         Self {
             orientation,
@@ -329,6 +352,18 @@ impl ScrollBar {
 }
 
 impl Widget for ScrollBar {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        json.insert("orientation".into(), self.orientation.json_name().into());
+        json.insert("min".into(), f32_to_json(self.min));
+        json.insert("max".into(), f32_to_json(self.max));
+        json.insert("value".into(), f32_to_json(self.value));
+        json.insert("step_small".into(), f32_to_json(self.step_small));
+        json.insert("step_page".into(), f32_to_json(self.step_page));
+        json.insert("length".into(), f32_to_json(self.length));
+        json
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         if self.is_horizontal() {
             SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Fixed)

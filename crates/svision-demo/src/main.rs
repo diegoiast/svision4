@@ -10,11 +10,56 @@ use svision_backend_softbuffer::SoftbufferBackend;
 use svision_core::prelude::*;
 use svision_winit::{WindowConfig, run};
 
+const TITLE: &str = "svision4 - legacy demo port";
+const WIDTH: f32 = 1000.0;
+const HEIGHT: f32 = 700.0;
+/// Where Export to JSON writes the window.
+const EXPORT_PATH: &str = "svision-demo.json";
+/// Writes the window as JSON, to the file after it, and quits.
+const EXPORT_FLAG: &str = "--export";
+
 fn main() -> Result<(), Box<dyn Error>> {
-    let config = WindowConfig::default()
-        .title("svision4 - legacy demo port")
-        .size(1000.0, 700.0);
-    run::<SoftbufferBackend, _>(config, build)
+    // `svision-demo [image]`, or `svision-demo --export file.json`.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [flag, path] = args.as_slice()
+        && flag == EXPORT_FLAG
+    {
+        return export_offscreen(Path::new(path));
+    }
+    let config = WindowConfig::default().title(TITLE).size(WIDTH, HEIGHT);
+    run::<SoftbufferBackend, _>(config, |ui| {
+        build(ui);
+    })
+}
+
+/// `--export file.json`: builds the window without showing it, with the
+/// fonts it would show, and writes it as JSON.
+fn export_offscreen(path: &Path) -> Result<(), Box<dyn Error>> {
+    let ui = Ui::new();
+    if let Some(engine) = svision_raster_soft::SoftRasterizer::new().text_engine() {
+        ui.set_text_engine(engine);
+    }
+    ui.set_size(Size::new(WIDTH, HEIGHT));
+    let themes = build(&ui);
+    ui.layout();
+    write_json(&ui, &themes, path)?;
+    eprintln!("[demo] exported the window to {}", path.display());
+    Ok(())
+}
+
+/// Writes the window as JSON ([`Ui::to_json`]), with its title and theme
+/// for the viewer (svision-json-viewer) to show it as here.
+fn write_json(ui: &Ui, themes: &ThemeControls, path: &Path) -> std::io::Result<()> {
+    let mut document = svision_core::json::Map::new();
+    document.insert("title".into(), TITLE.into());
+    document.insert("style".into(), themes.style.get().name().into());
+    document.insert("dark".into(), themes.dark.get().into());
+    if let svision_core::json::Value::Object(window) = ui.to_json() {
+        document.extend(window);
+    }
+    let text = svision_core::json::serde_json::to_string_pretty(&document)
+        .map_err(std::io::Error::other)?;
+    std::fs::write(path, text + "\n")
 }
 
 /// Adds a line input whose tooltip is its placeholder text.
@@ -51,7 +96,7 @@ fn add_image_codecs(ui: &Ui) {
     }
 }
 
-fn build(ui: &Ui) {
+fn build(ui: &Ui) -> Rc<ThemeControls> {
     add_image_codecs(ui);
     let root = ui.set_root(Column::new().spacing(0.0).padding(0.0).margin(0.0));
 
@@ -119,7 +164,34 @@ fn build(ui: &Ui) {
     status_bar
         .add_section("pulse", "Scanning")
         .pulse(Duration::from_millis(100));
+
+    // As svision3's: below the tabs (its Toast: svision4 has none yet).
+    let bottom = ui.add_child(&root, Row::new().spacing(8.0).align(Align::Center));
+    ui.add_child(&bottom, Button::new("About"))
+        .set_enabled(false);
+    ui.add_child(&bottom, Spacer::horizontal_stretch());
+    let exporting = themes.clone();
+    ui.add_child(
+        &bottom,
+        Button::new("Export to JSON").on_click(move |ctx| {
+            let themes = exporting.clone();
+            // After the click: the button is out of the tree while it runs.
+            ctx.ui().defer(move |ui| {
+                let path = Path::new(EXPORT_PATH);
+                match write_json(ui, &themes, path) {
+                    Ok(()) => eprintln!("[demo] exported the window to {}", path.display()),
+                    Err(error) => eprintln!("[demo] cannot write {}: {error}", path.display()),
+                }
+            });
+        }),
+    );
+    ui.add_child(
+        &bottom,
+        Button::new("&Quit").on_click(|ctx| ctx.ui().request_close()),
+    );
+
     ui.add_child(&root, status_bar);
+    themes
 }
 
 /// The theme the demo shows, and the controls choosing it (the toolbar's
@@ -835,6 +907,7 @@ fn build_image_tab(ui: &Ui, tabs: &WidgetHandle) {
 
     let path = std::env::args_os()
         .nth(1)
+        .filter(|arg| arg != EXPORT_FLAG)
         .map(PathBuf::from)
         .unwrap_or_else(|| {
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vampire-riding-a-dinozaur.png")

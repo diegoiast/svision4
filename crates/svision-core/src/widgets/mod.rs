@@ -47,6 +47,33 @@ pub use statusbar::{
 pub use stack::Stack;
 pub use tabbar::{TabBar, TAB_HEIGHT};
 pub use tabwidget::TabWidget;
+
+/// The built-in widgets, for Export to JSON ([`crate::json`]).
+pub(crate) fn register_json(loader: &mut crate::json::WidgetLoader) {
+    loader.register("Button", Button::from_json);
+    loader.register("Checkbox", Checkbox::from_json);
+    loader.register("Column", Column::from_json);
+    loader.register("ComboBox", ComboBox::from_json);
+    loader.register("ImageView", ImageView::from_json);
+    loader.register("Input", Input::from_json);
+    loader.register("Label", Label::from_json);
+    loader.register("ListView", ListView::from_json);
+    loader.register("ProgressBar", ProgressBar::from_json);
+    loader.register("RadioButton", RadioButton::from_json);
+    loader.register("RadioButtonGroup", RadioButtonGroup::from_json);
+    loader.register("Row", Row::from_json);
+    loader.register("ScrollBar", ScrollBar::from_json);
+    loader.register("Slider", Slider::from_json);
+    loader.register("Spacer", Spacer::from_json);
+    loader.register("SpinBox", SpinBox::from_json);
+    loader.register("Stack", Stack::from_json);
+    loader.register("StatusBar", StatusBar::from_json);
+    loader.register("TabBar", TabBar::from_json);
+    loader.register("TabWidget", TabWidget::from_json);
+    loader.register("ToolBar", toolbar::ToolBar::from_json);
+    loader.register("ToolButton", toolbar::ToolButton::from_json);
+    loader.register("ToolSeparator", toolbar::ToolSeparator::from_json);
+}
 pub use toolbar::{ToolBar, ToolButton, ToolSeparator};
 
 /// Alignment along either axis.

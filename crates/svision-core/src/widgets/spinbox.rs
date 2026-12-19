@@ -61,6 +61,7 @@
 // positional systems); then the Hebrew and Japanese formatters, well
 // tested; fonts and bidi as part of text rendering in general.
 
+use crate::json::{JsonObject, JsonRead, WidgetLoader};
 use crate::time::{Duration, Instant};
 
 use crate::{
@@ -124,6 +125,21 @@ pub struct SpinBox {
 }
 
 impl SpinBox {
+    /// Made from Export to JSON ([`crate::json`]).
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let mut spin = Self::new();
+        if let (Some(min), Some(max)) = (json.get_i64("min"), json.get_i64("max")) {
+            spin = spin.range(min, max);
+        }
+        if let Some(step) = json.get_i64("step") {
+            spin = spin.step(step);
+        }
+        if let Some(value) = json.get_i64("value") {
+            spin = spin.value(value);
+        }
+        spin
+    }
+
     /// A spin box from 0 to 100, at 0, stepping by 1.
     pub fn new() -> Self {
         let mut spin = Self {
@@ -326,6 +342,15 @@ impl Default for SpinBox {
 }
 
 impl Widget for SpinBox {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        json.insert("min".into(), self.min.into());
+        json.insert("max".into(), self.max.into());
+        json.insert("step".into(), self.step.into());
+        json.insert("value".into(), self.value.into());
+        json
+    }
+
     /// The value.
     fn tooltip(&self) -> Option<String> {
         Some(self.value.to_string())

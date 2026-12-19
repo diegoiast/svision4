@@ -1,6 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::json::{f32_to_json, JsonObject, JsonRead, WidgetLoader};
 use crate::time::Instant;
 use crate::{
     impl_widget_any,
@@ -32,6 +33,22 @@ pub struct ListView {
 }
 
 impl ListView {
+    /// Made from Export to JSON ([`crate::json`]).
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let mut list = Self::new(json.get_strings("items").unwrap_or_default());
+        if let Some(enabled) = json.get_bool("alternating") {
+            list.alternating = enabled;
+        }
+        if let Some(width) = json.get_f32("min_width") {
+            list.min_width = width;
+        }
+        if let Some(filter) = json.get_str("filter") {
+            list.set_filter(filter);
+        }
+        list.set_selected(json.get_usize("selected"));
+        list
+    }
+
     pub fn new<I, S>(items: I) -> Self
     where
         I: IntoIterator<Item = S>,
@@ -234,6 +251,20 @@ impl ListView {
 }
 
 impl Widget for ListView {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        json.insert("items".into(), self.items.clone().into());
+        if let Some(selected) = self.selected {
+            json.insert("selected".into(), selected.into());
+        }
+        if !self.filter.is_empty() {
+            json.insert("filter".into(), self.filter.clone().into());
+        }
+        json.insert("alternating".into(), self.alternating.into());
+        json.insert("min_width".into(), f32_to_json(self.min_width));
+        json
+    }
+
     fn min_size(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         let theme = ctx.theme();
         let font = crate::FontSpec::new(theme.font_size());

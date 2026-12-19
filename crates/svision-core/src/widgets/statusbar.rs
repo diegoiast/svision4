@@ -1,6 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::json::{JsonObject, JsonRead, Value, WidgetLoader};
 use crate::time::{Duration, Instant};
 
 use crate::{
@@ -295,6 +296,28 @@ pub struct StatusBar {
 }
 
 impl StatusBar {
+    /// Made from Export to JSON ([`crate::json`]): its sections, without
+    /// their effects.
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let mut bar = Self::new();
+        for section in json
+            .get_array("sections")
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+        {
+            let Some(section) = section.as_object() else {
+                continue;
+            };
+            let id = section.get_str("id").unwrap_or_default();
+            let text = section.get_str("text").unwrap_or_default();
+            let added = bar.add_section(id, text);
+            if section.get_bool("visible") == Some(false) {
+                added.visible = false;
+            }
+        }
+        bar
+    }
+
     pub fn new() -> Self {
         Self {
             sections: Vec::new(),
@@ -386,6 +409,23 @@ impl Default for StatusBar {
 }
 
 impl Widget for StatusBar {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        let sections: Vec<Value> = self
+            .sections
+            .iter()
+            .map(|section| {
+                let mut json = JsonObject::new();
+                json.insert("id".into(), section.id.clone().into());
+                json.insert("text".into(), section.text.clone().into());
+                json.insert("visible".into(), section.visible.into());
+                Value::Object(json)
+            })
+            .collect();
+        json.insert("sections".into(), sections.into());
+        json
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Fixed)
     }

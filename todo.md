@@ -6,10 +6,6 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 
 ## next
 
-2. On mouse up - on tabwidget select tab, widget select, input cursor position
-3. Button - attach menu
-4. Export to json
-5. Preview json
 6. Debug UI using JSON data
 7. Menu
 8. Desktop integration (fonts, default light/dark, mouse clicks?) 
@@ -121,7 +117,7 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 1. [ ] Icon support.
 2. [x] Mnemonic/accelerator support.
 3. [x] Command/action binding.
-4. [ ] Attached menu.
+4. [x] Attached menu.
 5. [x] Flat style.
 6. [x] `on_toggle(bool)` callback.
 

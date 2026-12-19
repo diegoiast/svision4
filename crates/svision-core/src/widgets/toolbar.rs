@@ -3,6 +3,7 @@
 
 //! Toolbars: [`ToolBar`], [`ToolButton`], [`ToolSeparator`].
 
+use crate::json::{action_to_json, JsonObject, JsonRead, WidgetLoader};
 use crate::{
     action::Action,
     impl_widget_any,
@@ -38,6 +39,12 @@ pub struct ToolBar {
 }
 
 impl ToolBar {
+    /// Made from Export to JSON ([`crate::json`]): its buttons are its
+    /// children.
+    pub fn from_json(_json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        Self::new()
+    }
+
     pub fn new() -> Self {
         Self {
             row: Row::new().margin(0.0).align(Align::Center),
@@ -62,6 +69,15 @@ impl Default for ToolBar {
 }
 
 impl WidgetWrapper for ToolBar {
+    fn json_type(&self) -> &'static str {
+        "ToolBar"
+    }
+
+    /// Its padding and spacing are the theme's: nothing of its own.
+    fn to_json(&self) -> JsonObject {
+        JsonObject::new()
+    }
+
     fn inner(&self) -> &dyn Widget {
         &self.row
     }
@@ -104,6 +120,15 @@ pub struct ToolButton {
 }
 
 impl ToolButton {
+    /// Made from Export to JSON ([`crate::json`]): a button for its
+    /// action, which calls what the loader gives it, if anything. Without
+    /// an action, a button for an action with no id and no title.
+    pub fn from_json(json: &JsonObject, loader: &WidgetLoader) -> Self {
+        let action = json.get("action").and_then(|action| loader.action(action));
+        let action = action.unwrap_or_else(|| Action::new("", ""));
+        Self::new(action).auto_repeat(json.get_bool("auto_repeat").unwrap_or(false))
+    }
+
     pub fn new(action: Action) -> Self {
         let button = Button::new(escape_ampersands(&action.label()))
             .flat(true)
@@ -143,6 +168,17 @@ impl ToolButton {
 }
 
 impl WidgetWrapper for ToolButton {
+    fn json_type(&self) -> &'static str {
+        "ToolButton"
+    }
+
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        json.insert("action".into(), action_to_json(&self.action));
+        json.insert("auto_repeat".into(), self.button.is_auto_repeat().into());
+        json
+    }
+
     fn inner(&self) -> &dyn Widget {
         &self.button
     }
@@ -168,6 +204,11 @@ impl WidgetWrapper for ToolButton {
 pub struct ToolSeparator;
 
 impl ToolSeparator {
+    /// Made from Export to JSON ([`crate::json`]).
+    pub fn from_json(_json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        Self::new()
+    }
+
     pub fn new() -> Self {
         Self
     }

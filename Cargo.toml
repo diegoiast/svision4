@@ -8,6 +8,7 @@ members = [
     "crates/svision-backend-gdiplus",
     "crates/svision-image",
     "crates/svision-demo",
+    "crates/svision-json-viewer",
 ]
 
 [workspace.package]
@@ -39,6 +40,8 @@ windows = "0.62.2"
 windows-sys = "0.61.2"
 # The version winit's Wayland support uses, so svision-core adds no crate.
 libloading = "0.8.9"
+# Export to JSON; keys stay in the order they are written.
+serde_json = { version = "1", features = ["preserve_order"] }
 
 [profile.dev]
 opt-level = 1

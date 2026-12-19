@@ -3,6 +3,9 @@
 
 // FIXME: should we move this to layouts subdir?
 //
+use crate::json::{
+    color_to_json, f32_to_json, insets_to_json, JsonName, JsonObject, JsonRead, WidgetLoader,
+};
 use crate::{
     impl_widget_any,
     widget::{ArrangeCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget},
@@ -19,6 +22,30 @@ pub struct Column {
 }
 
 impl Column {
+    /// Made from Export to JSON ([`crate::json`]).
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let mut widget = Self::new();
+        if let Some(padding) = json.get_insets("padding") {
+            widget.padding = Some(padding);
+        }
+        if let Some(spacing) = json.get_f32("spacing") {
+            widget.spacing = Some(spacing);
+        }
+        if let Some(margin) = json.get_insets("margin") {
+            widget.margin = Some(margin);
+        }
+        if let Some(color) = json.get_color("background") {
+            widget.background = Some(color);
+        }
+        if let Some(align) = json.get_name("align") {
+            widget.align = align;
+        }
+        if let Some(debug) = json.get_bool("debug") {
+            widget.debug = debug;
+        }
+        widget
+    }
+
     pub fn new() -> Self {
         Self {
             padding: None,
@@ -124,6 +151,25 @@ impl Default for Column {
 }
 
 impl Widget for Column {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        if let Some(padding) = self.padding {
+            json.insert("padding".into(), insets_to_json(padding));
+        }
+        if let Some(spacing) = self.spacing {
+            json.insert("spacing".into(), f32_to_json(spacing));
+        }
+        if let Some(margin) = self.margin {
+            json.insert("margin".into(), insets_to_json(margin));
+        }
+        if let Some(color) = self.background {
+            json.insert("background".into(), color_to_json(color));
+        }
+        json.insert("align".into(), self.align.json_name().into());
+        json.insert("debug".into(), self.debug.into());
+        json
+    }
+
     fn min_size(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         let theme = ctx.theme();
         let padding = self.resolved_padding(theme.as_ref());

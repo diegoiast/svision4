@@ -1,6 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::json::{JsonName, JsonObject, JsonRead, WidgetLoader};
 use std::borrow::Cow;
 
 use crate::{
@@ -30,6 +31,18 @@ pub struct Checkbox {
 }
 
 impl Checkbox {
+    /// Made from Export to JSON ([`crate::json`]).
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let mut checkbox = Self::new(json.get_str("text").unwrap_or_default());
+        if let Some(tri_state) = json.get_bool("tri_state") {
+            checkbox.tri_state = tri_state;
+        }
+        if let Some(state) = json.get_name("state") {
+            checkbox.state = state;
+        }
+        checkbox
+    }
+
     /// Create a new checkbox with the given label.
     pub fn new(label: impl Into<String>) -> Self {
         Self {
@@ -145,6 +158,14 @@ impl Checkbox {
 }
 
 impl Widget for Checkbox {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        json.insert("text".into(), self.label.clone().into());
+        json.insert("state".into(), self.state.json_name().into());
+        json.insert("tri_state".into(), self.tri_state.into());
+        json
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         // Fixed size: a 16×16 square plus label space.
         SizePolicy2D::new(SizePolicy::Fixed, SizePolicy::Fixed)

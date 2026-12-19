@@ -1,6 +1,10 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::json::{
+    color_to_json, parse_color, tab_title_from_json, JsonName, JsonObject, JsonRead, Value,
+    WidgetLoader,
+};
 use crate::{
     impl_widget_any,
     widget::{ArrangeCtx, MeasureCtx, PaintCtx, Widget},
@@ -81,6 +85,41 @@ pub struct TabWidget {
 }
 
 impl TabWidget {
+    /// Made from Export to JSON ([`crate::json`]): its tabs' titles and
+    /// settings; the loader adds the pages, its children.
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let tabs = json
+            .get_array("tabs")
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let titles = tabs.iter().map(tab_title_from_json);
+        let mut widget = Self::new(titles.collect::<Vec<_>>());
+        if let Some(closable) = json.get_bool("closable") {
+            widget.set_closable(closable);
+        }
+        for (index, tab) in tabs.iter().enumerate() {
+            if let Some(closable) = tab.get("closable").and_then(Value::as_bool) {
+                widget.set_tab_closable(index, closable);
+            }
+            if let Some(color) = tab.get("background").and_then(Value::as_str) {
+                widget.set_tab_background(index, parse_color(color));
+            }
+            if let Some(draw) = tab.get("page_background").and_then(Value::as_bool) {
+                widget.set_draw_page_background(index, draw);
+            }
+        }
+        if let Some(movable) = json.get_bool("movable") {
+            widget.set_movable(movable);
+        }
+        if let Some(orientation) = json.get_name("orientation") {
+            widget.set_orientation(orientation);
+        }
+        if let Some(selected) = json.get_usize("selected") {
+            widget.set_selected(selected);
+        }
+        widget
+    }
+
     /// Creates a tab widget with the given tab titles.
     ///
     /// One child widget must be added per tab; the children are the pages and
@@ -995,6 +1034,31 @@ fn dispatch_strip_widget(
 }
 
 impl Widget for TabWidget {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        let tabs: Vec<Value> = (0..self.titles().len())
+            .map(|index| {
+                let mut tab = JsonObject::new();
+                let title = self.tab_title(index).unwrap_or_default();
+                tab.insert("title".into(), title.into());
+                tab.insert("closable".into(), self.is_tab_closable(index).into());
+                if let Some(color) = self.tab_background(index) {
+                    tab.insert("background".into(), color_to_json(color));
+                }
+                let page_background = self.draws_page_background(index);
+                tab.insert("page_background".into(), page_background.into());
+                Value::Object(tab)
+            })
+            .collect();
+        json.insert("tabs".into(), tabs.into());
+        json.insert("selected".into(), self.selected().into());
+        json.insert("closable".into(), self.is_closable().into());
+        json.insert("movable".into(), self.movable.into());
+        let orientation = self.orientation.json_name();
+        json.insert("orientation".into(), orientation.into());
+        json
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         self.size_policy
     }

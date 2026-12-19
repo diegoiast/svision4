@@ -1,6 +1,10 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::json::{
+    color_to_json, f32_to_json, parse_color, tab_title_from_json, JsonName, JsonObject, JsonRead,
+    Value, WidgetLoader,
+};
 use crate::{
     impl_widget_any,
     theme::TabOrientation,
@@ -82,6 +86,35 @@ pub struct TabBar {
 }
 
 impl TabBar {
+    /// Made from Export to JSON ([`crate::json`]).
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let tabs = json
+            .get_array("tabs")
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let titles = tabs.iter().map(tab_title_from_json);
+        let mut bar = Self::new(titles.collect::<Vec<_>>());
+        if let Some(closable) = json.get_bool("closable") {
+            bar.closable = closable;
+        }
+        for (index, tab) in tabs.iter().enumerate() {
+            if let Some(closable) = tab.get("closable").and_then(Value::as_bool) {
+                bar.set_tab_closable(index, closable);
+            }
+            if let Some(color) = tab.get("background").and_then(Value::as_str) {
+                bar.set_tab_background(index, parse_color(color));
+            }
+        }
+        bar.font_size = json.get_f32("font_size");
+        if let Some(orientation) = json.get_name("orientation") {
+            bar.orientation = orientation;
+        }
+        if let Some(selected) = json.get_usize("selected") {
+            bar.set_selected(selected);
+        }
+        bar
+    }
+
     /// Creates a bar with the given tab titles.
     pub fn new<I, S>(titles: I) -> Self
     where
@@ -560,6 +593,29 @@ impl TabBar {
 }
 
 impl Widget for TabBar {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        let tabs: Vec<Value> = (0..self.titles.len())
+            .map(|index| {
+                let mut tab = JsonObject::new();
+                tab.insert("title".into(), self.titles[index].clone().into());
+                tab.insert("closable".into(), self.is_tab_closable(index).into());
+                if let Some(color) = self.tab_background(index) {
+                    tab.insert("background".into(), color_to_json(color));
+                }
+                Value::Object(tab)
+            })
+            .collect();
+        json.insert("tabs".into(), tabs.into());
+        json.insert("selected".into(), self.selected.into());
+        json.insert("closable".into(), self.closable.into());
+        if let Some(size) = self.font_size {
+            json.insert("font_size".into(), f32_to_json(size));
+        }
+        json.insert("orientation".into(), self.orientation.json_name().into());
+        json
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         if self.orientation.is_vertical() {
             SizePolicy2D::new(SizePolicy::Fixed, SizePolicy::Minimum)

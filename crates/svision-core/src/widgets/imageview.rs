@@ -3,6 +3,7 @@
 
 //! An image viewer (svision3's `ImageWidget`): zoom, fit, pan and scroll.
 
+use crate::json::{f32_to_json, JsonName, JsonObject, JsonRead, WidgetLoader};
 use crate::{
     impl_widget_any,
     theme::{FrameKind, ImageViewSpec},
@@ -93,6 +94,27 @@ impl Default for ImageView {
 }
 
 impl ImageView {
+    /// Made from Export to JSON ([`crate::json`]): without its image,
+    /// which is not saved.
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let mut view = Self::new();
+        match json.get("zoom") {
+            Some(zoom) if zoom.as_str() == Some("fit") => view.zoom = Zoom::Fit,
+            Some(zoom) if zoom.as_str() == Some("fit-down") => view.zoom = Zoom::FitDown,
+            Some(zoom) => {
+                if let Some(scale) = zoom.as_f64() {
+                    view.zoom = Zoom::Fixed(scale as f32);
+                }
+            }
+            None => {}
+        }
+        if let Some(show) = json.get_bool("checkerboard") {
+            view.checkerboard = show;
+        }
+        view.filter = json.get_name("filter");
+        view
+    }
+
     pub fn new() -> Self {
         Self {
             image: None,
@@ -387,6 +409,21 @@ impl ImageView {
 }
 
 impl Widget for ImageView {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        let zoom = match self.zoom {
+            Zoom::Fixed(scale) => f32_to_json(scale),
+            Zoom::Fit => "fit".into(),
+            Zoom::FitDown => "fit-down".into(),
+        };
+        json.insert("zoom".into(), zoom);
+        json.insert("checkerboard".into(), self.checkerboard.into());
+        if let Some(filter) = self.filter {
+            json.insert("filter".into(), filter.json_name().into());
+        }
+        json
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Expanding)
     }

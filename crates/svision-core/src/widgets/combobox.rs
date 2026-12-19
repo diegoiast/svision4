@@ -1,6 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::json::{f32_to_json, JsonObject, JsonRead, WidgetLoader};
 use std::{cell::Cell, rc::Rc};
 
 use crate::{
@@ -33,6 +34,19 @@ pub struct ComboBox {
 }
 
 impl ComboBox {
+    /// Made from Export to JSON ([`crate::json`]).
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let mut combo = Self::new(json.get_strings("items").unwrap_or_default());
+        combo.selected = json
+            .get_usize("selected")
+            .filter(|&index| index < combo.items.len());
+        combo.placeholder = json.get_str("placeholder").map(str::to_string);
+        if let Some(width) = json.get_f32("min_width") {
+            combo.min_width = width;
+        }
+        combo
+    }
+
     pub fn new<I, S>(items: I) -> Self
     where
         I: IntoIterator<Item = S>,
@@ -190,6 +204,19 @@ impl ComboBox {
 }
 
 impl Widget for ComboBox {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        json.insert("items".into(), self.items.clone().into());
+        if let Some(selected) = self.selected {
+            json.insert("selected".into(), selected.into());
+        }
+        if let Some(placeholder) = &self.placeholder {
+            json.insert("placeholder".into(), placeholder.clone().into());
+        }
+        json.insert("min_width".into(), f32_to_json(self.min_width));
+        json
+    }
+
     /// As wide as its widest item, without pushing for more: a spacer or
     /// a text field beside it takes the free space (as Qt's `Preferred`,
     /// GTK's natural width, svision3's stretch 0).

@@ -1,6 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use crate::json::{f32_to_json, JsonName, JsonObject, JsonRead, WidgetLoader};
 use crate::{
     impl_widget_any,
     theme::{slider_handle_rect, SliderSpec},
@@ -44,6 +45,19 @@ pub struct Slider {
 }
 
 impl Slider {
+    /// Made from Export to JSON ([`crate::json`]).
+    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+        let orientation = json.get_name("orientation").unwrap_or_default();
+        let mut slider = Self::new(orientation);
+        if let (Some(min), Some(max)) = (json.get_f32("min"), json.get_f32("max")) {
+            slider = slider.range(min, max);
+        }
+        if let Some(value) = json.get_f32("value") {
+            slider = slider.value(value);
+        }
+        slider
+    }
+
     pub fn new(orientation: Orientation) -> Self {
         Self {
             orientation,
@@ -183,6 +197,15 @@ impl Slider {
 }
 
 impl Widget for Slider {
+    fn to_json(&self) -> JsonObject {
+        let mut json = JsonObject::new();
+        json.insert("orientation".into(), self.orientation.json_name().into());
+        json.insert("min".into(), f32_to_json(self.min));
+        json.insert("max".into(), f32_to_json(self.max));
+        json.insert("value".into(), f32_to_json(self.value));
+        json
+    }
+
     fn size_policy(&self) -> SizePolicy2D {
         if self.horizontal_axis() {
             SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Fixed)
