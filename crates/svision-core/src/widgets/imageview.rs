@@ -5,7 +5,7 @@
 
 use crate::{
     impl_widget_any,
-    theme::ImageViewSpec,
+    theme::{FrameKind, ImageViewSpec},
     widget::{ArrangeCtx, CursorCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
     CursorShape, Duration, Event, Image, ImageFilter, Instant, Key, MouseButton, Point, Rect,
     Scroller, Size, SizePolicy, SizePolicy2D,
@@ -425,6 +425,10 @@ impl Widget for ImageView {
             image_opaque: self.image.is_some() && !self.transparent,
         };
         theme.draw_image_view(&mut *ctx.rasterizer, ctx.bounds, &spec);
+        // Inside the frame, its corners rounded as the frame's: the image
+        // and the scroll bars do not paint over them.
+        let (inside, radius) = theme.frame_inside(ctx.bounds, FrameKind::Normal);
+        ctx.rasterizer.push_round_clip(inside, radius);
         if let Some(image) = &self.image {
             ctx.rasterizer.push_clip(viewport);
             ctx.rasterizer
@@ -432,6 +436,7 @@ impl Widget for ImageView {
             ctx.rasterizer.pop_clip();
         }
         self.scroller.paint(ctx);
+        ctx.rasterizer.pop_clip();
     }
 
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {

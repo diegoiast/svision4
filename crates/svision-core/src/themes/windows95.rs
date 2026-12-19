@@ -594,6 +594,15 @@ impl Theme for Windows95Theme {
         Size::new(3.0, 1.0)
     }
 
+    /// Inside the two lines (three for the default button); square.
+    fn frame_inside(&self, rect: Rect, kind: FrameKind) -> (Rect, f32) {
+        let lines = match kind {
+            FrameKind::Normal => 2.0,
+            FrameKind::Default => 3.0,
+        };
+        (rect.inset_all(lines), 0.0)
+    }
+
     fn draw_frame(&self, painter: &mut dyn Painter, rect: Rect, kind: FrameKind, _focused: bool) {
         // Windows 95: raised border — top/left edges are light (highlight),
         // bottom/right edges are dark (shadow). Double frame for normal

@@ -4,7 +4,7 @@
 use crate::time::Instant;
 use crate::{
     impl_widget_any,
-    theme::ListItemSpec,
+    theme::{FrameKind, ListItemSpec},
     widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
     Event, Key, MouseButton, Point, Rect, Scroller, Size, SizePolicy, SizePolicy2D,
 };
@@ -296,6 +296,11 @@ impl Widget for ListView {
         let is_focused = ctx.state.focused && ctx.state.window_active;
         theme.draw_list_background(&mut *ctx.rasterizer, bounds, is_focused);
 
+        // Inside the frame, its corners rounded as the frame's: the rows
+        // and the scroll bar do not paint over them (GTK's
+        // `overflow: hidden`).
+        let (inside, radius) = theme.frame_inside(bounds, FrameKind::Normal);
+        ctx.rasterizer.push_round_clip(inside, radius);
         let viewport = self.scroller.viewport();
         ctx.rasterizer.push_clip(viewport);
 
@@ -317,6 +322,7 @@ impl Widget for ListView {
 
         ctx.rasterizer.pop_clip();
         self.scroller.paint(ctx);
+        ctx.rasterizer.pop_clip();
     }
 
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {

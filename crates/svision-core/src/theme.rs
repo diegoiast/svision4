@@ -840,6 +840,16 @@ pub trait Theme {
     /// Draws the frame (border) of a control.
     fn draw_frame(&self, painter: &mut dyn Painter, rect: Rect, kind: FrameKind, focused: bool);
 
+    /// The inside of the frame [`draw_frame`](Self::draw_frame) draws
+    /// around `rect`, and the radius of its corners: what a widget clips
+    /// the items it draws inside its frame to (a list's rows, an image
+    /// view's image), so they do not paint over the frame or its rounded
+    /// corners. Inside a one-pixel line by default.
+    fn frame_inside(&self, rect: Rect, kind: FrameKind) -> (Rect, f32) {
+        let _ = kind;
+        (rect.inset_all(1.0), (self.radius() - 1.0).max(0.0))
+    }
+
     /// Draws a panel: the background of a content area.
     fn draw_panel(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect);
 
@@ -1953,10 +1963,14 @@ pub trait Theme {
             FrameKind::Normal,
             false,
         );
+        // The viewport, inside the frame: not over its rounded corners.
+        let (inside, inside_radius) = self.frame_inside(rect, FrameKind::Normal);
+        rasterizer.push_round_clip(inside, inside_radius);
         if !spec.checkerboard {
             for area in rect_minus(spec.viewport, covered) {
                 rasterizer.fill_rect(area, background);
             }
+            rasterizer.pop_clip();
             return;
         }
         let origin = if spec.image.size().is_empty() {
@@ -1979,6 +1993,7 @@ pub trait Theme {
         for area in rect_minus(spec.viewport, covered) {
             rasterizer.fill_checkerboard(area, origin, 10.0, light, dark);
         }
+        rasterizer.pop_clip();
     }
 
     /// Draws a single list view item.

@@ -20,8 +20,8 @@ pub struct SoftRasterizer {
     pixmap: Pixmap,
     font: Option<Rc<Font>>,
     engine: Option<Rc<FontdueTextEngine>>,
-    /// The clip rectangles pushed, each already cut to the one before.
-    clip_stack: Vec<Rect>,
+    /// The clips pushed, each already cut to the one before.
+    clip_stack: Vec<Clip>,
     /// The innermost clip as a mask, for shapes that cross its edge. It is
     /// built when first needed: rectangles and images are cut to the clip
     /// instead, and shapes wholly inside it need none, which is most of
@@ -160,6 +160,35 @@ fn draw_pixmap_in(
     target.fill_rect(rect, &paint, Transform::identity(), None);
 }
 
+/// Draws `source` onto `target` through `transform`, within `area` (in
+/// `target`'s pixels, already cut to the clip's rectangle) and `mask`: an
+/// image crossing a rounded clip's corners.
+fn draw_pixmap_masked(
+    target: &mut Pixmap,
+    source: &Pixmap,
+    transform: Transform,
+    filter: ImageFilter,
+    area: Rect,
+    mask: Option<&Mask>,
+) {
+    let Some(rect) = skia_rect(area) else {
+        return;
+    };
+    let paint = Paint {
+        shader: Pattern::new(
+            source.as_ref(),
+            SpreadMode::Pad,
+            quality(filter),
+            1.0,
+            transform,
+        ),
+        blend_mode: BlendMode::SourceOver,
+        anti_alias: false,
+        ..Paint::default()
+    };
+    target.fill_rect(rect, &paint, Transform::identity(), mask);
+}
+
 /// Where a shape stands against the clip.
 enum ClipTest {
     /// Wholly outside: nothing to draw.
@@ -225,20 +254,29 @@ impl SoftRasterizer {
     /// Where `bounds` (what a shape may touch) stands against the clip;
     /// builds the mask when it is needed.
     fn clip_test(&mut self, bounds: Rect) -> ClipTest {
-        let Some(clip) = self.clip_stack.last().copied() else {
+        let Some(clip) = self.clip_stack.last() else {
             return ClipTest::Inside;
         };
-        if clip.contains_rect(bounds) {
+        if clip.rect.contains_rect(bounds) && clip.clear_of_corners(bounds) {
             return ClipTest::Inside;
         }
-        if bounds.intersect(clip).is_none() {
+        if bounds.intersect(clip.rect).is_none() {
             return ClipTest::Outside;
         }
-        if self.clip_mask_stale {
-            self.clip_mask = Some(clip_mask(self.pixmap.width(), self.pixmap.height(), clip));
-            self.clip_mask_stale = false;
-        }
+        self.build_clip_mask();
         ClipTest::Crossing
+    }
+
+    /// Builds the mask of the innermost clip, unless it is up to date.
+    fn build_clip_mask(&mut self) {
+        if !self.clip_mask_stale {
+            return;
+        }
+        if let Some(clip) = self.clip_stack.last() {
+            let (width, height) = (self.pixmap.width(), self.pixmap.height());
+            self.clip_mask = Some(clip_mask(width, height, clip));
+        }
+        self.clip_mask_stale = false;
     }
 
     fn fill_path(&mut self, path: &Path, color: Color) {
@@ -327,7 +365,7 @@ impl SoftRasterizer {
         height: usize,
         bitmap: &[u8],
         color: Color,
-        clip: Option<Rect>,
+        clip: Option<&Clip>,
         rotation: TextOrientation,
     ) {
         let (x0, y0) = origin;
@@ -417,10 +455,17 @@ impl Painter for SoftRasterizer {
     }
 
     fn fill_rect(&mut self, rect: Rect, color: Color) {
-        // Cut to the clip rather than masked.
+        // Cut to the clip rather than masked, unless it crosses a rounded
+        // clip's corner.
         let rect = match self.clip_stack.last() {
-            Some(clip) => match rect.intersect(*clip) {
-                Some(rect) => rect,
+            Some(clip) => match rect.intersect(clip.rect) {
+                Some(cut) if clip.clear_of_corners(cut) => cut,
+                Some(cut) => {
+                    if let Some(path) = rounded_rect_path(cut, 0.0) {
+                        self.fill_path(&path, color);
+                    }
+                    return;
+                }
                 None => return,
             },
             None => rect,
@@ -483,12 +528,27 @@ impl Painter for SoftRasterizer {
     }
 
     fn push_clip(&mut self, rect: Rect) {
-        let rect = match self.clip_stack.last().copied() {
-            Some(current) => current.intersect(rect).unwrap_or(Rect::ZERO),
-            None => rect,
+        let clip = match self.clip_stack.last() {
+            Some(current) => Clip {
+                rect: current.rect.intersect(rect).unwrap_or(Rect::ZERO),
+                rounded: current.rounded.clone(),
+            },
+            None => Clip {
+                rect,
+                rounded: Vec::new(),
+            },
         };
-        self.clip_stack.push(rect);
+        self.clip_stack.push(clip);
         self.clip_changed();
+    }
+
+    fn push_round_clip(&mut self, rect: Rect, radius: f32) {
+        self.push_clip(rect);
+        if radius > 0.0
+            && let Some(clip) = self.clip_stack.last_mut()
+        {
+            clip.rounded.push((rect, radius));
+        }
     }
 
     fn pop_clip(&mut self) {
@@ -507,15 +567,15 @@ impl Painter for SoftRasterizer {
         light: Color,
         dark: Color,
     ) {
-        let area = match self.clip_stack.last() {
-            Some(clip) => match area.intersect(*clip) {
-                Some(area) => area,
+        let (area, masked) = match self.clip_stack.last() {
+            Some(clip) => match area.intersect(clip.rect) {
+                Some(area) => (area, !clip.clear_of_corners(area)),
                 None => return,
             },
-            None => area,
+            None => (area, false),
         };
         let side = square.round().max(1.0) as u32;
-        if light.a == 255 && dark.a == 255 {
+        if light.a == 255 && dark.a == 255 && !masked {
             self.copy_checkerboard(area, origin, side, light, dark);
             return;
         }
@@ -542,13 +602,40 @@ impl Painter for SoftRasterizer {
             anti_alias: false,
             ..Paint::default()
         };
+        if masked {
+            self.build_clip_mask();
+        }
+        let mask = if masked {
+            self.clip_mask.as_ref()
+        } else {
+            None
+        };
         self.pixmap
-            .fill_rect(rect, &paint, Transform::identity(), None);
+            .fill_rect(rect, &paint, Transform::identity(), mask);
     }
 
     fn draw_image(&mut self, image: &Image, dest: Rect, filter: ImageFilter) {
         if dest.width <= 0.0 || dest.height <= 0.0 {
             return;
+        }
+        // Only where it shows: the clip, the window, in whole pixels.
+        let window = Rect::new(
+            0.0,
+            0.0,
+            self.pixmap.width() as f32,
+            self.pixmap.height() as f32,
+        );
+        let clip = self.clip_stack.last().map_or(window, |clip| clip.rect);
+        let Some(area) = dest.intersect(clip).and_then(|area| area.intersect(window)) else {
+            return;
+        };
+        // Across a rounded clip's corner: through the mask.
+        let corners = self
+            .clip_stack
+            .last()
+            .is_some_and(|clip| !clip.clear_of_corners(area));
+        if corners {
+            self.build_clip_mask();
         }
         let frame = self.frame;
         let cached = match self.images.entry(image.id()) {
@@ -566,17 +653,20 @@ impl Painter for SoftRasterizer {
             }
         };
         cached.drawn = frame;
-        // Only where it shows: the clip, the window, in whole pixels.
-        let window = Rect::new(
-            0.0,
-            0.0,
-            self.pixmap.width() as f32,
-            self.pixmap.height() as f32,
-        );
-        let clip = self.clip_stack.last().copied().unwrap_or(window);
-        let Some(area) = dest.intersect(clip).and_then(|area| area.intersect(window)) else {
+        if corners {
+            let transform = Transform::from_row(
+                dest.width / image.width() as f32,
+                0.0,
+                0.0,
+                dest.height / image.height() as f32,
+                dest.x,
+                dest.y,
+            );
+            let mask = self.clip_mask.as_ref();
+            let source = &cached.pixmap;
+            draw_pixmap_masked(&mut self.pixmap, source, transform, filter, area, mask);
             return;
-        };
+        }
         let (x0, y0) = (area.x.round(), area.y.round());
         let area = Rect::new(
             x0,
@@ -657,7 +747,7 @@ impl TextRasterizer for SoftRasterizer {
             .map(|metrics| metrics.new_line_size)
             .unwrap_or(px * 1.25)
             .max(px * 0.5);
-        let clip = self.clip_stack.last().copied();
+        let clip = self.clip_stack.last().cloned();
 
         let mut baseline = origin.y + ascent;
         for line in text.lines() {
@@ -673,7 +763,7 @@ impl TextRasterizer for SoftRasterizer {
                         glyph.height,
                         &bitmap,
                         color,
-                        clip,
+                        clip.as_ref(),
                         TextOrientation::Horizontal,
                     );
                 }
@@ -705,7 +795,7 @@ impl TextRasterizer for SoftRasterizer {
             return;
         };
         let px = font.size.max(1.0);
-        let clip = self.clip_stack.last().copied();
+        let clip = self.clip_stack.last().cloned();
 
         let mut pen = match orientation {
             TextOrientation::VerticalCCW => baseline.y,
@@ -737,7 +827,7 @@ impl TextRasterizer for SoftRasterizer {
                     glyph.height,
                     &bitmap,
                     color,
-                    clip,
+                    clip.as_ref(),
                     orientation,
                 );
             }
@@ -786,15 +876,96 @@ fn path_bounds(path: &Path, margin: f32) -> Rect {
     )
 }
 
-fn clip_mask(width: u32, height: u32, rect: Rect) -> Mask {
+fn clip_mask(width: u32, height: u32, clip: &Clip) -> Mask {
     let mut mask = Mask::new(width, height).expect("clip mask allocation");
+    let rect = clip.rect;
     if rect.width <= 0.0 || rect.height <= 0.0 {
         return mask;
     }
     if let Some(path) = rounded_rect_path(rect, 0.0) {
         mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
     }
+    for (rect, radius) in &clip.rounded {
+        if let Some(path) = rounded_rect_path(*rect, *radius) {
+            mask.intersect_path(&path, FillRule::Winding, true, Transform::identity());
+        }
+    }
     mask
+}
+
+/// A clip: the rectangle the clips pushed so far leave, and the rounded
+/// ones among them, whose corners cut it further.
+#[derive(Clone, Debug)]
+struct Clip {
+    rect: Rect,
+    rounded: Vec<(Rect, f32)>,
+}
+
+impl Clip {
+    /// Whether `area` stays clear of the rounded clips' corners: then the
+    /// clip's rectangle is all that cuts it.
+    fn clear_of_corners(&self, area: Rect) -> bool {
+        self.rounded.iter().all(|(rect, radius)| {
+            corner_squares(*rect, *radius)
+                .iter()
+                .all(|corner| !overlaps(*corner, area))
+        })
+    }
+
+    /// Whether the clip keeps `point`.
+    fn contains(&self, point: Point) -> bool {
+        self.rect.contains(point)
+            && self
+                .rounded
+                .iter()
+                .all(|(rect, radius)| in_round_rect(*rect, *radius, point))
+    }
+}
+
+/// The radius `rect` can have: at most half its shorter side.
+fn fitted_radius(rect: Rect, radius: f32) -> f32 {
+    radius.min(rect.width * 0.5).min(rect.height * 0.5).max(0.0)
+}
+
+/// The squares at `rect`'s corners that its rounding cuts into.
+fn corner_squares(rect: Rect, radius: f32) -> [Rect; 4] {
+    let r = fitted_radius(rect, radius);
+    [
+        Rect::new(rect.x, rect.y, r, r),
+        Rect::new(rect.right() - r, rect.y, r, r),
+        Rect::new(rect.x, rect.bottom() - r, r, r),
+        Rect::new(rect.right() - r, rect.bottom() - r, r, r),
+    ]
+}
+
+/// Whether `a` and `b` share some area (touching edges do not).
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
+}
+
+/// Whether `point` is inside `rect` rounded by `radius`.
+fn in_round_rect(rect: Rect, radius: f32, point: Point) -> bool {
+    if !rect.contains(point) {
+        return false;
+    }
+    let r = fitted_radius(rect, radius);
+    // The nearest corner's centre, if the point is in its square.
+    let cx = if point.x < rect.x + r {
+        rect.x + r
+    } else if point.x > rect.right() - r {
+        rect.right() - r
+    } else {
+        return true;
+    };
+    let cy = if point.y < rect.y + r {
+        rect.y + r
+    } else if point.y > rect.bottom() - r {
+        rect.bottom() - r
+    } else {
+        return true;
+    };
+    let (dx, dy) = (point.x - cx, point.y - cy);
+    dx * dx + dy * dy <= r * r
 }
 
 fn rounded_rect_path(rect: Rect, radius: f32) -> Option<Path> {

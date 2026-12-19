@@ -33,6 +33,15 @@ pub trait Painter {
 
     fn push_clip(&mut self, rect: Rect);
 
+    /// Clips to `rect` with its corners rounded by `radius`, within the
+    /// current clip, until the matching [`pop_clip`](Self::pop_clip): a
+    /// list's rows stay inside its rounded frame. A painter that cannot
+    /// round a clip clips to the rectangle.
+    fn push_round_clip(&mut self, rect: Rect, radius: f32) {
+        let _ = radius;
+        self.push_clip(rect);
+    }
+
     /// Draws `image` scaled to fill `dest`, blended over what is there
     /// (respecting the clip). Only the part inside the clip needs to cost
     /// anything. Painters that cannot draw images draw nothing.
