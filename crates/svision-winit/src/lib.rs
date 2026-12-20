@@ -12,7 +12,7 @@ use svision_core::{
 use winit::{
     application::ApplicationHandler,
     cursor::CursorIcon,
-    dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
+    dpi::{LogicalPosition, LogicalSize, PhysicalPosition, PhysicalSize},
     event::{ButtonSource, ElementState, Ime, MouseButton as WinitMouseButton, WindowEvent},
     event_loop::{ActiveEventLoop, ControlFlow, EventLoop},
     keyboard::{Key as WinitKey, ModifiersState, NamedKey},
@@ -358,14 +358,15 @@ where
 
         let window: Arc<dyn Window> = Arc::from(event_loop.create_window(attributes)?);
         let mut backend = B::create(window.clone())?;
-        let size = physical_to_size(window.surface_size());
+        let scale = scale_of(window.as_ref());
+        backend.rasterizer().set_scale(scale);
 
         let ui = Ui::new();
         ui.set_clipboard(Rc::new(SystemClipboard::for_window(window.as_ref())));
         ui.set_platform_name(self.platform_name);
         ui.set_painter_name(backend.name());
-        ui.set_size(size);
-        ui.set_scale_factor(window.scale_factor() as f32);
+        ui.set_size(logical_size(window.surface_size(), scale));
+        ui.set_scale_factor(scale);
         // Icons: the application's icon folders, then the desktop's icon
         // theme; the SVG files they are.
         ui.image_codecs()
@@ -373,7 +374,7 @@ where
         ui.set_icon_finder(Some(std::rc::Rc::new(svision_desktop::find_icon)));
         // The desktop's style, light or dark, and font size, unless the
         // application sets its own theme in the build.
-        ui.set_theme(svision_desktop::look().theme(window.scale_factor() as f32));
+        ui.set_theme(svision_desktop::look().theme());
         if let Some(engine) = backend.rasterizer().text_engine() {
             ui.set_text_engine(engine);
         }
@@ -399,19 +400,25 @@ where
         }
     }
 
+    /// The window's size and scale, as the Ui (in logical pixels) and the
+    /// backend (in device pixels) take them.
     fn sync_size(&mut self) {
         let Some(window) = &self.window else {
             return;
         };
-        let size = physical_to_size(window.surface_size());
+        let scale = scale_of(window.as_ref());
+        let logical = logical_size(window.surface_size(), scale);
+        let device = physical_to_size(window.surface_size());
         if let Some(ui) = &self.ui {
-            if ui.size() != size {
-                ui.set_size(size);
+            ui.set_scale_factor(scale);
+            if ui.size() != logical {
+                ui.set_size(logical);
             }
         }
         if let Some(backend) = &mut self.backend {
-            if backend.size() != size {
-                backend.resize(size);
+            backend.rasterizer().set_scale(scale);
+            if backend.size() != device {
+                backend.resize(device);
             }
         }
     }
@@ -488,7 +495,7 @@ where
             .with_decorations(false)
             .with_resizable(false)
             .with_active(false)
-            .with_surface_size(PhysicalSize::new(size.width as u32, size.height as u32));
+            .with_surface_size(LogicalSize::new(size.width as f64, size.height as f64));
         let attributes = if self.platform_name == "X11" {
             x11_tooltip(attributes, main.as_ref(), tooltip.anchor, size)?
         } else {
@@ -496,7 +503,9 @@ where
         };
         let window: Arc<dyn Window> = Arc::from(event_loop.create_window(attributes)?);
         let mut backend = B::create(window.clone())?;
-        backend.resize(size);
+        let scale = scale_of(window.as_ref());
+        backend.rasterizer().set_scale(scale);
+        backend.resize(device_size(size, scale));
         Ok(TooltipWindow {
             window,
             backend,
@@ -509,8 +518,11 @@ where
             return;
         };
         let size = ui.tooltip_size(&shown.tooltip);
-        if shown.backend.size() != size {
-            shown.backend.resize(size);
+        let scale = scale_of(shown.window.as_ref());
+        shown.backend.rasterizer().set_scale(scale);
+        let device = device_size(size, scale);
+        if shown.backend.size() != device {
+            shown.backend.resize(device);
         }
         ui.paint_tooltip(&shown.tooltip, shown.backend.rasterizer());
         if let Err(error) = shown.backend.present() {
@@ -535,6 +547,13 @@ where
             }
             _ => {}
         }
+    }
+
+    /// The main window's scale, or 1 before it is made.
+    fn main_scale(&self) -> f32 {
+        self.window
+            .as_ref()
+            .map_or(1.0, |window| scale_of(window.as_ref()))
     }
 
     fn handle_redraw(&mut self) {
@@ -581,18 +600,25 @@ where
                 ui.hide_tooltip();
                 ui.close_menu();
             }
-            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                ui.set_scale_factor(scale_factor as f32);
+            WindowEvent::ScaleFactorChanged {
+                scale_factor,
+                mut surface_size_writer,
+            } => {
+                // Keep the window's size in logical pixels: the layout keeps
+                // its size, and the window is drawn at the new scale. (The
+                // system may refuse; then the layout takes the new size.)
+                let device = device_size(ui.size(), scale_factor as f32);
+                let _ = surface_size_writer.request_surface_size(PhysicalSize::new(
+                    device.width as u32,
+                    device.height as u32,
+                ));
+                self.sync_size();
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
             }
-            WindowEvent::SurfaceResized(size) => {
-                let size = physical_to_size(size);
-                if let Some(backend) = &mut self.backend {
-                    backend.resize(size);
-                }
-                ui.set_size(size);
+            WindowEvent::SurfaceResized(_) => {
+                self.sync_size();
                 if let Some(window) = &self.window {
                     window.request_redraw();
                 }
@@ -601,7 +627,7 @@ where
                 self.handle_redraw();
             }
             WindowEvent::PointerMoved { position, .. } => {
-                self.cursor = physical_position(position);
+                self.cursor = logical_position(position, self.main_scale());
                 ui.dispatch(Event::CursorMoved {
                     position: self.cursor,
                 });
@@ -617,7 +643,7 @@ where
                 position,
                 ..
             } => {
-                self.cursor = physical_position(position);
+                self.cursor = logical_position(position, self.main_scale());
                 let button = match button {
                     ButtonSource::Mouse(button) => map_mouse_button(button),
                     // A finger or a pen: as the primary button.
@@ -779,7 +805,7 @@ where
             .with_title("menu")
             .with_decorations(false)
             .with_resizable(false)
-            .with_surface_size(PhysicalSize::new(size.width as u32, size.height as u32));
+            .with_surface_size(LogicalSize::new(size.width as f64, size.height as f64));
         let attributes = if self.platform_name == "X11" {
             x11_menu(
                 attributes.with_active(false),
@@ -794,7 +820,9 @@ where
         };
         let window: Arc<dyn Window> = Arc::from(event_loop.create_window(attributes)?);
         let mut backend = B::create(window.clone())?;
-        backend.resize(size);
+        let scale = scale_of(window.as_ref());
+        backend.rasterizer().set_scale(scale);
+        backend.resize(device_size(size, scale));
         Ok(MenuWindow {
             window,
             backend,
@@ -810,8 +838,11 @@ where
         let Some(size) = ui.menu_size_at(shown.popup.level) else {
             return;
         };
-        if shown.backend.size() != size {
-            shown.backend.resize(size);
+        let scale = scale_of(shown.window.as_ref());
+        shown.backend.rasterizer().set_scale(scale);
+        let device = device_size(size, scale);
+        if shown.backend.size() != device {
+            shown.backend.resize(device);
         }
         ui.paint_menu_at(shown.popup.level, shown.backend.rasterizer());
         if let Err(error) = shown.backend.present() {
@@ -824,6 +855,10 @@ where
         let Some(ui) = self.ui.clone() else {
             return;
         };
+        let scale = self
+            .menus
+            .get(index)
+            .map_or(1.0, |menu| scale_of(menu.window.as_ref()));
         let Some(level) = self.menus.get(index).map(|menu| menu.popup.level) else {
             return;
         };
@@ -840,7 +875,7 @@ where
                 ui.menu_event_at(
                     level,
                     Event::CursorMoved {
-                        position: physical_position(position),
+                        position: logical_position(position, scale),
                     },
                 );
             }
@@ -851,7 +886,7 @@ where
                 position,
                 ..
             } => {
-                let position = physical_position(position);
+                let position = logical_position(position, scale);
                 let button = match button {
                     ButtonSource::Mouse(button) => map_mouse_button(button),
                     _ => MouseButton::Left,
@@ -978,13 +1013,13 @@ fn popup_window(
     let positioner = WindowPositioner::new(
         WindowAnchor::BottomLeft,
         (
-            Position::Physical(PhysicalPosition::new(anchor.x as i32, anchor.y as i32)),
-            WinitSize::Physical(PhysicalSize::new(
-                anchor.width.max(1.0) as u32,
-                anchor.height.max(1.0) as u32,
+            Position::Logical(LogicalPosition::new(anchor.x as f64, anchor.y as f64)),
+            WinitSize::Logical(LogicalSize::new(
+                anchor.width.max(1.0) as f64,
+                anchor.height.max(1.0) as f64,
             )),
         ),
-        Position::Physical(PhysicalPosition::new(0, 0)),
+        Position::Logical(LogicalPosition::new(0.0, 0.0)),
         WindowGravity::BottomRight,
         WindowConstraintAdjustment::FLIP_Y
             | WindowConstraintAdjustment::SLIDE_X
@@ -1019,13 +1054,13 @@ fn menu_popup_window(
     let positioner = WindowPositioner::new(
         corner,
         (
-            Position::Physical(PhysicalPosition::new(anchor.x as i32, anchor.y as i32)),
-            WinitSize::Physical(PhysicalSize::new(
-                anchor.width.max(1.0) as u32,
-                anchor.height.max(1.0) as u32,
+            Position::Logical(LogicalPosition::new(anchor.x as f64, anchor.y as f64)),
+            WinitSize::Logical(LogicalSize::new(
+                anchor.width.max(1.0) as f64,
+                anchor.height.max(1.0) as f64,
             )),
         ),
-        Position::Physical(PhysicalPosition::new(0, 0)),
+        Position::Logical(LogicalPosition::new(0.0, 0.0)),
         gravity,
         WindowConstraintAdjustment::FLIP_X
             | WindowConstraintAdjustment::FLIP_Y
@@ -1135,7 +1170,7 @@ fn x11_override_redirect(
         .with_x11_window_type(vec![kind]);
     Ok(attributes
         .with_window_level(WindowLevel::AlwaysOnTop)
-        .with_position(PhysicalPosition::new(at.x as i32, at.y as i32))
+        .with_position(LogicalPosition::new(at.x as f64, at.y as f64))
         .with_platform_attributes(Box::new(x11)))
 }
 
@@ -1151,20 +1186,36 @@ fn x11_override_redirect(
     Err("no X11 here".into())
 }
 
-/// The Ui works in physical pixels (see [`physical_to_size`]), so its minimum
-/// size is physical as well.
+/// The Ui's minimum size, in logical pixels.
 fn set_min_size(window: &dyn Window, min_size: Size) {
     window.set_min_surface_size(Some(
-        PhysicalSize::new(min_size.width.ceil() as u32, min_size.height.ceil() as u32).into(),
+        LogicalSize::new(min_size.width as f64, min_size.height as f64).into(),
     ));
 }
 
+/// The scale of a window's screen: device pixels per logical pixel.
+fn scale_of(window: &dyn Window) -> f32 {
+    window.scale_factor() as f32
+}
+
+/// A window's surface in device pixels, as a backend draws it.
 fn physical_to_size(size: PhysicalSize<u32>) -> Size {
     Size::new(size.width as f32, size.height as f32)
 }
 
-fn physical_position(position: PhysicalPosition<f64>) -> Point {
-    Point::new(position.x as f32, position.y as f32)
+/// A window's surface in logical pixels, on a screen scaled by `scale`.
+fn logical_size(size: PhysicalSize<u32>, scale: f32) -> Size {
+    Size::new(size.width as f32 / scale, size.height as f32 / scale)
+}
+
+/// A logical size in device pixels, on a screen scaled by `scale`.
+fn device_size(size: Size, scale: f32) -> Size {
+    Size::new((size.width * scale).round(), (size.height * scale).round())
+}
+
+/// A device position in logical pixels, on a screen scaled by `scale`.
+fn logical_position(position: PhysicalPosition<f64>, scale: f32) -> Point {
+    Point::new(position.x as f32 / scale, position.y as f32 / scale)
 }
 
 fn map_mouse_button(button: WinitMouseButton) -> MouseButton {

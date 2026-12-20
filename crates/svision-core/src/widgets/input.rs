@@ -38,7 +38,7 @@ pub enum ValidationMode {
 
 // FIXME: should be part of the theme
 /// Space between the rightmost side button and the frame.
-const BUTTON_MARGIN: f32 = 4.0;
+const BUTTON_MARGIN: f32 = 2.0;
 // FIXME: should be part of the theme
 /// Space between side buttons.
 const BUTTON_GAP: f32 = 2.0;

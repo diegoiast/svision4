@@ -33,7 +33,7 @@ pub const QUICK_AFTER: Duration = Duration::from_millis(500);
 
 /// The height of the pointer, in logical pixels, which the tooltip goes
 /// below so the pointer does not cover it.
-const POINTER_SIZE: f32 = 24.0;
+const POINTER_SIZE: f32 = 12.0;
 
 /// A tooltip to show: its text, and the rectangle to place it next to, in
 /// the window's coordinates (around the pointer).
@@ -164,7 +164,7 @@ impl TooltipState {
 
     /// Shows the pending tooltip when it is due. Returns when it is, if it
     /// is still pending.
-    pub(crate) fn poll(&mut self, now: Instant, scale: f32) -> Option<Instant> {
+    pub(crate) fn poll(&mut self, now: Instant) -> Option<Instant> {
         let due = self.due?;
         if self.suppressed {
             self.due = None;
@@ -175,7 +175,7 @@ impl TooltipState {
         }
         self.due = None;
         if let Some(text) = &self.text {
-            let size = POINTER_SIZE * scale;
+            let size = POINTER_SIZE;
             self.shown = Some(Tooltip {
                 text: text.clone(),
                 anchor: Rect::new(self.pointer.x, self.pointer.y, size, size),

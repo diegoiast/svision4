@@ -16,15 +16,15 @@ use crate::{
 // FIXME: hardcoded values, move to the theme
 
 /// Height of a horizontal tab strip / width of a vertical tab strip.
-pub const TAB_HEIGHT: f32 = 34.0;
+pub const TAB_HEIGHT: f32 = 17.0;
 /// Vertical padding inside a tab.
 const TAB_PADDING_Y: f32 = 6.0;
 /// Horizontal padding inside a tab.
 const TAB_PADDING_X: f32 = 16.0;
 /// Smallest width of a tab.
-const TAB_MIN_WIDTH: f32 = 72.0;
+const TAB_MIN_WIDTH: f32 = 36.0;
 /// Side of a tab's close button.
-const CLOSE_SIZE: f32 = 14.0;
+const CLOSE_SIZE: f32 = 7.0;
 /// Space between a tab's label and its close button.
 const CLOSE_GAP: f32 = 6.0;
 /// Extra room around the close button that still counts as a hit.
@@ -528,7 +528,7 @@ impl TabBar {
         } else if fill_cross {
             bounds.width
         } else if self.orientation.is_rotated() {
-            self.vertical_strip_thickness().min(bounds.width)
+            self.text_strip_thickness().min(bounds.width)
         } else {
             self.side_strip_thickness().min(bounds.width)
         };
@@ -559,13 +559,11 @@ impl TabBar {
         self.tab_rects.get(index).copied()
     }
 
-    fn vertical_strip_thickness(&self) -> f32 {
-        let line_height = self
-            .measured
-            .first()
-            .map(|size| size.height - self.tab_padding_v * 2.0)
-            .unwrap_or(TAB_HEIGHT - self.tab_padding_v * 2.0);
-        (line_height + self.tab_padding_v * 2.0).max(TAB_HEIGHT)
+    /// The thickness of a strip whose tabs carry horizontal text: the text
+    /// with the padding above and below it, and never less than the least.
+    fn text_strip_thickness(&self) -> f32 {
+        let text_height = self.measured.first().map_or(0.0, |size| size.height);
+        (text_height + self.tab_padding_v * 2.0).max(TAB_HEIGHT)
     }
 
     fn side_strip_thickness(&self) -> f32 {
@@ -603,11 +601,11 @@ impl TabBar {
     pub fn measured_strip_size(&self) -> Size {
         let length = self.total_tabs_main_size().max(TAB_HEIGHT);
         if self.orientation.is_rotated() {
-            Size::new(self.vertical_strip_thickness(), length)
+            Size::new(self.text_strip_thickness(), length)
         } else if self.orientation.is_vertical() {
             Size::new(self.side_strip_thickness(), length)
         } else {
-            Size::new(self.total_tabs_main_size(), TAB_HEIGHT)
+            Size::new(self.total_tabs_main_size(), self.text_strip_thickness())
         }
     }
 
@@ -677,11 +675,11 @@ impl Widget for TabBar {
             self.tab_main_size(0)
         };
         if self.orientation.is_rotated() {
-            Size::new(self.vertical_strip_thickness(), first.max(TAB_HEIGHT))
+            Size::new(self.text_strip_thickness(), first.max(TAB_HEIGHT))
         } else if self.orientation.is_vertical() {
             Size::new(self.side_strip_thickness(), first.max(TAB_HEIGHT))
         } else {
-            Size::new(first.max(TAB_MIN_WIDTH), TAB_HEIGHT)
+            Size::new(first.max(TAB_MIN_WIDTH), self.text_strip_thickness())
         }
     }
 

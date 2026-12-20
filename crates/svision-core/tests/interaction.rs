@@ -384,12 +384,14 @@ fn listview_selects_and_scrolls() {
         )
         .cast::<ListView>()
         .expect("list");
-    ui.set_size(Size::new(200.0, 200.0));
+    // Ten rows of 16 px do not fit in 100 px: the list scrolls.
+    ui.set_size(Size::new(200.0, 100.0));
     ui.layout();
 
     assert_eq!(list.with(|l: &ListView| l.selected_index()), Some(0));
     let bounds = list.bounds();
-    click(&ui, Point::new(bounds.x + 4.0, bounds.y + 40.0));
+    // Within the second row: the rows are 16 px tall.
+    click(&ui, Point::new(bounds.x + 4.0, bounds.y + 24.0));
     assert_eq!(list.with(|l: &ListView| l.selected_index()), Some(1));
 
     ui.set_focus(Some(list.id()));
@@ -744,7 +746,7 @@ fn listview_click_center_selects_item() {
     let bounds = list.bounds();
     click(
         &ui,
-        Point::new(bounds.x + bounds.width * 0.5, bounds.y + 40.0),
+        Point::new(bounds.x + bounds.width * 0.5, bounds.y + 24.0),
     );
     assert_eq!(list.with(|l: &ListView| l.selected_index()), Some(1));
 }
@@ -766,7 +768,7 @@ fn listview_click_item_does_not_scroll() {
 
     let before = list.with(|l: &ListView| l.scroll_offset());
     let bounds = list.bounds();
-    click(&ui, Point::new(bounds.x + 4.0, bounds.y + 40.0));
+    click(&ui, Point::new(bounds.x + 4.0, bounds.y + 24.0));
     let after = list.with(|l: &ListView| l.scroll_offset());
     assert_eq!(before, after);
     assert_eq!(list.with(|l: &ListView| l.selected_index()), Some(1));
@@ -3071,7 +3073,11 @@ fn progress_bar_fills_the_width_at_the_theme_height() {
     let ui = Ui::new();
     ui.set_theme(Rc::new(Windows95Theme::light()));
     let bar = single_progress_bar(&ui, 0.3);
-    assert_eq!(bar.bounds().height, 20.0, "Windows95 bars are taller");
+    assert_eq!(
+        bar.bounds().height,
+        ui.theme().progress_bar_height(),
+        "the Windows95 bar's own height"
+    );
 }
 
 fn accent_fills(ui: &Ui, color: Color) -> Vec<Rect> {

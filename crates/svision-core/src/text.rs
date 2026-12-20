@@ -16,6 +16,15 @@ pub struct FontSpec {
 }
 
 impl FontSpec {
+    /// The same font at `scale` times its size: the size it is drawn at on a
+    /// screen of that scale.
+    pub fn scaled(&self, scale: f32) -> FontSpec {
+        FontSpec {
+            size: self.size * scale,
+            ..self.clone()
+        }
+    }
+
     pub fn new(size: f32) -> Self {
         Self {
             family: None,

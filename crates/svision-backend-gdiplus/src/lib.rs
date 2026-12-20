@@ -31,11 +31,12 @@ use windows::{
                 GdipDeleteStringFormat, GdipDrawLine, GdipDrawPath, GdipDrawRectangle,
                 GdipDrawString, GdipFillEllipse, GdipFillPath, GdipFillRectangle,
                 GdipGetWorldTransform, GdipGraphicsClear, GdipRestoreGraphics,
-                GdipRotateWorldTransform, GdipSaveGraphics, GdipSetClipRectI, GdipSetSmoothingMode,
-                GdipSetStringFormatFlags, GdipSetTextRenderingHint, GdipSetWorldTransform,
-                GdipTranslateWorldTransform, GdiplusStartup, GdiplusStartupInput, GpBrush, GpFont,
-                GpFontFamily, GpGraphics, GpPath, GpPen, GpSolidFill, GpStringFormat, Matrix,
-                MatrixOrderAppend, Ok as GdipOk, RectF, SmoothingModeAntiAlias,
+                GdipRotateWorldTransform, GdipSaveGraphics, GdipScaleWorldTransform,
+                GdipSetClipRectI, GdipSetSmoothingMode, GdipSetStringFormatFlags,
+                GdipSetTextRenderingHint, GdipSetWorldTransform, GdipTranslateWorldTransform,
+                GdiplusStartup, GdiplusStartupInput, GpBrush, GpFont, GpFontFamily, GpGraphics,
+                GpPath, GpPen, GpSolidFill, GpStringFormat, Matrix, MatrixOrderAppend,
+                MatrixOrderPrepend, Ok as GdipOk, RectF, SmoothingModeAntiAlias,
                 StringAlignmentNear, StringFormatFlagsNoWrap, TextRenderingHintAntiAliasGridFit,
                 UnitPixel,
             },
@@ -93,6 +94,8 @@ pub struct GdiPlusRasterizer {
     hdc: Option<HDC>,
     graphics: Option<*mut GpGraphics>,
     size: Size,
+    /// Device pixels per logical pixel ([`Painter::set_scale`]).
+    scale: f32,
     clip_states: Vec<Option<u32>>,
     text_engine: Option<Rc<FontdueTextEngine>>,
 }
@@ -104,6 +107,7 @@ impl GdiPlusRasterizer {
             hdc: None,
             graphics: None,
             size: Size::ZERO,
+            scale: 1.0,
             clip_states: Vec::new(),
             text_engine: FontdueTextEngine::new().map(Rc::new),
         }
@@ -302,6 +306,14 @@ impl GdiPlusRasterizer {
 }
 
 impl Painter for GdiPlusRasterizer {
+    fn set_scale(&mut self, scale: f32) {
+        self.scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+    }
+
     fn begin_frame(&mut self, size: Size) {
         self.end_frame();
         self.size = size;
@@ -321,6 +333,9 @@ impl Painter for GdiPlusRasterizer {
         unsafe {
             let _ = GdipSetSmoothingMode(graphics, SmoothingModeAntiAlias);
             let _ = GdipSetTextRenderingHint(graphics, TextRenderingHintAntiAliasGridFit);
+            // Logical pixels: everything drawn is scaled to the screen.
+            // Logical pixels: everything drawn is scaled to the screen.
+            let _ = GdipScaleWorldTransform(graphics, self.scale, self.scale, MatrixOrderPrepend);
         }
         self.hdc = Some(hdc);
         self.graphics = Some(graphics);

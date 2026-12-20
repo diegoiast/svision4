@@ -13,6 +13,14 @@ use crate::{Color, Image, ImageFilter, Point, Rect, Size};
 /// strokes, lines, clip). Text rendering is layered on top through a
 /// [`TextRasterizer`](crate::TextRasterizer).
 pub trait Painter {
+    /// Sets how many device pixels one logical pixel takes. Every rectangle,
+    /// point, width and font size the painter is given is in logical pixels,
+    /// and drawn at this scale. A painter that cannot scale draws them one to
+    /// one.
+    fn set_scale(&mut self, scale: f32) {
+        let _ = scale;
+    }
+
     /// Prepares the surface for a new frame. Called once before painting.
     fn begin_frame(&mut self, size: Size);
 

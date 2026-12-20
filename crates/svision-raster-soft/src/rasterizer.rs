@@ -30,6 +30,8 @@ pub struct SoftRasterizer {
     /// Whether `clip_mask` is out of date with `clip_stack`.
     clip_mask_stale: bool,
     size: Size,
+    /// Device pixels per logical pixel ([`Painter::set_scale`]).
+    scale: f32,
     /// Images converted for drawing, kept while they are drawn every frame.
     images: HashMap<ImageId, CachedImage>,
     /// Counts frames, to drop images a frame did not draw.
@@ -223,6 +225,7 @@ impl SoftRasterizer {
             clip_mask: None,
             clip_mask_stale: false,
             size: Size::ZERO,
+            scale: 1.0,
             images: HashMap::new(),
             frame: 0,
         }
@@ -239,6 +242,7 @@ impl SoftRasterizer {
             clip_mask: None,
             clip_mask_stale: false,
             size: Size::ZERO,
+            scale: 1.0,
             images: HashMap::new(),
             frame: 0,
         }
@@ -284,6 +288,22 @@ impl SoftRasterizer {
             self.clip_mask = Some(clip_mask(width, height, clip));
         }
         self.clip_mask_stale = false;
+    }
+
+    /// A logical rectangle, in device pixels.
+    fn device_rect(&self, rect: Rect) -> Rect {
+        let scale = self.scale;
+        Rect::new(
+            rect.x * scale,
+            rect.y * scale,
+            rect.width * scale,
+            rect.height * scale,
+        )
+    }
+
+    /// A logical point, in device pixels.
+    fn device_point(&self, point: Point) -> Point {
+        Point::new(point.x * self.scale, point.y * self.scale)
     }
 
     fn fill_path(&mut self, path: &Path, color: Color) {
@@ -432,109 +452,10 @@ impl SoftRasterizer {
     }
 }
 
-impl Default for SoftRasterizer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Painter for SoftRasterizer {
-    fn begin_frame(&mut self, size: Size) {
-        let width = size.width.max(1.0).round() as u32;
-        let height = size.height.max(1.0).round() as u32;
-        if self.pixmap.width() != width || self.pixmap.height() != height {
-            if let Some(pixmap) = Pixmap::new(width, height) {
-                self.pixmap = pixmap;
-            }
-        }
-        self.size = size;
-        self.clip_stack.clear();
-        self.clip_changed();
-        // Keep the images the last frame drew: the next one likely draws
-        // them again.
-        let last = self.frame;
-        self.images.retain(|_, image| image.drawn == last);
-        self.frame += 1;
-    }
-
-    fn clear(&mut self, color: Color) {
-        self.pixmap.fill(skia_color(color));
-    }
-
-    fn fill_rect(&mut self, rect: Rect, color: Color) {
-        // Cut to the clip rather than masked, unless it crosses a rounded
-        // clip's corner.
-        let rect = match self.clip_stack.last() {
-            Some(clip) => match rect.intersect(clip.rect) {
-                Some(cut) if clip.clear_of_corners(cut) => cut,
-                Some(cut) => {
-                    if let Some(path) = rounded_rect_path(cut, 0.0) {
-                        self.fill_path(&path, color);
-                    }
-                    return;
-                }
-                None => return,
-            },
-            None => rect,
-        };
-        let Some(skia_rect) = skia_rect(rect) else {
-            return;
-        };
-        let paint = solid_paint(color);
-        self.pixmap
-            .fill_rect(skia_rect, &paint, Transform::identity(), None);
-    }
-
-    fn stroke_rect(&mut self, rect: Rect, color: Color, width: f32) {
-        if rect.width <= 0.0 || rect.height <= 0.0 {
-            return;
-        }
-        let inset = (width * 0.5).max(0.0);
-        let Some(path) = rounded_rect_path(rect.inset_all(inset), 0.0) else {
-            return;
-        };
-        self.stroke_path(&path, color, width);
-    }
-
-    fn fill_round_rect(&mut self, rect: Rect, radius: f32, color: Color) {
-        let Some(path) = rounded_rect_path(rect, radius) else {
-            return;
-        };
-        self.fill_path(&path, color);
-    }
-
-    fn stroke_round_rect(&mut self, rect: Rect, radius: f32, color: Color, width: f32) {
-        if rect.width <= 0.0 || rect.height <= 0.0 {
-            return;
-        }
-        let inset = (width * 0.5).max(0.0);
-        let Some(path) = rounded_rect_path(rect.inset_all(inset), radius) else {
-            return;
-        };
-        self.stroke_path(&path, color, width);
-    }
-
-    fn fill_ellipse(&mut self, rect: Rect, color: Color) {
-        let Some(skia_rect) = skia_rect(rect) else {
-            return;
-        };
-        let Some(path) = PathBuilder::from_oval(skia_rect) else {
-            return;
-        };
-        self.fill_path(&path, color);
-    }
-
-    fn draw_line(&mut self, from: Point, to: Point, color: Color, width: f32) {
-        let mut builder = PathBuilder::new();
-        builder.move_to(from.x, from.y);
-        builder.line_to(to.x, to.y);
-        let Some(path) = builder.finish() else {
-            return;
-        };
-        self.stroke_path(&path, color, width);
-    }
-
-    fn push_clip(&mut self, rect: Rect) {
+impl SoftRasterizer {
+    /// Pushes a clip whose rectangle is in device pixels: cut to the clip
+    /// before it.
+    fn push_device_clip(&mut self, rect: Rect) {
         let clip = match self.clip_stack.last() {
             Some(current) => Clip {
                 rect: current.rect.intersect(rect).unwrap_or(Rect::ZERO),
@@ -549,24 +470,9 @@ impl Painter for SoftRasterizer {
         self.clip_changed();
     }
 
-    fn push_round_clip(&mut self, rect: Rect, radius: f32) {
-        self.push_clip(rect);
-        if radius > 0.0
-            && let Some(clip) = self.clip_stack.last_mut()
-        {
-            clip.rounded.push((rect, radius));
-        }
-    }
-
-    fn pop_clip(&mut self) {
-        self.clip_stack.pop();
-        self.clip_changed();
-    }
-
-    /// Opaque colours: the two rows the pattern alternates are made once
-    /// and copied into the frame row by row. Otherwise one fill repeating a
-    /// two-by-two-square tile. Either way cut to the clip.
-    fn fill_checkerboard(
+    /// [`fill_checkerboard`](Painter::fill_checkerboard) with everything in
+    /// device pixels.
+    fn fill_device_checkerboard(
         &mut self,
         area: Rect,
         origin: Point,
@@ -620,8 +526,172 @@ impl Painter for SoftRasterizer {
         self.pixmap
             .fill_rect(rect, &paint, Transform::identity(), mask);
     }
+}
+
+impl Default for SoftRasterizer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Painter for SoftRasterizer {
+    fn set_scale(&mut self, scale: f32) {
+        self.scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+    }
+
+    fn begin_frame(&mut self, size: Size) {
+        // The size is logical: the frame is that many device pixels.
+        let device = Size::new(size.width * self.scale, size.height * self.scale);
+        let width = device.width.max(1.0).round() as u32;
+        let height = device.height.max(1.0).round() as u32;
+        if self.pixmap.width() != width || self.pixmap.height() != height {
+            if let Some(pixmap) = Pixmap::new(width, height) {
+                self.pixmap = pixmap;
+            }
+        }
+        self.size = size;
+        self.clip_stack.clear();
+        self.clip_changed();
+        // Keep the images the last frame drew: the next one likely draws
+        // them again.
+        let last = self.frame;
+        self.images.retain(|_, image| image.drawn == last);
+        self.frame += 1;
+    }
+
+    fn clear(&mut self, color: Color) {
+        self.pixmap.fill(skia_color(color));
+    }
+
+    fn fill_rect(&mut self, rect: Rect, color: Color) {
+        let rect = self.device_rect(rect);
+        // Cut to the clip rather than masked, unless it crosses a rounded
+        // clip's corner.
+        let rect = match self.clip_stack.last() {
+            Some(clip) => match rect.intersect(clip.rect) {
+                Some(cut) if clip.clear_of_corners(cut) => cut,
+                Some(cut) => {
+                    if let Some(path) = rounded_rect_path(cut, 0.0) {
+                        self.fill_path(&path, color);
+                    }
+                    return;
+                }
+                None => return,
+            },
+            None => rect,
+        };
+        let Some(skia_rect) = skia_rect(rect) else {
+            return;
+        };
+        let paint = solid_paint(color);
+        self.pixmap
+            .fill_rect(skia_rect, &paint, Transform::identity(), None);
+    }
+
+    fn stroke_rect(&mut self, rect: Rect, color: Color, width: f32) {
+        let (rect, width) = (self.device_rect(rect), width * self.scale);
+        if rect.width <= 0.0 || rect.height <= 0.0 {
+            return;
+        }
+        let inset = (width * 0.5).max(0.0);
+        let Some(path) = rounded_rect_path(rect.inset_all(inset), 0.0) else {
+            return;
+        };
+        self.stroke_path(&path, color, width);
+    }
+
+    fn fill_round_rect(&mut self, rect: Rect, radius: f32, color: Color) {
+        let (rect, radius) = (self.device_rect(rect), radius * self.scale);
+        let Some(path) = rounded_rect_path(rect, radius) else {
+            return;
+        };
+        self.fill_path(&path, color);
+    }
+
+    fn stroke_round_rect(&mut self, rect: Rect, radius: f32, color: Color, width: f32) {
+        let (rect, radius, width) = (
+            self.device_rect(rect),
+            radius * self.scale,
+            width * self.scale,
+        );
+        if rect.width <= 0.0 || rect.height <= 0.0 {
+            return;
+        }
+        let inset = (width * 0.5).max(0.0);
+        let Some(path) = rounded_rect_path(rect.inset_all(inset), radius) else {
+            return;
+        };
+        self.stroke_path(&path, color, width);
+    }
+
+    fn fill_ellipse(&mut self, rect: Rect, color: Color) {
+        let rect = self.device_rect(rect);
+        let Some(skia_rect) = skia_rect(rect) else {
+            return;
+        };
+        let Some(path) = PathBuilder::from_oval(skia_rect) else {
+            return;
+        };
+        self.fill_path(&path, color);
+    }
+
+    fn draw_line(&mut self, from: Point, to: Point, color: Color, width: f32) {
+        let (from, to) = (self.device_point(from), self.device_point(to));
+        let width = width * self.scale;
+        let mut builder = PathBuilder::new();
+        builder.move_to(from.x, from.y);
+        builder.line_to(to.x, to.y);
+        let Some(path) = builder.finish() else {
+            return;
+        };
+        self.stroke_path(&path, color, width);
+    }
+
+    fn push_clip(&mut self, rect: Rect) {
+        let rect = self.device_rect(rect);
+        self.push_device_clip(rect);
+    }
+
+    fn push_round_clip(&mut self, rect: Rect, radius: f32) {
+        let (rect, radius) = (self.device_rect(rect), radius * self.scale);
+        self.push_device_clip(rect);
+        if radius > 0.0
+            && let Some(clip) = self.clip_stack.last_mut()
+        {
+            clip.rounded.push((rect, radius));
+        }
+    }
+
+    fn pop_clip(&mut self) {
+        self.clip_stack.pop();
+        self.clip_changed();
+    }
+
+    /// Opaque colours: the two rows the pattern alternates are made once
+    /// and copied into the frame row by row. Otherwise one fill repeating a
+    /// two-by-two-square tile. Either way cut to the clip.
+    fn fill_checkerboard(
+        &mut self,
+        area: Rect,
+        origin: Point,
+        square: f32,
+        light: Color,
+        dark: Color,
+    ) {
+        let (area, origin, square) = (
+            self.device_rect(area),
+            self.device_point(origin),
+            square * self.scale,
+        );
+        self.fill_device_checkerboard(area, origin, square, light, dark);
+    }
 
     fn draw_image(&mut self, image: &Image, dest: Rect, filter: ImageFilter) {
+        let dest = self.device_rect(dest);
         if dest.width <= 0.0 || dest.height <= 0.0 {
             return;
         }
@@ -740,18 +810,22 @@ impl Painter for SoftRasterizer {
 
 impl TextRasterizer for SoftRasterizer {
     fn ascent(&self, font: &FontSpec) -> f32 {
-        let px = font.size.max(1.0);
-        self.face_for(font)
+        // Measured in device pixels, returned in logical ones.
+        let px = (font.size * self.scale).max(1.0);
+        let device = self
+            .face_for(font)
             .and_then(|face| face.horizontal_line_metrics(px))
             .map(|metrics| metrics.ascent)
-            .unwrap_or(px * 0.8)
+            .unwrap_or(px * 0.8);
+        device / self.scale
     }
 
     fn draw_text(&mut self, text: &str, origin: Point, font: &FontSpec, color: Color) {
         let Some(face) = self.face_for(font) else {
             return;
         };
-        let px = font.size.max(1.0);
+        let origin = self.device_point(origin);
+        let px = (font.size * self.scale).max(1.0);
         let metrics = face.horizontal_line_metrics(px);
         let ascent = metrics
             .as_ref()
@@ -809,7 +883,8 @@ impl TextRasterizer for SoftRasterizer {
         let Some(face) = self.face_for(font) else {
             return;
         };
-        let px = font.size.max(1.0);
+        let baseline = self.device_point(baseline);
+        let px = (font.size * self.scale).max(1.0);
         let clip = self.clip_stack.last().cloned();
 
         let mut pen = match orientation {

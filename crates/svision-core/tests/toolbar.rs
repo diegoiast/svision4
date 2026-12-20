@@ -190,13 +190,14 @@ fn a_press_on_a_widget_taking_no_focus_keeps_it() {
 #[test]
 fn a_combo_box_keeps_its_widest_items_width() {
     let w = window();
-    w.add(Spacer::horizontal_stretch());
+    let spacer = w.add(Spacer::horizontal_stretch());
     let combo = w.add(ComboBox::new(["A", "A much longer item"]).selected(0));
     let width = combo.bounds().width;
     let bar = w.bar.bounds().width;
     assert!(
-        width < bar / 2.0,
-        "the spacer takes the free space: {width} of {bar}"
+        spacer.bounds().width > 0.0 && width + spacer.bounds().width <= bar,
+        "the spacer takes the free space: {} and {width} of {bar}",
+        spacer.bounds().width
     );
 
     combo

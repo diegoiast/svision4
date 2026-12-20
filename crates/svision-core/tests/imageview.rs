@@ -93,8 +93,9 @@ fn a_fit_is_kept_as_the_view_is_resized() {
 fn the_wheel_scrolls_over_a_scroll_bar() {
     let (ui, view) = view(Size::new(202.0, 202.0), image(400, 400), Zoom::Fixed(1.0));
     // The vertical bar runs down the right edge, inside the frame.
+    let bar_centre = 202.0 - ui.theme().scrollbar_thickness() / 2.0;
     ui.dispatch(Event::MouseWheel {
-        position: Point::new(190.0, 50.0),
+        position: Point::new(bar_centre, 50.0),
         delta_x: 0.0,
         delta_y: -1.0,
     });

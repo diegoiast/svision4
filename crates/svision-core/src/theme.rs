@@ -88,8 +88,8 @@ pub struct ButtonSpec<'a> {
     /// ([`button_label_rect`]).
     pub menu: bool,
     /// The button's icon, drawn before its text, centred with it
-    /// ([`button_icon_rect`]). Its size is the image's.
-    pub icon: Option<&'a Image>,
+    /// ([`button_icon_rect`]).
+    pub icon: Option<Icon<'a>>,
 }
 
 /// A single-line text input, as drawn by [`Theme::draw_input`].
@@ -194,9 +194,9 @@ pub struct ComboArrowMetrics {
 impl Default for ComboArrowMetrics {
     fn default() -> Self {
         Self {
-            width: 20.0,
-            inset: 16.0,
-            half_width: 5.0,
+            width: 10.0,
+            inset: 8.0,
+            half_width: 2.5,
         }
     }
 }
@@ -288,7 +288,7 @@ pub struct MenuItemSpec<'a> {
     /// How wide the label is, to place it from the end in right-to-left.
     pub label_width: f32,
     /// The item's icon, if it has one ([`Theme::icon_size`]).
-    pub icon: Option<&'a Image>,
+    pub icon: Option<Icon<'a>>,
     /// The column of icons left of the labels, in the menu: the icon's
     /// width and the gap, or 0 where no item has an icon.
     pub icon_column: f32,
@@ -516,6 +516,15 @@ pub fn draw_button<T: Theme + ?Sized>(
     }
 }
 
+/// An icon of a button or a menu item: its image, drawn square at `size`
+/// logical pixels. The image is at the screen's resolution
+/// ([`Ui::icon`](crate::Ui::icon)), so it is drawn at its own pixels.
+#[derive(Clone, Copy, Debug)]
+pub struct Icon<'a> {
+    pub image: &'a Image,
+    pub size: f32,
+}
+
 /// Where a button's text is centered: all of `rect`, but for the room
 /// at its end that a menu's arrow takes ([`ButtonSpec::menu`],
 /// [`Theme::menu_indicator_width`]).
@@ -526,7 +535,7 @@ pub fn button_label_rect<T: Theme + ?Sized>(theme: &T, rect: Rect, spec: &Button
     };
     // The text's rectangle, beside the icon: the two are centred together.
     let start = icon_group_start(theme, area, spec, icon);
-    let text_x = start + icon.width() as f32 + theme.icon_gap();
+    let text_x = start + icon.size + theme.icon_gap();
     Rect::new(text_x, rect.y, spec.text_size.width, rect.height)
 }
 
@@ -545,9 +554,9 @@ fn icon_group_start<T: Theme + ?Sized>(
     theme: &T,
     area: Rect,
     spec: &ButtonSpec<'_>,
-    icon: &Image,
+    icon: Icon<'_>,
 ) -> f32 {
-    let group = icon.width() as f32 + theme.icon_gap() + spec.text_size.width;
+    let group = icon.size + theme.icon_gap() + spec.text_size.width;
     area.x + (area.width - group).max(0.0) * 0.5
 }
 
@@ -561,7 +570,7 @@ pub fn button_icon_rect<T: Theme + ?Sized>(
     let icon = spec.icon?;
     let area = button_text_area(theme, rect, spec);
     let start = icon_group_start(theme, area, spec, icon);
-    let (width, height) = (icon.width() as f32, icon.height() as f32);
+    let (width, height) = (icon.size, icon.size);
     Some(Rect::new(
         start,
         rect.y + (rect.height - height) * 0.5,
@@ -578,7 +587,7 @@ pub fn draw_button_icon<T: Theme + ?Sized>(
     spec: &ButtonSpec<'_>,
 ) {
     if let (Some(icon), Some(dest)) = (spec.icon, button_icon_rect(theme, rect, spec)) {
-        rasterizer.draw_image(icon, dest, ImageFilter::Pixelated);
+        rasterizer.draw_image(icon.image, dest, ImageFilter::Pixelated);
     }
 }
 
@@ -651,16 +660,16 @@ pub fn draw_menu_item_text<T: Theme + ?Sized>(
     }
     // The icon column comes after the check column.
     if let Some(icon) = spec.icon {
-        let width = icon.width() as f32;
+        let width = icon.size;
         let x = if rtl {
             rect.right() - column_width - width
         } else {
             rect.x + column_width
         };
-        let y = rect.y + (rect.height - icon.height() as f32) * 0.5;
+        let y = rect.y + (rect.height - icon.size) * 0.5;
         rasterizer.draw_image(
-            icon,
-            Rect::new(x + offset.x, y + offset.y, width, icon.height() as f32),
+            icon.image,
+            Rect::new(x + offset.x, y + offset.y, width, icon.size),
             ImageFilter::Pixelated,
         );
     }
@@ -775,9 +784,6 @@ pub struct ScrollBarSpec {
     pub pressed_end: bool,
     pub dragging_thumb: bool,
     pub focused: bool,
-    /// The screen's scale ([`Ui::scale_factor`](crate::Ui::scale_factor)),
-    /// for details measured in screen pixels.
-    pub scale_factor: f32,
 }
 
 /// Where a tab strip is placed relative to content.
@@ -1114,14 +1120,14 @@ pub trait Theme {
     /// The width of the outlines of controls, in pixels: their frames,
     /// checkboxes and menus.
     fn frame_width(&self) -> f32 {
-        1.0
+        0.5
     }
 
     /// The room the arrow of a button opening a menu takes at its end,
     /// beside the text ([`ButtonSpec::menu`]); the button is that much
     /// wider.
     fn menu_indicator_width(&self) -> f32 {
-        18.0
+        9.0
     }
 
     /// Draws the arrow of a button opening a menu, at the end of `rect`
@@ -1143,29 +1149,29 @@ pub trait Theme {
     /// Draws a check box with an optional label to its right.
     /// The corner radius of a checkbox's box, in pixels.
     fn checkbox_radius(&self) -> f32 {
-        3.0
+        1.5
     }
 
     /// The largest a checkbox's box is drawn, in pixels: its widget reserves
     /// this much for it.
     fn checkbox_side(&self) -> f32 {
-        24.0
+        18.0
     }
 
     /// The smallest a checkbox's box is drawn, in pixels.
     fn checkbox_min_side(&self) -> f32 {
-        20.0
+        18.0
     }
 
     /// The space between a checkbox's box and its label, in pixels.
     fn checkbox_gap(&self) -> f32 {
-        8.0
+        4.0
     }
 
     /// The space between the text of a line input or combo box and its left
     /// edge, in pixels: close to the edge, as a list's items are.
     fn field_text_inset(&self) -> f32 {
-        12.0
+        6.0
     }
 
     /// The fill of a checked checkbox, if it has one: its mark is then drawn
@@ -1586,7 +1592,7 @@ pub trait Theme {
 
     /// The space between a tooltip's outline and its text, on each side.
     fn tooltip_padding(&self) -> Size {
-        Size::new(6.0, 4.0)
+        Size::new(3.0, 2.0)
     }
 
     /// A menu's background colour.
@@ -1914,11 +1920,11 @@ pub trait Theme {
     }
 
     fn spacing(&self) -> f32 {
-        10.0
+        5.0
     }
 
     fn padding(&self) -> f32 {
-        14.0
+        7.0
     }
 
     /// Draws a push button. The default is [`draw_button`], which a
@@ -2200,7 +2206,7 @@ pub trait Theme {
 
     /// Height of a progress bar.
     fn progress_bar_height(&self) -> f32 {
-        6.0
+        3.0
     }
 
     /// Draws a progress bar: a rounded track with the done part filled in
@@ -2554,24 +2560,24 @@ pub trait Theme {
 
     /// The space between an icon and the text beside it, in pixels.
     fn icon_gap(&self) -> f32 {
-        6.0
+        3.0
     }
 
     /// The size of the icons of buttons and menus, in pixels: the file
     /// the host finds for it has this size ([`Ui::icon`](crate::Ui::icon)).
     fn icon_size(&self) -> u16 {
-        16
+        8
     }
 
     /// The size of the icons of toolbar buttons, in pixels.
     fn toolbar_icon_size(&self) -> u16 {
-        22
+        11
     }
 
     /// How thick scroll bars are: a vertical one's width, a horizontal
     /// one's height. Their arrow buttons are squares this wide.
     fn scrollbar_thickness(&self) -> f32 {
-        16.0
+        8.0
     }
 
     /// Draws a scroll bar.

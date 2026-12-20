@@ -14,7 +14,7 @@ pub use crate::theme::Orientation;
 const DEFAULT_LENGTH: f32 = 100.0;
 /// The thickness before the theme's is set, in `arrange`.
 const INITIAL_THICKNESS: f32 = 16.0;
-const MIN_THUMB_SIZE: f32 = 20.0;
+const MIN_THUMB_SIZE: f32 = 10.0;
 
 type ChangeHandler = Box<dyn FnMut(f32)>;
 
@@ -411,7 +411,6 @@ impl Widget for ScrollBar {
             pressed_end: self.pressed_end,
             dragging_thumb: self.dragging,
             focused: ctx.state.focused && ctx.state.window_active,
-            scale_factor: ctx.ui.scale_factor(),
         };
         theme.draw_scrollbar(&mut *ctx.rasterizer, bounds, &spec);
     }

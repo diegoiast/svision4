@@ -210,7 +210,7 @@ impl Theme for MaterialTheme {
     }
 
     fn tooltip_padding(&self) -> Size {
-        Size::new(8.0, 4.0)
+        Size::new(4.0, 2.0)
     }
 
     fn slider_metrics(&self) -> SliderMetrics {

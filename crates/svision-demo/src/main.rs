@@ -249,7 +249,7 @@ impl ThemeControls {
             ui: ui.clone(),
             style: Cell::new(desktop.style_or(Style::Material)),
             dark: Cell::new(desktop.dark.unwrap_or(false)),
-            font_size: Cell::new(desktop.font_size(ui.scale_factor())),
+            font_size: Cell::new(desktop.font_size()),
             combos: RefCell::default(),
             light_boxes: RefCell::default(),
             schemes: RefCell::default(),
@@ -664,14 +664,24 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, incr
     ui.add_child(&sliders, Slider::vertical().value(30.0));
     ui.add_child(&sliders, Slider::vertical().value(80.0));
     placeholder(ui, &tab, "ImageWidget / pixmap icon");
-    ui.add_child(
-        &tab,
-        Label::new(format!(
-            "Platform: {} | Painter: {}",
-            ui.platform_name(),
-            ui.painter_name()
-        )),
-    );
+    let platform = ui.add_child(&tab, Label::new(platform_text(ui)));
+    // The scale changes when the window moves to another screen.
+    let label_ui = ui.clone();
+    ui.on_scale_change(move |_| {
+        // Made before `edit`: its closure must not use the Ui.
+        let text = platform_text(&label_ui);
+        platform.edit(|label: &mut Label| label.set_text(text));
+    });
+}
+
+/// The platform, painter and screen scale, as the status label shows them.
+fn platform_text(ui: &Ui) -> String {
+    format!(
+        "Platform: {} | Painter: {} | Scale: {}",
+        ui.platform_name(),
+        ui.painter_name(),
+        ui.scale_factor()
+    )
 }
 
 /// A loose email check, like the C++ demo's pattern

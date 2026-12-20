@@ -64,10 +64,10 @@ pub const RADIUS: f32 = 6.0;
 /// A push button's padding left and right, in pixels; tool buttons use it too.
 const BUTTON_SIDE_PADDING: f32 = 26.0;
 
-const CONTROL_RADIUS: f32 = 14.0;
+const CONTROL_RADIUS: f32 = 7.0;
 
 /// The corner radius of Breeze's checkboxes.
-const CHECKBOX_RADIUS: f32 = 8.0;
+const CHECKBOX_RADIUS: f32 = 4.0;
 
 /// KDE Plasma 6-like theme.
 #[derive(Clone, Copy, Debug)]
@@ -104,11 +104,11 @@ impl PlasmaTheme {
 
 /// Breeze's menus (`breezemetrics.h`, `Menu_FrameRadius`): the highlight
 /// of an item is a rounded box inset from the frame.
-const MENU_ITEM_RADIUS: f32 = 4.0;
+const MENU_ITEM_RADIUS: f32 = 2.0;
 /// The space between the frame and the highlight, across and down.
-const MENU_ITEM_MARGIN: Size = Size::new(3.0, 2.0);
+const MENU_ITEM_MARGIN: Size = Size::new(1.5, 1.0);
 /// The radius of a menu's frame corners.
-const MENU_RADIUS: f32 = 6.0;
+const MENU_RADIUS: f32 = 3.0;
 
 impl Theme for PlasmaTheme {
     fn font_size(&self) -> f32 {
@@ -152,7 +152,7 @@ impl Theme for PlasmaTheme {
         MenuMetrics {
             padding: Size::new(width, width),
             item_margin: Size::ZERO,
-            item_padding: Size::new(8.0, 5.0),
+            item_padding: Size::new(4.0, 2.5),
             ..self.menu_metrics()
         }
     }
@@ -164,7 +164,7 @@ impl Theme for PlasmaTheme {
         let base = MenuBarMetrics::default();
         MenuBarMetrics {
             padding: base.padding,
-            item_padding: Size::new(12.0, 11.0),
+            item_padding: Size::new(6.0, 5.5),
             item_radius: MENU_ITEM_RADIUS,
             ..base
         }
@@ -218,7 +218,7 @@ impl Theme for PlasmaTheme {
     /// (`ToolBar_SeparatorWidth`).
     fn toolbar_metrics(&self) -> ToolBarMetrics {
         ToolBarMetrics {
-            padding: Size::new(6.0, 0.0),
+            padding: Size::new(3.0, 0.0),
             // svision3's toolbar: 2 px between items.
             spacing: 2.0,
             // Breeze's 6 px across; as tall as push buttons.
@@ -287,7 +287,7 @@ impl Theme for PlasmaTheme {
 
     /// Breeze's frames and outlines are two pixels wide.
     fn frame_width(&self) -> f32 {
-        2.0
+        1.0
     }
 
     /// Breeze's push buttons are rounder than its frames.
@@ -297,7 +297,7 @@ impl Theme for PlasmaTheme {
 
     /// Breeze's push buttons are wider at the sides than the default.
     fn button_padding(&self) -> Insets {
-        Insets::symmetric(BUTTON_SIDE_PADDING, 10.0)
+        Insets::symmetric(BUTTON_SIDE_PADDING, 7.0)
     }
 
     fn draw_toolbar_separator(&self, _rasterizer: &mut dyn TextRasterizer, _rect: Rect) {}

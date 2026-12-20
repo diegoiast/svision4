@@ -9,7 +9,7 @@ use crate::{
 };
 
 /// Narrowest a progress bar asks to be.
-const MIN_WIDTH: f32 = 40.0;
+const MIN_WIDTH: f32 = 20.0;
 
 /// A horizontal bar showing how far along a task is, from 0.0 to 1.0.
 ///

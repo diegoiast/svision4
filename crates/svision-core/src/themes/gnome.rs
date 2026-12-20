@@ -184,7 +184,7 @@ impl Theme for GnomeTheme {
     }
 
     fn tooltip_padding(&self) -> Size {
-        Size::new(10.0, 6.0)
+        Size::new(5.0, 3.0)
     }
 
     /// Adwaita's scroll bars have no arrow buttons.
@@ -194,7 +194,7 @@ impl Theme for GnomeTheme {
 
     /// Adwaita's thin strip, as in svision3.
     fn scrollbar_thickness(&self) -> f32 {
-        6.0
+        3.0
     }
 
     /// Adwaita's scroll bar: a thin rounded strip down the middle of the
@@ -300,11 +300,11 @@ impl Theme for GnomeTheme {
     }
 
     fn checkbox_side(&self) -> f32 {
-        20.0
+        18.0
     }
 
     fn checkbox_gap(&self) -> f32 {
-        8.0
+        4.0
     }
 
     fn draw_checkbox(

@@ -50,7 +50,8 @@ fn a_button_with_an_icon_is_wider_by_the_icon_and_its_gap() {
     ui.layout();
     let gap = ui.theme().icon_gap();
     let extra = b.bounds().width - a.bounds().width;
-    assert!((extra - (16.0 + gap)).abs() < 0.01, "extra width {extra}");
+    let icon = f32::from(ui.theme().icon_size());
+    assert!((extra - (icon + gap)).abs() < 0.01, "extra width {extra}");
 }
 
 #[test]

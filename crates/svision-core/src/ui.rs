@@ -77,6 +77,8 @@ pub(crate) struct UiInner {
     size: Size,
     /// Physical pixels per logical pixel; 1 on ordinary screens.
     scale_factor: f32,
+    /// Told the new scale when it changes ([`Ui::on_scale_change`]).
+    scale_handler: Option<Rc<dyn Fn(f32)>>,
     theme: Rc<dyn Theme>,
     text_engine: Rc<dyn TextEngine>,
     dirty: bool,
@@ -204,6 +206,7 @@ impl Ui {
                 next_id: 1,
                 size: Size::ZERO,
                 scale_factor: 1.0,
+                scale_handler: None,
                 theme: crate::themes::default_theme(),
                 text_engine: Rc::new(ApproxTextEngine),
                 dirty: true,
@@ -417,9 +420,9 @@ impl Ui {
         }
     }
 
-    /// The screen's scale: physical pixels per logical pixel, 1.5 on a
-    /// screen set to 150%. The UI draws in physical pixels; themes use this
-    /// for details that would vanish on a dense screen, such as dither dots.
+    /// The screen's scale: device pixels per logical pixel, 1.5 on a screen
+    /// set to 150%. Themes use it for details that would vanish on a dense
+    /// screen, such as dither dots.
     pub fn scale_factor(&self) -> f32 {
         self.inner.borrow().scale_factor
     }
@@ -432,11 +435,27 @@ impl Ui {
         } else {
             1.0
         };
-        let mut inner = self.inner.borrow_mut();
-        if inner.scale_factor != scale {
+        let handler = {
+            let mut inner = self.inner.borrow_mut();
+            if inner.scale_factor == scale {
+                return;
+            }
             inner.scale_factor = scale;
+            // Text measures differently at another scale.
+            inner.needs_layout = true;
             inner.dirty = true;
+            inner.scale_handler.clone()
+        };
+        if let Some(handler) = handler {
+            handler(scale);
         }
+    }
+
+    /// Calls `handler` with the new scale whenever the screen's scale
+    /// changes (the window moved to a screen with another one). One handler
+    /// at a time: a new one replaces the last.
+    pub fn on_scale_change(&self, handler: impl Fn(f32) + 'static) {
+        self.inner.borrow_mut().scale_handler = Some(Rc::new(handler));
     }
 
     pub fn theme(&self) -> Rc<dyn Theme> {
@@ -512,8 +531,13 @@ impl Ui {
 
     /// Measures `text` with the current text engine.
     pub fn measure_text(&self, text: &str, font: &FontSpec) -> Size {
-        let engine = self.inner.borrow().text_engine.clone();
-        engine.measure(text, font)
+        let (engine, scale) = {
+            let inner = self.inner.borrow();
+            (inner.text_engine.clone(), inner.scale_factor)
+        };
+        // Measured as it is drawn on this screen, then back in logical pixels.
+        let size = engine.measure(text, &font.scaled(scale));
+        Size::new(size.width / scale, size.height / scale)
     }
 
     /// Moves the keyboard focus. The widget that had it gets
@@ -650,7 +674,12 @@ impl Ui {
     /// kept. `None` when there is no finder, or the icon is not found or
     /// cannot be read.
     pub fn icon(&self, name: &str, size: u16) -> Option<Image> {
-        let key = (name.to_string(), size);
+        // The icon is drawn `size` logical pixels square, so its file is
+        // read at this screen's size in pixels.
+        let device = (f32::from(size) * self.scale_factor())
+            .round()
+            .clamp(1.0, f32::from(u16::MAX)) as u16;
+        let key = (name.to_string(), device);
         let (finder, codecs) = {
             let inner = self.inner.borrow();
             if let Some(found) = inner.icons.get(&key) {
@@ -658,7 +687,7 @@ impl Ui {
             }
             (inner.icon_finder.clone()?, inner.image_codecs.clone())
         };
-        let image = finder(name, size).and_then(|path| codecs.load(path).ok());
+        let image = finder(name, device).and_then(|path| codecs.load(path).ok());
         self.inner.borrow_mut().icons.insert(key, image.clone());
         image
     }
@@ -1470,8 +1499,7 @@ impl Ui {
             let text = self.tooltip_text(owner).unwrap_or_default();
             self.inner.borrow_mut().tooltip.set_text(owner, &text);
         }
-        let scale = self.scale_factor();
-        self.inner.borrow_mut().tooltip.poll(now, scale)
+        self.inner.borrow_mut().tooltip.poll(now)
     }
 
     /// Hides the tooltip (the host does, when the window moves).
@@ -1754,11 +1782,11 @@ impl Ui {
                     if action.is_checkable() {
                         check_width = metrics.check_width;
                     }
-                    if let Some(icon) = action
+                    if action
                         .icon_name()
-                        .and_then(|name| self.icon(&name, theme.icon_size()))
+                        .is_some_and(|name| self.icon(&name, theme.icon_size()).is_some())
                     {
-                        icon_column = icon_column.max(icon.width() as f32 + theme.icon_gap());
+                        icon_column = icon_column.max(theme.icon_size() as f32 + theme.icon_gap());
                     }
                     if let Some(text) = self.menu_shortcut(&*theme, action) {
                         let width = self.measure_text(&text, &shortcut_font).width;
@@ -1907,12 +1935,16 @@ impl Ui {
             let shortcut_width = shortcut
                 .as_ref()
                 .map_or(0.0, |text| self.measure_text(text, &shortcut_font).width);
-            let icon = match item {
+            let icon_image = match item {
                 crate::MenuItem::Action(action) => action
                     .icon_name()
                     .and_then(|name| self.icon(&name, theme.icon_size())),
                 _ => None,
             };
+            let icon = icon_image.as_ref().map(|image| crate::theme::Icon {
+                image,
+                size: theme.icon_size() as f32,
+            });
             let spec = crate::theme::MenuItemSpec {
                 label: &label,
                 mnemonic,
@@ -1930,7 +1962,7 @@ impl Ui {
                 submenu,
                 direction,
                 label_width,
-                icon: icon.as_ref(),
+                icon,
                 icon_column: layout.icon_column,
             };
             theme.draw_menu_item(rasterizer, *row, &spec);
@@ -2820,6 +2852,8 @@ impl WidgetHandle {
     /// shown (see [`WidgetHandle::is_shown`]): a widget on a hidden tab page
     /// can change without costing a redraw, and is painted as it is when the
     /// page is shown.
+    /// Changes the widget. `f` runs while the Ui is borrowed: it must not call
+    /// the Ui (anything that reads it panics), so read what it needs first.
     pub fn edit<T: Widget, R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
         let result = {
             let mut inner = self.ui.inner.borrow_mut();
@@ -3142,6 +3176,8 @@ impl<T: Widget> TypedWidgetHandle<T> {
             .expect("typed widget handle points to a removed or retyped widget")
     }
 
+    /// Changes the widget; see [`WidgetHandle::edit`](crate::WidgetHandle::edit)
+    /// for what `f` may not do.
     pub fn edit<R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
         self.handle
             .edit(f)

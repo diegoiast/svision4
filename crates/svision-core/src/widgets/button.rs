@@ -149,7 +149,7 @@ impl Button {
 
     /// A push button's least height, unless [`min_height`](Self::min_height)
     /// says otherwise.
-    pub const DEFAULT_MIN_HEIGHT: f32 = 36.0;
+    pub const DEFAULT_MIN_HEIGHT: f32 = 17.0;
 
     /// The height of a control in a row with push buttons, for text of
     /// `text_height`: a button's height, so the controls match. Combo boxes
@@ -160,7 +160,7 @@ impl Button {
 
     /// The space around a push button's text, unless
     /// [`padding`](Self::padding) says otherwise.
-    pub const DEFAULT_PADDING: Insets = Insets::symmetric(18.0, 10.0);
+    pub const DEFAULT_PADDING: Insets = Insets::symmetric(18.0, 7.0);
 
     pub fn new(text: impl Into<String>) -> Self {
         Self {
@@ -287,8 +287,18 @@ impl Button {
         self
     }
 
-    /// The icon of the button's action, from the icon finder of the [`Ui`],
-    /// at the size its theme gives it.
+    /// The logical size of the button's icon: the theme's, for a toolbar's
+    /// or another button's.
+    fn icon_size(&self, theme: &dyn crate::Theme) -> f32 {
+        f32::from(if self.toolbar_icon {
+            theme.toolbar_icon_size()
+        } else {
+            theme.icon_size()
+        })
+    }
+
+    /// The icon of the button's action (or the button's own), from the icon
+    /// finder of the [`Ui`], at the screen's resolution.
     fn icon_image(&self, ui: &crate::Ui, theme: &dyn crate::Theme) -> Option<crate::Image> {
         let name = self
             .icon
@@ -635,7 +645,7 @@ impl Widget for Button {
         };
         // Room for the icon, beside the text.
         let icon = match self.icon_image(&ctx.ui, theme.as_ref()) {
-            Some(icon) => icon.width() as f32 + theme.icon_gap(),
+            Some(_) => self.icon_size(theme.as_ref()) + theme.icon_gap(),
             None => 0.0,
         };
         let padding = self.padding.unwrap_or_else(|| theme.button_padding());
@@ -650,7 +660,11 @@ impl Widget for Button {
         let font = self.font(theme.font_size());
         let (text, mnemonic) = self.shown_text();
         let mnemonic = ctx.mnemonic_underline(&text, mnemonic, &font);
-        let icon = self.icon_image(ctx.ui, theme.as_ref());
+        let icon_image = self.icon_image(ctx.ui, theme.as_ref());
+        let icon = icon_image.as_ref().map(|image| crate::theme::Icon {
+            image,
+            size: self.icon_size(theme.as_ref()),
+        });
         let spec = ButtonSpec {
             text: &text,
             mnemonic,
@@ -667,7 +681,7 @@ impl Widget for Button {
             primary: self.primary,
             flat: self.flat,
             menu: self.menu.is_some(),
-            icon: icon.as_ref(),
+            icon,
         };
         theme.draw_button(&mut *ctx.rasterizer, ctx.bounds, &spec);
     }

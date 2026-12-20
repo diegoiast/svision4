@@ -75,12 +75,11 @@ impl DesktopLook {
             .map(points_to_pixels)
     }
 
-    /// The font size, in the window's pixels, on a screen scaled by `scale`:
-    /// the desktop's size, scaled as Qt scales its fonts, or the theme's own
-    /// size where the desktop names none.
-    pub fn font_size(&self, scale: f32) -> f32 {
-        self.font_size_px()
-            .map_or(DEFAULT_FONT_SIZE, |px| px * scale)
+    /// The font size, in logical pixels (96 dpi): the desktop's size, or the
+    /// theme's own size where the desktop names none. A screen's scale is
+    /// applied when drawing, not here.
+    pub fn font_size(&self) -> f32 {
+        self.font_size_px().unwrap_or(DEFAULT_FONT_SIZE)
     }
 
     /// The file of the icon called `name` (`"document-open"`), at `size`
@@ -105,11 +104,11 @@ impl DesktopLook {
     }
 
     /// The theme this desktop calls for: its style, its light or dark
-    /// scheme, and its font size at `scale`. Material, light, and the theme's
-    /// own size where the desktop does not say.
-    pub fn theme(&self, scale: f32) -> Rc<dyn Theme> {
+    /// scheme, and its font size. Material, light, and the theme's own size
+    /// where the desktop does not say.
+    pub fn theme(&self) -> Rc<dyn Theme> {
         self.style_or(Style::Material)
-            .theme_sized(self.dark.unwrap_or(false), self.font_size(scale))
+            .theme_sized(self.dark.unwrap_or(false), self.font_size())
     }
 }
 

@@ -271,7 +271,7 @@ impl Theme for MacOSTheme {
     }
 
     fn checkbox_gap(&self) -> f32 {
-        6.0
+        3.0
     }
 
     fn draw_checkbox(

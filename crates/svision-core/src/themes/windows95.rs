@@ -402,7 +402,7 @@ impl Theme for Windows95Theme {
     }
 
     fn progress_bar_height(&self) -> f32 {
-        20.0
+        10.0
     }
 
     /// Classic password fields show asterisks.
@@ -601,7 +601,7 @@ impl Theme for Windows95Theme {
     }
 
     fn tooltip_padding(&self) -> Size {
-        Size::new(3.0, 1.0)
+        Size::new(1.5, 0.5)
     }
 
     /// Inside the two lines (three for the default button); square.
@@ -759,9 +759,9 @@ impl Theme for Windows95Theme {
         spec: &ScrollBarSpec,
     ) {
         let p = self.palette();
-        // The dithered track: one-pixel dots, grown with the screen's scale
-        // so a dense screen still shows dots rather than flat grey.
-        let dot = spec.scale_factor.round().max(1.0);
+        // The dithered track: one-pixel dots (the painter draws them at the
+        // screen's scale, so a dense screen still shows dots, not flat grey).
+        let dot = 1.0;
         rasterizer.fill_checkerboard(rect, rect.origin(), dot, p.frame_highlight, p.background);
 
         let buttons = [

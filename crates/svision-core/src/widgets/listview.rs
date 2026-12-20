@@ -11,8 +11,8 @@ use crate::{
 };
 
 // FIXME: hardcoded values need to be on the theme
-const ITEM_HEIGHT: f32 = 32.0;
-const DEFAULT_HEIGHT: f32 = 120.0;
+const ITEM_HEIGHT: f32 = 16.0;
+const DEFAULT_HEIGHT: f32 = 60.0;
 /// How far a notch of the wheel scrolls.
 const WHEEL_STEP: f32 = 24.0;
 

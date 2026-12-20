@@ -37,24 +37,26 @@ fn without_buttons_the_track_is_the_whole_bar() {
 
 #[test]
 fn with_buttons_they_take_the_ends() {
-    let (ui, bar, bounds) = bar(Rc::new(PlasmaTheme::light()));
+    let theme = Rc::new(PlasmaTheme::light());
+    let thickness = theme.scrollbar_thickness();
+    let (ui, bar, bounds) = bar(theme);
     ui.dispatch(Event::CursorMoved {
         position: bounds.center(),
     });
     assert_eq!(
         bar.with(|b| b.start_button_rect(bounds)),
-        Rect::new(0.0, 0.0, 16.0, 16.0)
+        Rect::new(0.0, 0.0, thickness, thickness)
     );
     assert_eq!(
         bar.with(|b| b.track_rect(bounds)),
-        Rect::new(0.0, 16.0, 16.0, 168.0)
+        Rect::new(0.0, thickness, thickness, bounds.height - 2.0 * thickness)
     );
 }
 
 #[test]
 fn the_theme_sets_how_thick_a_bar_is() {
     let themes: [Rc<dyn Theme>; 2] = [Rc::new(GnomeTheme::light()), Rc::new(PlasmaTheme::light())];
-    for (theme, thickness) in themes.into_iter().zip([6.0, 16.0]) {
+    for (theme, thickness) in themes.into_iter().zip([3.0, 8.0]) {
         assert_eq!(theme.scrollbar_thickness(), thickness);
         let ui = Ui::new();
         ui.set_theme(theme);

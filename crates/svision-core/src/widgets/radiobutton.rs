@@ -129,7 +129,7 @@ impl Widget for RadioButton {
         let font = FontSpec::new(theme.font_size());
         let text = ctx.measure_text(&self.shown_label().0, &font);
         self.measured_text = text;
-        let side = (text.height * 0.7).max(20.0);
+        let side = (text.height * 0.7).max(18.0);
         let gap = 8.0;
         Size::new(side + gap + text.width, side.max(text.height))
     }
