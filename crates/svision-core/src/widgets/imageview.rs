@@ -94,10 +94,20 @@ impl Default for ImageView {
 }
 
 impl ImageView {
-    /// Made from Export to JSON ([`crate::json`]): without its image,
-    /// which is not saved.
-    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+    /// Made from Export to JSON ([`crate::json`]). Its image is read again
+    /// from the file it was read from; if that fails, a warning says so and
+    /// the view is empty.
+    pub fn from_json(json: &JsonObject, loader: &WidgetLoader) -> Self {
         let mut view = Self::new();
+        if let Some(path) = json.get_str("image") {
+            match loader.image_codecs() {
+                Some(codecs) => match codecs.load(path) {
+                    Ok(image) => view = view.image(image),
+                    Err(error) => loader.warn(format!("image {path}: {error}")),
+                },
+                None => loader.warn(format!("image {path}: no image codecs to read it")),
+            }
+        }
         match json.get("zoom") {
             Some(zoom) if zoom.as_str() == Some("fit") => view.zoom = Zoom::Fit,
             Some(zoom) if zoom.as_str() == Some("fit-down") => view.zoom = Zoom::FitDown,
@@ -420,6 +430,11 @@ impl Widget for ImageView {
         json.insert("checkerboard".into(), self.checkerboard.into());
         if let Some(filter) = self.filter {
             json.insert("filter".into(), filter.json_name().into());
+        }
+        // The file it was read from, not its pixels: an image made in
+        // memory is not saved.
+        if let Some(path) = self.image.as_ref().and_then(Image::source) {
+            json.insert("image".into(), path.to_string_lossy().into_owned().into());
         }
         json
     }

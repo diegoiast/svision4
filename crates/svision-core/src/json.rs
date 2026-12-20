@@ -59,8 +59,9 @@ pub use serde_json::{self, Map, Value};
 
 use crate::{
     keybindings::KeyPlatform, widget::Widget, Action, ActionCtx, Align, CheckState, Color, Column,
-    ImageFilter, Insets, Label, MenuItem, Orientation, PopupMenu, Rect, Shortcut, Size, SizePolicy,
-    SizePolicy2D, TabOrientation, TextAlign, Ui, ValidationMode, WidgetHandle, WidgetId,
+    ImageCodecs, ImageFilter, Insets, Label, MenuItem, Orientation, PopupMenu, Rect, Shortcut,
+    Size, SizePolicy, SizePolicy2D, TabOrientation, TextAlign, Ui, ValidationMode, WidgetHandle,
+    WidgetId,
 };
 
 /// A JSON object: a widget, as [`Widget::to_json`] gives it and a
@@ -440,6 +441,8 @@ pub struct WidgetLoader {
     on_trigger: Option<TriggerCallback>,
     warnings: RefCell<Vec<String>>,
     focus: Cell<Option<WidgetId>>,
+    /// The image codecs of the window being loaded, to read its images.
+    codecs: RefCell<Option<Rc<ImageCodecs>>>,
 }
 
 impl WidgetLoader {
@@ -450,6 +453,7 @@ impl WidgetLoader {
             on_trigger: None,
             warnings: RefCell::default(),
             focus: Cell::new(None),
+            codecs: RefCell::default(),
         };
         crate::widgets::register_json(&mut loader);
         loader
@@ -484,6 +488,12 @@ impl WidgetLoader {
     /// Notes a problem in the document, for [`warnings`](Self::warnings).
     pub fn warn(&self, message: impl Into<String>) {
         self.warnings.borrow_mut().push(message.into());
+    }
+
+    /// The image codecs of the window being loaded, for a widget that reads
+    /// an image file.
+    pub(crate) fn image_codecs(&self) -> Option<Rc<ImageCodecs>> {
+        self.codecs.borrow().clone()
     }
 
     /// The problems met so far: widgets of unknown types, values that could
@@ -551,6 +561,7 @@ impl WidgetLoader {
     /// Fills `ui` from `document`: its root, and all in it. Returns the
     /// root. What was in `ui` goes.
     pub fn load(&self, ui: &Ui, document: &Value) -> Result<WidgetHandle, LoadError> {
+        *self.codecs.borrow_mut() = Some(ui.image_codecs());
         let document = document.as_object().ok_or(LoadError::NotAnObject)?;
         if let Some(format) = document.get("format")
             && format.as_str() != Some(FORMAT)

@@ -70,9 +70,23 @@ pub struct Image {
     height: u32,
     pixels: Rc<[u8]>,
     id: ImageId,
+    /// The file it was read from, by [`ImageCodecs::load`].
+    source: Option<std::path::PathBuf>,
 }
 
 impl Image {
+    /// The file this image was read from, if it was read from one
+    /// ([`ImageCodecs::load`]).
+    pub fn source(&self) -> Option<&Path> {
+        self.source.as_deref()
+    }
+
+    /// Remembers `path` as the file this image came from.
+    pub(crate) fn with_source(mut self, path: &Path) -> Self {
+        self.source = Some(path.to_path_buf());
+        self
+    }
+
     /// An image from RGBA pixels; `pixels` must hold exactly
     /// `width * height * 4` bytes.
     pub fn new(width: u32, height: u32, pixels: Vec<u8>) -> Result<Self, ImageError> {
@@ -88,6 +102,7 @@ impl Image {
             height,
             pixels: pixels.into(),
             id: ImageId::next(),
+            source: None,
         })
     }
 
@@ -840,7 +855,7 @@ impl ImageCodecs {
     }
 
     /// Reads an image file; the extension hints the format, the content
-    /// decides.
+    /// decides. The image remembers the path ([`Image::source`]).
     pub fn load(&self, path: impl AsRef<Path>) -> Result<Image, ImageError> {
         let path = path.as_ref();
         let bytes = std::fs::read(path)?;
@@ -849,11 +864,12 @@ impl ImageCodecs {
             .and_then(|e| e.to_str())
             .and_then(|e| self.format_for_extension(e))
             .map(|m| m.to_string());
-        match self.decode(&bytes, hint.as_deref()) {
+        let result = match self.decode(&bytes, hint.as_deref()) {
             // A wrong extension: try the bytes alone.
             Err(ImageError::NoCodec { .. }) if hint.is_some() => self.decode(&bytes, None),
             result => result,
-        }
+        };
+        result.map(|image| image.with_source(path))
     }
 
     /// Writes an image file, in the format its extension names.
