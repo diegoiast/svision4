@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{
+    Color, FontSpec, Point, Rect, Size,
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        draw_dotted_rect, is_dark, BaseTheme, ButtonSpec, FrameKind, Palette, RadioButtonSpec,
-        SliderMetrics, Theme,
+        BaseTheme, ButtonSpec, FrameKind, Palette, RadioButtonSpec, SliderMetrics, Theme,
+        draw_dotted_rect, is_dark,
     },
-    Color, FontSpec, Point, Rect, Size,
 };
 
 /// Material 3's secondary container and the text on it (light, dark): a

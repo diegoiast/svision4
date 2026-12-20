@@ -100,12 +100,11 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
     add_image_codecs(ui);
     let root = ui.set_root(Column::new().spacing(0.0).padding(0.0).margin(0.0));
 
-    // MenuBar is missing in svision4.
-    placeholder(ui, &root, "MenuBar");
+    build_menu_bar(ui, &root);
     let themes = ThemeControls::new(ui);
     // On the toolbar and on the main tab's auto repeat button; F4 anywhere
     // in the window, as in the legacy demo.
-    let count = Action::new("demo.count", "Increase count")
+    let count = Action::new("Increase count", "demo.count")
         .tooltip("Increase the counter")
         .shortcut(Shortcut::new(Modifiers::NONE, Key::F4));
     ui.add_action(count.clone());
@@ -130,6 +129,13 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
             .movable(false)
             // The image view covers its page.
             .draw_page_background(4, false)
+            .with_tab_tooltip(0, "Main: the window's own controls: buttons, a counter, and the theme and style choosers.")
+            .with_tab_tooltip(1, "Inputs: text fields for a username and a password, with validation, a reveal button, and a numbers-only field.")
+            .with_tab_tooltip(2, "Lists: combo boxes and other lists of choices.")
+            .with_tab_tooltip(3, "Tab styles: tab bars on the west, east and south edges, with coloured tabs. Some of them can be added and closed.")
+            .with_tab_tooltip(4, "Image: an image view of the picture named on the command line, or the demo picture. Its page is not filled with the background.")
+            .with_tab_tooltip(5, "Views: placeholders for views not built in svision4 yet: scroll area, splitter, HTML view, text editor, dock area and charts.")
+            .with_tab_tooltip(6, "Layout: placeholders for layouts and window parts not built yet: grid and form layouts, menus, toolbars, status bar, dialogs and the system tray.")
             .trailing(CheckboxColumn::new(vec![
                 Checkbox::new("Layout debug").on_change(move |state, _ctx| {
                     let on = matches!(state, CheckState::Checked);
@@ -285,15 +291,55 @@ impl ThemeControls {
     }
 }
 
+/// The menu bar: File, with Open, a separator and Exit; Help, with About.
+/// Open and About log to the console; Exit quits.
+fn build_menu_bar(ui: &Ui, parent: &WidgetHandle) {
+    // A nested submenu, to test them: Recent, with a submenu in it.
+    let archive = PopupMenu::new().action(
+        Action::new("&Archive", "demo.file.recent.archive").on_trigger(|_| {
+            eprintln!("[demo] File > Recent > More > Archive");
+        }),
+    );
+    let more = PopupMenu::new()
+        .action(
+            Action::new("&Notes", "demo.file.recent.notes").on_trigger(|_| {
+                eprintln!("[demo] File > Recent > Notes");
+            }),
+        )
+        .separator()
+        .submenu("&More", archive);
+    let recent = PopupMenu::new()
+        .action(
+            Action::new("&Report", "demo.file.recent.report").on_trigger(|_| {
+                eprintln!("[demo] File > Recent > Report");
+            }),
+        )
+        .submenu("&More", more);
+    let file = PopupMenu::new()
+        .action(Action::new("&Open", "demo.file.open").on_trigger(|_| {
+            eprintln!("[demo] File > Open");
+        }))
+        .submenu("&Recent", recent)
+        .separator()
+        .action(Action::new("E&xit", "demo.file.exit").on_trigger(|ctx| ctx.ui.request_close()));
+    let help = PopupMenu::new().action(Action::new("&About", "demo.help.about").on_trigger(|_| {
+        eprintln!("[demo] Help > About");
+    }));
+    ui.add_child(
+        parent,
+        MenuBar::new().menu("&File", file).menu("&Help", help),
+    );
+}
+
 /// The toolbar, as the legacy demo's: OK, Exit, Disabled and Increase
 /// count, then the theme at the right end.
 fn build_toolbar(ui: &Ui, parent: &WidgetHandle, themes: &Rc<ThemeControls>, count: &Action) {
     let bar = ui.add_child(parent, ToolBar::new());
-    let ok = Action::new("demo.ok", "OK").tooltip("Trigger the OK action");
-    let exit = Action::new("demo.exit", "Exit")
+    let ok = Action::new("OK", "demo.ok").tooltip("Trigger the OK action");
+    let exit = Action::new("Exit", "demo.exit")
         .tooltip("Close the application")
         .on_trigger(|ctx| ctx.ui.request_close());
-    let disabled = Action::new("demo.disabled", "Disabled")
+    let disabled = Action::new("Disabled", "demo.disabled")
         .tooltip("This action is disabled")
         .enabled(false);
     ui.add_child(&bar, ToolButton::new(ok));
@@ -413,7 +459,10 @@ impl Widget for CheckboxColumn {
 fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, increase: &Action) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
 
-    ui.add_child(&tab, Label::new("Hello שלום مرحبا  世界 — code 你好 नमस्ते ☆ ✓ ∑ ∞ ★"));
+    ui.add_child(
+        &tab,
+        Label::new("Hello שלום مرحبا  世界 — code 你好 नमस्ते ☆ ✓ ∑ ∞ ★"),
+    );
     placeholder(ui, &tab, "RichLabel (markdown/rich text)");
 
     ui.add_child(
@@ -488,16 +537,16 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, incr
     // svision3's Open File asks for a file to open in the editor tab;
     // there is no file dialog yet. No icons yet either.
     let open_menu = PopupMenu::new()
-        .action(Action::new("demo.open.file", "Open File").on_trigger(|_| {
+        .action(Action::new("Open File", "demo.open.file").on_trigger(|_| {
             eprintln!("[demo] Open File: no file dialog yet");
         }))
         .action(
-            Action::new("demo.open.document", "Open Document").on_trigger(|_| {
+            Action::new("Open Document", "demo.open.document").on_trigger(|_| {
                 eprintln!("[demo] Open Document");
             }),
         )
         .action(
-            Action::new("demo.open.image", "Open Image").on_trigger(|_| {
+            Action::new("Open Image", "demo.open.image").on_trigger(|_| {
                 eprintln!("[demo] Open Image");
             }),
         );
@@ -526,7 +575,10 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, incr
     });
 
     let sliders = ui.add_child(&tab, Row::new().spacing(12.0).padding(0.0).margin(0.0));
-    let horizontal = ui.add_child(&sliders, Column::new().spacing(6.0).padding(0.0).margin(0.0));
+    let horizontal = ui.add_child(
+        &sliders,
+        Column::new().spacing(6.0).padding(0.0).margin(0.0),
+    );
     let value_label = ui
         .add_child(&horizontal, Label::new("Value: 40"))
         .cast::<Label>()
@@ -593,10 +645,14 @@ fn looks_like_email(text: &str) -> bool {
 
 fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
-    
+
     let username_row = ui.add_child(
         &tab,
-        Row::new().spacing(8.0).padding(0.0).margin(0.0).align(Align::Center),
+        Row::new()
+            .spacing(8.0)
+            .padding(0.0)
+            .margin(0.0)
+            .align(Align::Center),
     );
     let username_label = ui.add_child(&username_row, Label::new("&Username"));
     let username = add_input(
@@ -706,7 +762,7 @@ fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
 
 fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
-    
+
     ui.add_child(&tab, Label::new("ComboBox").muted());
     ui.add_child(&tab, ComboBox::new(["One", "Two", "Three"]).selected(0));
 
@@ -717,9 +773,11 @@ fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {
     let list = ui
         .add_child(
             &tab,
-            ListView::new(["Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta"])
-                .alternating(true)
-                .min_width(260.0),
+            ListView::new([
+                "Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta",
+            ])
+            .alternating(true)
+            .min_width(260.0),
         )
         .cast::<ListView>()
         .expect("list");
@@ -765,7 +823,10 @@ fn add_side_tab(tabs: &TypedWidgetHandle<TabWidget>, name: &str, n: usize, bg: C
         &page,
         Label::new(format!("{name} tab {n} content"))
             .align(TextAlign::Center)
-            .with_size_policy(SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Expanding)),
+            .with_size_policy(SizePolicy2D::new(
+                SizePolicy::Expanding,
+                SizePolicy::Expanding,
+            )),
     );
     let index = tabs.children().len() - 1;
     // The page's own colour covers it.
@@ -935,7 +996,7 @@ fn build_image_tab(ui: &Ui, tabs: &WidgetHandle) {
 
 fn build_views_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
-    
+
     placeholder(ui, &tab, "ScrollArea");
     placeholder(ui, &tab, "Splitter");
     placeholder(ui, &tab, "HtmlView");
@@ -946,7 +1007,7 @@ fn build_views_tab(ui: &Ui, tabs: &WidgetHandle) {
 
 fn build_layout_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
-    
+
     placeholder(ui, &tab, "GridLayout");
     placeholder(ui, &tab, "FormLayout");
     placeholder(ui, &tab, "Menu / ContextMenu");

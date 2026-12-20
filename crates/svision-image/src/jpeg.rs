@@ -5,12 +5,12 @@ use std::io::Cursor;
 
 use jpeg_encoder::{ColorType, Encoder};
 use svision_core::{
-    image::{EncodeOptions, FormatSupport, ImageLimits, MediaType},
     Image, ImageCodec, ImageError,
+    image::{EncodeOptions, FormatSupport, ImageLimits, MediaType},
 };
 use zune_jpeg::{
-    zune_core::{colorspace::ColorSpace, options::DecoderOptions},
     JpegDecoder,
+    zune_core::{colorspace::ColorSpace, options::DecoderOptions},
 };
 
 const MIME: &str = "image/jpeg";
@@ -33,11 +33,13 @@ impl ImageCodec for JpegCodec {
     }
 
     fn formats(&self) -> Vec<FormatSupport> {
-        vec![FormatSupport::new(MIME)
-            .extensions(["jpg", "jpeg", "jpe", "jfif"])
-            .decode()
-            .encode()
-            .priority(crate::PRIORITY)]
+        vec![
+            FormatSupport::new(MIME)
+                .extensions(["jpg", "jpeg", "jpe", "jfif"])
+                .decode()
+                .encode()
+                .priority(crate::PRIORITY),
+        ]
     }
 
     fn sniff(&self, head: &[u8]) -> Option<MediaType> {

@@ -65,11 +65,10 @@ use crate::json::{JsonObject, JsonRead, WidgetLoader};
 use crate::time::{Duration, Instant};
 
 use crate::{
-    impl_widget_any,
+    CursorShape, Event, Input, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
+    ValidationMode, impl_widget_any,
     theme::SpinButtonSpec,
     widget::{CursorCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
-    CursorShape, Event, Input, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
-    ValidationMode,
 };
 
 type ValueHandler = Box<dyn FnMut(i64, &mut EventCtx)>;

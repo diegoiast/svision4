@@ -3,13 +3,12 @@
 
 //! An image viewer (svision3's `ImageWidget`): zoom, fit, pan and scroll.
 
-use crate::json::{f32_to_json, JsonName, JsonObject, JsonRead, WidgetLoader};
+use crate::json::{JsonName, JsonObject, JsonRead, WidgetLoader, f32_to_json};
 use crate::{
-    impl_widget_any,
+    CursorShape, Duration, Event, Image, ImageFilter, Instant, Key, MouseButton, Point, Rect,
+    Scroller, Size, SizePolicy, SizePolicy2D, impl_widget_any,
     theme::{FrameKind, ImageViewSpec},
     widget::{ArrangeCtx, CursorCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
-    CursorShape, Duration, Event, Image, ImageFilter, Instant, Key, MouseButton, Point, Rect,
-    Scroller, Size, SizePolicy, SizePolicy2D,
 };
 
 /// The smallest and largest zoom.

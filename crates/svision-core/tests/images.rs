@@ -7,8 +7,8 @@
 use std::{cell::RefCell, rc::Rc};
 
 use svision_core::{
-    image::{CodecEntry, CodecOp, EncodeOptions, FormatSupport, ImageLimits, MediaType},
     Color, Image, ImageCodec, ImageCodecs, ImageError, Ui,
+    image::{CodecEntry, CodecOp, EncodeOptions, FormatSupport, ImageLimits, MediaType},
 };
 
 // A toy format, "image/x-tst": "TST" magic, width, height (one byte each),

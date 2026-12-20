@@ -1,7 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com
 // SPDX-License-Identifier: MIT
 
-use crate::{Color, FontSpec, Point, Rect, Size, TextOrientation, TAB_HEIGHT};
+use crate::{Color, FontSpec, Point, Rect, Size, TAB_HEIGHT, TextOrientation};
 
 use crate::button_state::ButtonState;
 use crate::painter::Painter;
@@ -174,6 +174,51 @@ pub struct TooltipSpec<'a> {
     pub line_height: f32,
 }
 
+/// How a menu bar lays out its titles; see [`Theme::menubar_metrics`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MenuBarMetrics {
+    /// Around the titles, inside the bar: left and right, above and below.
+    pub padding: Size,
+    /// Around a title's text: left and right of it, and above and below.
+    pub item_padding: Size,
+    /// Between two titles, at each side of each.
+    pub item_margin: Size,
+    /// The radius of the highlight's corners.
+    pub item_radius: f32,
+}
+
+impl Default for MenuBarMetrics {
+    fn default() -> Self {
+        Self {
+            padding: Size::new(2.0, 2.0),
+            item_padding: Size::new(8.0, 3.0),
+            item_margin: Size::new(0.0, 0.0),
+            item_radius: 0.0,
+        }
+    }
+}
+
+/// A menu bar's title, as drawn by [`Theme::draw_menubar_item`].
+#[derive(Clone, Debug)]
+pub struct MenuBarItemSpec<'a> {
+    /// The title, without the mnemonic marker.
+    pub label: &'a str,
+    /// Where under the label the mnemonic's underline goes: from its left,
+    /// and how wide; `None` where the mnemonics are not shown.
+    pub mnemonic: Option<(f32, f32)>,
+    /// Whether the title opens a menu with something to choose.
+    pub enabled: bool,
+    /// Under the pointer, or chosen by the keyboard.
+    pub highlighted: bool,
+    /// Its menu is open.
+    pub open: bool,
+    pub font: FontSpec,
+    /// The height of one line of text.
+    pub line_height: f32,
+    /// Around the text ([`MenuBarMetrics::item_padding`]).
+    pub item_padding: Size,
+}
+
 /// A menu item, as drawn by [`Theme::draw_menu_item`].
 #[derive(Clone, Debug)]
 pub struct MenuItemSpec<'a> {
@@ -207,6 +252,14 @@ pub struct MenuItemSpec<'a> {
     /// Around the text ([`MenuMetrics::item_padding`] of the menu's kind:
     /// [`Theme::menu_metrics`] or [`Theme::list_metrics`]).
     pub item_padding: Size,
+    /// The item opens a submenu: no shortcut, an arrow at its end
+    /// ([`Theme::draw_menu_submenu_arrow`]).
+    pub submenu: bool,
+    /// The layout direction: the label starts at the right in
+    /// right-to-left, and so do the check mark and the shortcut's column.
+    pub direction: crate::LayoutDirection,
+    /// How wide the label is, to place it from the end in right-to-left.
+    pub label_width: f32,
 }
 
 /// Draws a check mark (✓) filling the square `rect`.
@@ -261,6 +314,9 @@ pub struct MenuMetrics {
     pub shortcuts_left_aligned: bool,
     /// When the mnemonics are underlined; labels follow it too.
     pub mnemonics: MnemonicDisplay,
+    /// The room at a submenu's row's end for its arrow, when a menu has
+    /// submenus.
+    pub submenu_arrow_width: f32,
 }
 
 impl Default for MenuMetrics {
@@ -278,6 +334,7 @@ impl Default for MenuMetrics {
             shows_shortcuts: true,
             shortcuts_left_aligned: false,
             mnemonics: MnemonicDisplay::Always,
+            submenu_arrow_width: 16.0,
         }
     }
 }
@@ -471,18 +528,24 @@ pub fn draw_menu_item_text<T: Theme + ?Sized>(
     let (color, shortcut_color) = colors;
     let metrics = theme.menu_metrics();
     let padding = spec.item_padding;
+    let rtl = spec.direction.is_rtl();
     let text_y = rect.y + ((rect.height - spec.line_height) * 0.5).round() + offset.y;
+    // The check column is at the start edge: its padding and the check.
+    let column_width = padding.width + spec.check_width;
     if let Some(checked) = spec.checked {
-        // Left of the label: its padding and the check column.
-        let column = Rect::new(
-            rect.x + offset.x,
-            rect.y + offset.y,
-            padding.width + spec.check_width,
-            rect.height,
-        );
+        let x = if rtl {
+            rect.right() - column_width
+        } else {
+            rect.x
+        };
+        let column = Rect::new(x + offset.x, rect.y + offset.y, column_width, rect.height);
         theme.draw_menu_check(rasterizer, column, checked, color);
     }
-    let left = rect.x + padding.width + spec.check_width + offset.x;
+    let left = if rtl {
+        rect.right() - column_width - spec.label_width + offset.x
+    } else {
+        rect.x + column_width + offset.x
+    };
     let origin = Point::new(left, text_y);
     rasterizer.draw_text(spec.label, origin, &spec.font, color);
     if let Some((x, width)) = spec.mnemonic {
@@ -490,14 +553,15 @@ pub fn draw_menu_item_text<T: Theme + ?Sized>(
         rasterizer.fill_rect(Rect::new(origin.x + x, underline_y, width, 1.0), color);
     }
     if let Some(shortcut) = spec.shortcut {
-        let column = rect.right() - padding.width - spec.shortcut_column;
-        let x = if metrics.shortcuts_left_aligned {
-            column
-        } else {
-            rect.right() - padding.width - spec.shortcut_width
-        };
         let y = rect.y + ((rect.height - spec.shortcut_line_height) * 0.5).round() + offset.y;
         let font = theme.menu_shortcut_font();
+        let x = match (rtl, metrics.shortcuts_left_aligned) {
+            // The end edge is the left one in right-to-left.
+            (true, true) => rect.x + padding.width + (spec.shortcut_column - spec.shortcut_width),
+            (true, false) => rect.x + padding.width,
+            (false, true) => rect.right() - padding.width - spec.shortcut_column,
+            (false, false) => rect.right() - padding.width - spec.shortcut_width,
+        };
         rasterizer.draw_text(shortcut, Point::new(x + offset.x, y), &font, shortcut_color);
     }
 }
@@ -1232,7 +1296,16 @@ pub trait Theme {
         let bg = self.tab_item_background(tab, is_selected, is_hovered);
         rasterizer.fill_rect(rect, bg);
 
-        self.draw_tab_label(rasterizer, rect, tab, is_selected, is_hovered, font, bold, orientation);
+        self.draw_tab_label(
+            rasterizer,
+            rect,
+            tab,
+            is_selected,
+            is_hovered,
+            font,
+            bold,
+            orientation,
+        );
         if let Some(close) = &tab.close {
             self.draw_tab_close(rasterizer, close);
         }
@@ -1448,6 +1521,34 @@ pub trait Theme {
             (self.menu_text(), self.menu_shortcut_text())
         };
         draw_menu_item_text(self, rasterizer, item, spec, colors, Point::ZERO);
+        if spec.submenu {
+            let width = metrics.submenu_arrow_width;
+            let arrow = if spec.direction.is_rtl() {
+                Rect::new(item.x, item.y, width, item.height)
+            } else {
+                Rect::new(item.right() - width, item.y, width, item.height)
+            };
+            self.draw_menu_submenu_arrow(rasterizer, arrow, colors.0, spec.direction);
+        }
+    }
+
+    /// Draws a submenu's arrow in `rect`, the room at the end of its row,
+    /// in `color` (the item's text's): a chevron pointing forward (right in
+    /// left-to-right, left in right-to-left).
+    fn draw_menu_submenu_arrow(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        color: Color,
+        direction: crate::LayoutDirection,
+    ) {
+        let arm = 4.0;
+        let tip_x = rect.center().x + direction.sign() * arm * 0.5;
+        let tip = Point::new(tip_x, rect.center().y);
+        for side in [-1.0, 1.0] {
+            let end = Point::new(tip_x - direction.sign() * arm, tip.y + side * arm);
+            rasterizer.draw_line(end, tip, color, 1.5);
+        }
     }
 
     /// Draws a menu separator: a line across the middle of `rect`.
@@ -1456,6 +1557,53 @@ pub trait Theme {
         let inset = self.menu_metrics().separator_inset;
         let line = Rect::new(rect.x + inset, y, (rect.width - 2.0 * inset).max(0.0), 1.0);
         rasterizer.fill_rect(line, self.menu_separator());
+    }
+
+    /// A menu bar's sizes ([`MenuBarMetrics`]).
+    fn menubar_metrics(&self) -> MenuBarMetrics {
+        MenuBarMetrics::default()
+    }
+
+    /// Draws a menu bar's background filling `rect`: the window's, with a
+    /// line under it.
+    fn draw_menubar(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        rasterizer.fill_rect(rect, self.background());
+        let line = Rect::new(rect.x, rect.bottom() - 1.0, rect.width, 1.0);
+        rasterizer.fill_rect(line, self.menu_border());
+    }
+
+    /// Draws a menu bar's title in `rect` (its box, margin included): its
+    /// highlight when highlighted or open, the title with the mnemonic
+    /// underlined.
+    fn draw_menubar_item(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &MenuBarItemSpec<'_>,
+    ) {
+        let metrics = self.menubar_metrics();
+        let (color, underline) = if !spec.enabled {
+            (self.menu_disabled_text(), self.menu_disabled_text())
+        } else if spec.highlighted || spec.open {
+            let radius = metrics.item_radius;
+            if radius > 0.0 {
+                rasterizer.fill_round_rect(rect, radius, self.menu_highlight());
+            } else {
+                rasterizer.fill_rect(rect, self.menu_highlight());
+            }
+            let text = self.menu_highlight_text();
+            (text, text)
+        } else {
+            (self.menu_text(), self.menu_text())
+        };
+        let padding = spec.item_padding;
+        let y = rect.y + ((rect.height - spec.line_height) * 0.5).round();
+        let origin = Point::new(rect.x + padding.width, y);
+        rasterizer.draw_text(spec.label, origin, &spec.font, color);
+        if let Some((x, width)) = spec.mnemonic {
+            let underline_y = (y + spec.line_height - 2.0).round();
+            rasterizer.fill_rect(Rect::new(origin.x + x, underline_y, width, 1.0), underline);
+        }
     }
 
     /// Draws a tooltip filling `rect`, its window: the background, an

@@ -6,9 +6,9 @@
 use std::rc::Rc;
 
 use svision_core::{
-    prelude::*,
-    tooltip::{self, place, DELAY, QUICK_DELAY},
     ManualClock, Tooltip,
+    prelude::*,
+    tooltip::{self, DELAY, QUICK_DELAY, place},
 };
 
 fn ms(n: u64) -> Duration {

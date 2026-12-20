@@ -4,6 +4,7 @@
 use std::{cell::RefCell, collections::HashMap, fmt, marker::PhantomData, rc::Rc};
 
 use crate::{
+    CursorShape, Insets, Key, Modifiers, Point, Rect, Size,
     button_state::ButtonStateHandler,
     clipboard::{Clipboard, MemoryClipboard},
     event::Event,
@@ -15,7 +16,6 @@ use crate::{
     widget::{
         ArrangeCtx, CursorCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy2D, Widget, WidgetState,
     },
-    CursorShape, Insets, Key, Modifiers, Point, Rect, Size,
 };
 
 /// Stable identifier for a widget inside a [`Ui`].
@@ -59,6 +59,9 @@ struct Node {
     /// Actions the program added to the widget
     /// ([`WidgetHandle::add_action`]).
     actions: Vec<crate::Action>,
+    /// The menu a right click opens, as the program gave it
+    /// ([`WidgetHandle::set_context_menu`]).
+    context_menu: Option<crate::PopupMenu>,
 }
 
 pub(crate) struct UiInner {
@@ -98,8 +101,17 @@ pub(crate) struct UiInner {
     tooltip: crate::tooltip::TooltipState,
     /// The program's actions ([`Ui::add_action`]).
     actions: Vec<crate::Action>,
-    /// The popup menu showing ([`Ui::popup_menu`]).
-    menu: Option<crate::menu::MenuState>,
+    /// The menus showing, the menu first and each submenu after the menu
+    /// that opened it ([`Ui::open_menu`]).
+    menus: Vec<crate::menu::MenuState>,
+    /// The timer that opens or closes a submenu after the pointer rests.
+    menu_timer: Option<TimerId>,
+    /// Alt is held, and no key was pressed since it went down; and then
+    /// alone, when it goes up ([`Widget::activate_menu_keys`]).
+    alt_down: bool,
+    alt_alone: bool,
+    /// The layout direction of the window ([`Ui::set_layout_direction`]).
+    layout_direction: crate::LayoutDirection,
     /// The last menu's serial ([`crate::Popup::serial`]).
     menu_serial: u64,
     /// The menu changed (highlight, opened, closed): its window needs a
@@ -107,6 +119,18 @@ pub(crate) struct UiInner {
     menu_dirty: bool,
     /// The program asked to close the window ([`Ui::request_close`]).
     close_requested: bool,
+}
+
+/// How long the pointer rests on a menu's row before its submenu opens or
+/// closes. // FIXME: timeouts should derive from platform
+const SUBMENU_DELAY: Duration = Duration::from_millis(250);
+
+/// Drops menus, the deepest first: each one's `on_close` runs then, with
+/// the Ui free.
+fn drop_menus(menus: Vec<crate::menu::MenuState>) {
+    for menu in menus.into_iter().rev() {
+        drop(menu);
+    }
 }
 
 /// The sizes of `menu`, as its kind is drawn.
@@ -192,7 +216,11 @@ impl Ui {
                 image_codecs: Rc::new(ImageCodecs::new()),
                 tooltip: Default::default(),
                 actions: Vec::new(),
-                menu: None,
+                menus: Vec::new(),
+                menu_timer: None,
+                alt_down: false,
+                alt_alone: false,
+                layout_direction: crate::LayoutDirection::default(),
                 menu_serial: 0,
                 menu_dirty: false,
                 close_requested: false,
@@ -1124,7 +1152,11 @@ impl Ui {
 
     /// Whether a timer is still scheduled.
     pub fn is_timer_active(&self, id: TimerId) -> bool {
-        self.inner.borrow().timers.iter().any(|timer| timer.id == id)
+        self.inner
+            .borrow()
+            .timers
+            .iter()
+            .any(|timer| timer.id == id)
     }
 
     /// Runs the timers due at `now` and returns when the next one is due.
@@ -1174,7 +1206,12 @@ impl Ui {
 
     /// When the next timer is due, if any.
     pub fn next_timer_due(&self) -> Option<Instant> {
-        self.inner.borrow().timers.iter().map(|timer| timer.due).min()
+        self.inner
+            .borrow()
+            .timers
+            .iter()
+            .map(|timer| timer.due)
+            .min()
     }
 
     /// Runs `f` once the event being dispatched has been fully delivered.
@@ -1201,7 +1238,7 @@ impl Ui {
 
     /// Routes a platform-independent event through the retained tree.
     pub fn dispatch(&self, event: Event) {
-        if self.inner.borrow().menu.is_some() {
+        if !self.inner.borrow().menus.is_empty() {
             // A menu shows: it takes the keys, and a press elsewhere closes
             // it (and does nothing more).
             match &event {
@@ -1210,18 +1247,111 @@ impl Ui {
                     return;
                 }
                 Event::KeyUp { .. } | Event::TextInput(_) => return,
-                Event::MouseDown { .. } => {
-                    self.close_menu();
-                    return;
+                // A press on the menus' own widget (a menu bar's titles)
+                // reaches it: the widget opens, switches or closes them.
+                Event::MouseDown { position, .. } => {
+                    if !self.press_passes_menus(*position) {
+                        self.close_menu();
+                        return;
+                    }
                 }
                 // Alt may show the mnemonics (MnemonicDisplay::WithAlt).
                 Event::ModifiersChanged(_) => self.inner.borrow_mut().menu_dirty = true,
                 _ => {}
             }
         }
+        // Shift+F10: the context menu of the focused widget.
+        if let Event::KeyDown {
+            key: Key::F10,
+            modifiers,
+        } = event
+            && modifiers.shift
+        {
+            if let Some(focus) = self.focused() {
+                let bounds = self.inner.borrow().nodes.get(&focus).map(|node| node.rect);
+                if let Some(bounds) = bounds {
+                    self.open_context_menu(focus, Point::new(bounds.x, bounds.bottom()));
+                }
+            }
+            self.run_deferred();
+            return;
+        }
+        // The menu keys are the widgets' only once the event is delivered.
+        let menu_key = self.is_menu_key(&event);
         self.dispatch_event(&event);
+        if menu_key && self.run_menu_keys() {
+            self.run_deferred();
+            return;
+        }
         self.run_deferred();
         self.update_tooltip(&event);
+    }
+
+    /// The menu a right click on `hit` opens: the widget's own, or its
+    /// nearest ancestor's, as [`WidgetHandle::set_context_menu`] or
+    /// [`Widget::context_menu`] give it. Opened at `at`, for the widget that
+    /// has it.
+    fn open_context_menu(&self, hit: WidgetId, at: Point) {
+        let found = {
+            let inner = self.inner.borrow();
+            let mut current = Some(hit);
+            let mut found = None;
+            while let Some(id) = current {
+                let Some(node) = inner.nodes.get(&id) else {
+                    break;
+                };
+                let menu = node.context_menu.clone().or_else(|| {
+                    inner
+                        .widgets
+                        .get(&id)
+                        .and_then(|widget| widget.context_menu())
+                });
+                if let Some(menu) = menu {
+                    found = Some((id, menu));
+                    break;
+                }
+                current = node.parent;
+            }
+            found
+        };
+        if let Some((owner, menu)) = found {
+            self.popup_menu(menu, at, Some(WidgetHandle::new(self.clone(), owner)));
+        }
+    }
+
+    /// Whether `event` is F10, or Alt pressed and released with no other key
+    /// between: the menu keys ([`Widget::activate_menu_keys`]). Tracks Alt
+    /// and the keys pressed while it is held.
+    fn is_menu_key(&self, event: &Event) -> bool {
+        let mut inner = self.inner.borrow_mut();
+        match event {
+            Event::ModifiersChanged(modifiers) if modifiers.alt && !inner.alt_down => {
+                inner.alt_down = true;
+                inner.alt_alone = true;
+                false
+            }
+            Event::ModifiersChanged(modifiers) if !modifiers.alt && inner.alt_down => {
+                inner.alt_down = false;
+                std::mem::take(&mut inner.alt_alone)
+            }
+            Event::KeyDown { key, modifiers } => {
+                // Any key while Alt is held makes it a chord, not alone.
+                inner.alt_alone = false;
+                *key == Key::F10 && !modifiers.shift
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a press at `position` passes through the menus showing
+    /// ([`PopupMenu::press_through`](crate::PopupMenu::press_through)).
+    fn press_passes_menus(&self, position: Point) -> bool {
+        self.inner
+            .borrow()
+            .menus
+            .first()
+            .and_then(|state| state.menu.press_through_rect())
+            .is_some_and(|rect| rect.contains(position))
     }
 
     /// Shows, hides or moves on the tooltip after `event`; see
@@ -1262,6 +1392,12 @@ impl Ui {
             current = self.inner.borrow().nodes.get(&id)?.parent;
         }
         None
+    }
+
+    /// The tooltip `id` shows: its own, or its nearest parent's, with the
+    /// widget that has it. What the pointer over `id` shows.
+    pub(crate) fn effective_tooltip(&self, id: WidgetId) -> Option<(WidgetId, String)> {
+        self.tooltip_owner(Some(id))
     }
 
     /// `id`'s tooltip: the one the program set, or the widget's own.
@@ -1338,70 +1474,138 @@ impl Ui {
 
     /// Opens `menu` at `at`, a point of the window (its top left goes
     /// there), for `widget` (given to the actions' callbacks); see
-    /// [`crate::menu`]. Replaces a menu showing. Hidden actions are left
-    /// out ([`PopupMenu::shown`](crate::PopupMenu::shown)); a menu with nothing to
-    /// show does not open.
+    /// [`crate::menu`]. Replaces the menus showing. Hidden actions are left
+    /// out ([`PopupMenu::shown`](crate::PopupMenu::shown)); a menu with
+    /// nothing to show does not open.
     pub fn popup_menu(&self, menu: crate::PopupMenu, at: Point, widget: Option<WidgetHandle>) {
+        self.open_menu(menu, crate::menu::Placement::at(at), widget);
+    }
+
+    /// Opens `menu` beside `placement`'s anchor, a rect of the window; see
+    /// [`crate::menu`]. Replaces the menus showing.
+    pub fn open_menu(
+        &self,
+        menu: crate::PopupMenu,
+        placement: crate::menu::Placement,
+        widget: Option<WidgetHandle>,
+    ) {
         // As it is now: hidden actions left out.
         let menu = menu.shown();
         if menu.is_empty() {
             return;
         }
         self.hide_tooltip();
-        let mut inner = self.inner.borrow_mut();
-        inner.menu_serial += 1;
-        let popup = crate::Popup {
-            at,
-            serial: inner.menu_serial,
+        let (old, timer) = {
+            let mut inner = self.inner.borrow_mut();
+            inner.menu_serial += 1;
+            let popup = crate::Popup {
+                at: placement.anchor.origin(),
+                serial: inner.menu_serial,
+                anchor: placement.anchor,
+                side: placement.side,
+                direction: inner.layout_direction,
+                level: 0,
+            };
+            let highlighted = menu.first_highlighted();
+            let old = std::mem::take(&mut inner.menus);
+            inner.menus.push(crate::menu::MenuState {
+                menu,
+                widget,
+                popup,
+                highlighted,
+                opened_from: None,
+            });
+            inner.menu_dirty = true;
+            (old, inner.menu_timer.take())
         };
-        let highlighted = menu.first_highlighted();
-        let old = inner.menu.replace(crate::menu::MenuState {
-            menu,
-            widget,
-            popup,
-            highlighted,
-        });
-        inner.menu_dirty = true;
-        // Tells the menu it replaces, with the Ui free.
-        drop(inner);
-        drop(old);
+        if let Some(timer) = timer {
+            self.stop_timer(timer);
+        }
+        // Tells the menus it replaces, with the Ui free.
+        drop_menus(old);
     }
 
-    /// Closes the menu showing, if any.
+    /// Closes the menus showing, all of them, with the submenus.
     pub fn close_menu(&self) {
-        let closed = {
+        let (closed, timer) = {
             let mut inner = self.inner.borrow_mut();
-            let closed = inner.menu.take();
-            if closed.is_some() {
+            let closed = std::mem::take(&mut inner.menus);
+            if !closed.is_empty() {
                 inner.menu_dirty = true;
                 // What opened it may show that it is open.
                 inner.dirty = true;
             }
-            closed
+            (closed, inner.menu_timer.take())
         };
-        // Tells the menu, with the Ui free.
-        drop(closed);
+        if let Some(timer) = timer {
+            self.stop_timer(timer);
+        }
+        self.finish_menus(closed);
     }
 
-    /// The menu to show now, if any. The host asks after handling events,
-    /// and shows it in a window of its own, sized by
-    /// [`menu_size`](Self::menu_size), painted by
-    /// [`paint_menu`](Self::paint_menu), its pointer events given to
-    /// [`menu_event`](Self::menu_event).
+    /// Drops the menus closed, then tells the root's `on_leave`, with the
+    /// Ui free.
+    fn finish_menus(&self, closed: Vec<crate::menu::MenuState>) {
+        let leave = closed.first().and_then(|state| state.menu.leave_callback());
+        drop_menus(closed);
+        if let Some(leave) = leave {
+            leave(self);
+        }
+    }
+
+    /// Closes the menus above `level`: its submenu and the submenus that
+    /// opened.
+    fn close_menus_above(&self, level: usize) {
+        let closed = {
+            let mut inner = self.inner.borrow_mut();
+            if inner.menus.len() <= level + 1 {
+                return;
+            }
+            inner.menu_dirty = true;
+            inner.menus.split_off(level + 1)
+        };
+        drop_menus(closed);
+    }
+
+    /// The menus to show now, root first: empty when none is. The host asks
+    /// after handling events, and shows each in a window of its own, sized
+    /// by [`menu_size_at`](Self::menu_size_at), painted by
+    /// [`paint_menu_at`](Self::paint_menu_at), its pointer events given to
+    /// [`menu_event_at`](Self::menu_event_at).
+    pub fn popups(&self) -> Vec<crate::Popup> {
+        self.inner
+            .borrow()
+            .menus
+            .iter()
+            .map(|state| state.popup)
+            .collect()
+    }
+
+    /// The menu to show now, if any: the root menu of [`popups`](Self::popups).
     pub fn popup(&self) -> Option<crate::Popup> {
-        self.inner.borrow().menu.as_ref().map(|state| state.popup)
+        self.inner.borrow().menus.first().map(|state| state.popup)
     }
 
-    /// The menu showing.
+    /// The menu at `level` ([`popups`](Self::popups)).
+    pub fn menu_at_level(&self, level: usize) -> Option<crate::PopupMenu> {
+        let inner = self.inner.borrow();
+        inner.menus.get(level).map(|state| state.menu.clone())
+    }
+
+    /// The root menu showing.
     pub fn menu(&self) -> Option<crate::PopupMenu> {
-        let inner = self.inner.borrow();
-        inner.menu.as_ref().map(|state| state.menu.clone())
+        self.menu_at_level(0)
     }
 
-    /// The highlighted item of the menu showing.
-    pub fn menu_highlighted(&self) -> Option<usize> {
+    /// The highlighted item of the menu at `level`.
+    pub fn menu_highlighted_at(&self, level: usize) -> Option<usize> {
         let inner = self.inner.borrow();
-        inner.menu.as_ref().and_then(|state| state.highlighted)
+        inner.menus.get(level).and_then(|state| state.highlighted)
+    }
+
+    /// The highlighted item of the root menu.
+    pub fn menu_highlighted(&self) -> Option<usize> {
+        self.menu_highlighted_at(0)
     }
 
     /// Asks the host to close the window, as its close button does: the
@@ -1417,25 +1621,74 @@ impl Ui {
         std::mem::take(&mut self.inner.borrow_mut().close_requested)
     }
 
-    /// Whether the menu changed since the last call: the host repaints its
-    /// window.
+    /// Whether a menu changed since the last call: the host repaints its
+    /// menu windows.
     pub fn take_menu_dirty(&self) -> bool {
         std::mem::take(&mut self.inner.borrow_mut().menu_dirty)
     }
 
-    /// The size of the menu's window.
+    /// The layout direction of the window: its menus run that way too.
+    pub fn layout_direction(&self) -> crate::LayoutDirection {
+        self.inner.borrow().layout_direction
+    }
+
+    /// Sets the layout direction. Closes the menus showing: they are laid
+    /// out in the direction they opened in.
+    pub fn set_layout_direction(&self, direction: crate::LayoutDirection) {
+        if self.layout_direction() == direction {
+            return;
+        }
+        self.close_menu();
+        let mut inner = self.inner.borrow_mut();
+        inner.layout_direction = direction;
+        inner.dirty = true;
+        inner.needs_layout = true;
+    }
+
+    /// The size of the window of the menu at `level`.
+    pub fn menu_size_at(&self, level: usize) -> Option<Size> {
+        let (_, layout) = self.menu_level_layout(level)?;
+        Some(layout.size)
+    }
+
+    /// The size of the root menu's window.
     pub fn menu_size(&self) -> Option<Size> {
-        let menu = self.menu()?;
-        Some(self.menu_layout(&menu).size)
+        self.menu_size_at(0)
     }
 
-    /// Where item `index` of the menu showing is, in its window.
+    /// Where item `index` of the menu at `level` is, in its window.
+    pub fn menu_item_rect_at(&self, level: usize, index: usize) -> Option<Rect> {
+        let (_, layout) = self.menu_level_layout(level)?;
+        layout.rows.get(index).copied()
+    }
+
+    /// Where item `index` of the root menu is, in its window.
     pub fn menu_item_rect(&self, index: usize) -> Option<Rect> {
-        let menu = self.menu()?;
-        self.menu_layout(&menu).rows.get(index).copied()
+        self.menu_item_rect_at(0, index)
     }
 
-    fn menu_layout(&self, menu: &crate::PopupMenu) -> MenuLayout {
+    /// The menu at `level` and where its items are.
+    fn menu_level_layout(&self, level: usize) -> Option<(crate::PopupMenu, MenuLayout)> {
+        let (menu, direction) = {
+            let inner = self.inner.borrow();
+            let state = inner.menus.get(level)?;
+            (state.menu.clone(), state.popup.direction)
+        };
+        let layout = self.menu_layout(&menu, direction);
+        Some((menu, layout))
+    }
+
+    /// The row of the menu at `level` whose submenu is open, if one is.
+    fn open_row(&self, level: usize) -> Option<usize> {
+        let inner = self.inner.borrow();
+        inner.menus.get(level + 1).and_then(|next| next.opened_from)
+    }
+
+    fn menu_layout(
+        &self,
+        menu: &crate::PopupMenu,
+        direction: crate::LayoutDirection,
+    ) -> MenuLayout {
         let theme = self.theme();
         let font = theme.menu_font();
         let shortcut_font = theme.menu_shortcut_font();
@@ -1448,17 +1701,24 @@ impl Ui {
         let mut label_width: f32 = 0.0;
         let mut shortcut_column: f32 = 0.0;
         let mut check_width: f32 = 0.0;
-        for action in menu.items().iter().filter_map(|item| match item {
-            crate::MenuItem::Action(action) => Some(action),
-            crate::MenuItem::Separator => None,
-        }) {
-            label_width = label_width.max(self.measure_text(&action.label(), &font).width);
-            if action.is_checkable() {
-                check_width = metrics.check_width;
-            }
-            if let Some(text) = self.menu_shortcut(&*theme, action) {
-                let width = self.measure_text(&text, &shortcut_font).width;
-                shortcut_column = shortcut_column.max(width);
+        let mut submenus = false;
+        for item in menu.items() {
+            match item {
+                crate::MenuItem::Action(action) => {
+                    label_width = label_width.max(self.measure_text(&action.label(), &font).width);
+                    if action.is_checkable() {
+                        check_width = metrics.check_width;
+                    }
+                    if let Some(text) = self.menu_shortcut(&*theme, action) {
+                        let width = self.measure_text(&text, &shortcut_font).width;
+                        shortcut_column = shortcut_column.max(width);
+                    }
+                }
+                crate::MenuItem::Submenu(submenu) => {
+                    submenus = true;
+                    label_width = label_width.max(self.measure_text(&submenu.label(), &font).width);
+                }
+                crate::MenuItem::Separator => {}
             }
         }
         let shortcuts = if shortcut_column > 0.0 {
@@ -1466,21 +1726,27 @@ impl Ui {
         } else {
             0.0
         };
+        let arrow = if submenus {
+            metrics.submenu_arrow_width
+        } else {
+            0.0
+        };
         let left = frame.width + 1.0;
         let width =
-            (2.0 * (padding.width + margin.width) + check_width + label_width + shortcuts).ceil();
+            (2.0 * (padding.width + margin.width) + check_width + label_width + shortcuts + arrow)
+                .ceil();
         let width = width.max(menu.least_width() - 2.0 * left);
         let item_height = (line_height + 2.0 * padding.height)
             .max(metrics.item_min_height)
             .ceil()
             + 2.0 * margin.height;
         let mut y = frame.height + 1.0;
-        let rows = menu
+        let mut rows: Vec<Rect> = menu
             .items()
             .iter()
             .map(|item| {
                 let height = match item {
-                    crate::MenuItem::Action(_) => item_height,
+                    crate::MenuItem::Action(_) | crate::MenuItem::Submenu(_) => item_height,
                     crate::MenuItem::Separator => metrics.separator_height,
                 };
                 let row = Rect::new(left, y, width, height);
@@ -1488,8 +1754,16 @@ impl Ui {
                 row
             })
             .collect();
+        let size = Size::new(width + 2.0 * left, (y + frame.height + 1.0).ceil());
+        if direction.is_rtl() {
+            // Laid out left to right, then mirrored once.
+            let within = Rect::new(0.0, 0.0, size.width, size.height);
+            for row in &mut rows {
+                *row = row.mirrored(within);
+            }
+        }
         MenuLayout {
-            size: Size::new(width + 2.0 * left, (y + frame.height + 1.0).ceil()),
+            size,
             rows,
             line_height,
             shortcut_line_height,
@@ -1509,19 +1783,27 @@ impl Ui {
         shortcuts.first().map(|shortcut| shortcut.text(platform))
     }
 
-    /// Paints the menu showing into `rasterizer`, as a whole frame of
-    /// [`menu_size`](Self::menu_size).
-    pub fn paint_menu(&self, rasterizer: &mut dyn TextRasterizer) {
-        let Some(menu) = self.menu() else {
+    /// Paints the menu at `level` into `rasterizer`, as a whole frame of
+    /// [`menu_size_at`](Self::menu_size_at).
+    pub fn paint_menu_at(&self, level: usize, rasterizer: &mut dyn TextRasterizer) {
+        let Some((menu, layout)) = self.menu_level_layout(level) else {
             return;
         };
-        let highlighted = self.menu_highlighted();
-        let layout = self.menu_layout(&menu);
+        let highlighted = self.menu_highlighted_at(level);
+        // A row whose submenu is open is highlighted too.
+        let open = self.open_row(level);
         let theme = self.theme();
         let font = theme.menu_font();
         let shortcut_font = theme.menu_shortcut_font();
         let metrics = menu_metrics(&*theme, &menu);
         let list = menu.menu_kind() == crate::MenuKind::List;
+        let direction = self
+            .inner
+            .borrow()
+            .menus
+            .get(level)
+            .map(|state| state.popup.direction)
+            .unwrap_or_default();
         let mnemonics = match metrics.mnemonics {
             crate::theme::MnemonicDisplay::Always => true,
             crate::theme::MnemonicDisplay::WithAlt => self.modifiers().alt,
@@ -1538,20 +1820,34 @@ impl Ui {
             theme.draw_menu_frame(rasterizer, window);
         }
         for (index, (item, row)) in menu.items().iter().zip(&layout.rows).enumerate() {
-            let action = match item {
-                crate::MenuItem::Action(action) => action,
+            let (label, mnemonic_index, shortcut, submenu, enabled, checked) = match item {
+                crate::MenuItem::Action(action) => (
+                    action.label(),
+                    action.mnemonic_index(),
+                    self.menu_shortcut(&*theme, action),
+                    false,
+                    action.is_enabled(),
+                    action.is_checkable().then(|| action.is_checked()),
+                ),
+                crate::MenuItem::Submenu(submenu) => (
+                    submenu.label(),
+                    submenu.mnemonic_index(),
+                    None,
+                    true,
+                    submenu.is_enabled(),
+                    None,
+                ),
                 crate::MenuItem::Separator => {
                     theme.draw_menu_separator(rasterizer, *row);
                     continue;
                 }
             };
-            let label = action.label();
-            let mnemonic = action.mnemonic_index().filter(|_| mnemonics).map(|at| {
+            let label_width = self.measure_text(&label, &font).width;
+            let mnemonic = mnemonic_index.filter(|_| mnemonics).map(|at| {
                 let before = self.measure_text(&label[..at], &font).width;
                 let letter = label[at..].chars().next().unwrap_or(' ').to_string();
                 (before, self.measure_text(&letter, &font).width)
             });
-            let shortcut = self.menu_shortcut(&*theme, action);
             let shortcut_width = shortcut
                 .as_ref()
                 .map_or(0.0, |text| self.measure_text(text, &shortcut_font).width);
@@ -1561,32 +1857,53 @@ impl Ui {
                 shortcut: shortcut.as_deref(),
                 shortcut_width,
                 shortcut_column: layout.shortcut_column,
-                enabled: action.is_enabled(),
-                checked: action.is_checkable().then(|| action.is_checked()),
+                enabled,
+                checked,
                 check_width: layout.check_width,
-                highlighted: highlighted == Some(index),
+                highlighted: highlighted == Some(index) || open == Some(index),
                 font: font.clone(),
                 line_height: layout.line_height,
                 shortcut_line_height: layout.shortcut_line_height,
                 item_padding: metrics.item_padding,
+                submenu,
+                direction,
+                label_width,
             };
             theme.draw_menu_item(rasterizer, *row, &spec);
         }
     }
 
-    /// An event of the menu's window, in its coordinates: the pointer
-    /// highlights items, releasing a button triggers one. Keys go to
-    /// [`dispatch`](Self::dispatch), as ever.
+    /// Paints the root menu into `rasterizer`: see
+    /// [`paint_menu_at`](Self::paint_menu_at).
+    pub fn paint_menu(&self, rasterizer: &mut dyn TextRasterizer) {
+        self.paint_menu_at(0, rasterizer);
+    }
+
+    /// An event of the root menu's window, in its coordinates: see
+    /// [`menu_event_at`](Self::menu_event_at).
     pub fn menu_event(&self, event: Event) {
+        self.menu_event_at(0, event);
+    }
+
+    /// An event of the window of the menu at `level`, in its coordinates:
+    /// the pointer highlights items, releasing a button triggers one or
+    /// opens a submenu. Keys go to [`dispatch`](Self::dispatch), as ever.
+    pub fn menu_event_at(&self, level: usize, event: Event) {
         match event {
             Event::CursorMoved { position } => {
-                let index = self.menu_item_at(position);
-                self.set_menu_highlight(index);
+                let index = self.menu_item_at(level, position);
+                self.set_menu_highlight(level, index);
+                self.menu_hover(level, index);
             }
-            Event::CursorLeft => self.set_menu_highlight(None),
+            Event::CursorLeft => {
+                // A submenu open keeps its row highlighted: the way to it.
+                let index = self.open_row(level);
+                self.set_menu_highlight(level, index);
+                self.menu_hover(level, None);
+            }
             Event::MouseUp { position, .. } => {
-                if let Some(index) = self.menu_item_at(position) {
-                    self.activate_menu_item(index);
+                if let Some(index) = self.menu_item_at(level, position) {
+                    self.activate_or_open(level, index);
                 }
             }
             Event::KeyDown { .. } | Event::KeyUp { .. } | Event::TextInput(_) => {
@@ -1596,17 +1913,16 @@ impl Ui {
         }
     }
 
-    /// The enabled item at `position`, in the menu's window.
-    fn menu_item_at(&self, position: Point) -> Option<usize> {
-        let menu = self.menu()?;
-        let layout = self.menu_layout(&menu);
+    /// The enabled item of the menu at `level` at `position`, in its window.
+    fn menu_item_at(&self, level: usize, position: Point) -> Option<usize> {
+        let (menu, layout) = self.menu_level_layout(level)?;
         let index = layout.rows.iter().position(|row| row.contains(position))?;
         menu.is_enabled(index).then_some(index)
     }
 
-    fn set_menu_highlight(&self, index: Option<usize>) {
+    fn set_menu_highlight(&self, level: usize, index: Option<usize>) {
         let mut inner = self.inner.borrow_mut();
-        let Some(state) = inner.menu.as_mut() else {
+        let Some(state) = inner.menus.get_mut(level) else {
             return;
         };
         if state.highlighted != index {
@@ -1615,11 +1931,138 @@ impl Ui {
         }
     }
 
-    /// A key while the menu shows; see [`crate::menu`].
-    fn menu_key(&self, key: Key, modifiers: Modifiers) {
-        let (step, end, highlighted, mnemonic) = {
+    /// The pointer is over item `index` of the menu at `level` (or over
+    /// nothing): a submenu opens once the pointer has rested on its row, and
+    /// one open closes once the pointer rests elsewhere.
+    fn menu_hover(&self, level: usize, index: Option<usize>) {
+        let open = self.open_row(level);
+        let wanted = match open {
+            // Over the open submenu's row: it stays as it is.
+            Some(row) if index == Some(row) => false,
+            // Off it, or to another row: it closes or switches once rested.
+            Some(_) => true,
+            // Nothing open: a submenu opens once the pointer rests on it.
+            None => index.is_some_and(|index| self.is_submenu_row(level, index)),
+        };
+        let timer = self.inner.borrow_mut().menu_timer.take();
+        if let Some(timer) = timer {
+            self.stop_timer(timer);
+        }
+        if wanted {
+            let timer = self.start_timer(SUBMENU_DELAY, false, move |ui| {
+                ui.menu_hover_fired(level);
+            });
+            self.inner.borrow_mut().menu_timer = Some(timer);
+        }
+    }
+
+    /// The hover timer of the menu at `level` fired: opens the submenu of
+    /// its highlighted row, or closes the submenu open.
+    fn menu_hover_fired(&self, level: usize) {
+        self.inner.borrow_mut().menu_timer = None;
+        let Some(highlighted) = self.menu_highlighted_at(level) else {
+            self.close_menus_above(level);
+            return;
+        };
+        if self.is_submenu_row(level, highlighted) {
+            self.open_submenu(level, highlighted);
+        } else {
+            self.close_menus_above(level);
+        }
+    }
+
+    /// Whether item `index` of the menu at `level` is an enabled submenu.
+    fn is_submenu_row(&self, level: usize, index: usize) -> bool {
+        let inner = self.inner.borrow();
+        inner
+            .menus
+            .get(level)
+            .and_then(|state| state.menu.submenu_at(index))
+            .is_some_and(crate::menu::Submenu::is_enabled)
+    }
+
+    /// Opens the submenu of item `row` of the menu at `level`, closing
+    /// the submenus of that level first; it opens at once if it is not
+    /// open already. Returns whether there is a submenu to show.
+    fn open_submenu(&self, level: usize, row: usize) -> bool {
+        let (submenu, widget, direction, already) = {
             let inner = self.inner.borrow();
-            let Some(state) = inner.menu.as_ref() else {
+            let Some(state) = inner.menus.get(level) else {
+                return false;
+            };
+            let Some(submenu) = state.menu.submenu_at(row) else {
+                return false;
+            };
+            if !submenu.is_enabled() {
+                return false;
+            }
+            let already = inner
+                .menus
+                .get(level + 1)
+                .is_some_and(|next| next.opened_from == Some(row));
+            (
+                submenu.menu().clone(),
+                state.widget.clone(),
+                state.popup.direction,
+                already,
+            )
+        };
+        if already {
+            return true;
+        }
+        // Where the submenu's first item lines up with the row.
+        let Some(rect) = self.menu_item_rect_at(level, row) else {
+            return false;
+        };
+        let padding = {
+            let theme = self.theme();
+            menu_metrics(&*theme, &submenu).padding.height + 1.0
+        };
+        let anchor = Rect::new(rect.x, rect.y - padding, rect.width, rect.height);
+        self.close_menus_above(level);
+        let first = (0..submenu.items().len()).find(|index| submenu.is_enabled(*index));
+        {
+            let mut inner = self.inner.borrow_mut();
+            inner.menu_serial += 1;
+            let popup = crate::Popup {
+                at: anchor.origin(),
+                serial: inner.menu_serial,
+                anchor,
+                side: crate::menu::PopupSide::After,
+                direction,
+                level: level + 1,
+            };
+            inner.menus.push(crate::menu::MenuState {
+                menu: submenu,
+                widget,
+                popup,
+                highlighted: first,
+                opened_from: Some(row),
+            });
+            inner.menu_dirty = true;
+        }
+        true
+    }
+
+    /// Acts on item `index` of the menu at `level`: a submenu opens, an
+    /// action triggers.
+    fn activate_or_open(&self, level: usize, index: usize) {
+        if self.is_submenu_row(level, index) {
+            self.open_submenu(level, index);
+        } else {
+            self.activate_menu_item(level, index);
+        }
+    }
+
+    /// A key while the menus show: it goes to the deepest one; see
+    /// [`crate::menu`].
+    fn menu_key(&self, key: Key, modifiers: Modifiers) {
+        let Some(level) = self.inner.borrow().menus.len().checked_sub(1) else {
+            return;
+        };
+        let (step, end, highlighted, mnemonic, direction, on_step, on_escape) = {
+            let inner = self.inner.borrow();
+            let Some(state) = inner.menus.get(level) else {
                 return;
             };
             let letter = match key {
@@ -1631,41 +2074,90 @@ impl Ui {
                 [state.end(true), state.end(false)],
                 state.highlighted,
                 letter,
+                state.popup.direction,
+                state.menu.step_callback(),
+                state.menu.escape_callback(),
             )
         };
+        let forward = key == direction.forward_key();
+        let back = key == direction.back_key();
+        let in_submenu = level > 0;
+        if back && in_submenu {
+            // Closes this submenu; its row stays highlighted.
+            self.close_menus_above(level - 1);
+            return;
+        }
+        if back {
+            if let Some(step_to) = on_step {
+                // With the Ui free: the callback opens the neighbour.
+                self.close_menu();
+                step_to(self, crate::menu::Step::Previous);
+            }
+            return;
+        }
+        if forward {
+            let row = highlighted;
+            if let Some(row) = row.filter(|row| self.is_submenu_row(level, *row)) {
+                self.open_submenu(level, row);
+            } else if !in_submenu {
+                if let Some(step_to) = on_step {
+                    self.close_menu();
+                    step_to(self, crate::menu::Step::Next);
+                }
+            }
+            return;
+        }
         match key {
-            Key::Escape => self.close_menu(),
-            Key::Up => self.set_menu_highlight(step[0]),
-            Key::Down => self.set_menu_highlight(step[1]),
-            Key::Home | Key::PageUp => self.set_menu_highlight(end[0]),
-            Key::End | Key::PageDown => self.set_menu_highlight(end[1]),
+            Key::Escape => {
+                if in_submenu {
+                    self.close_menus_above(level - 1);
+                } else {
+                    self.close_menu();
+                    if let Some(escape) = on_escape {
+                        escape(self);
+                    }
+                }
+            }
+            Key::Up => self.set_menu_highlight(level, step[0]),
+            Key::Down => self.set_menu_highlight(level, step[1]),
+            Key::Home | Key::PageUp => self.set_menu_highlight(level, end[0]),
+            Key::End | Key::PageDown => self.set_menu_highlight(level, end[1]),
             Key::Enter | Key::Space | Key::Character(' ') => {
                 if let Some(index) = highlighted {
-                    self.activate_menu_item(index);
+                    self.activate_or_open(level, index);
                 }
             }
             _ => {
                 if let Some(index) = mnemonic {
-                    self.activate_menu_item(index);
+                    self.activate_or_open(level, index);
                 }
             }
         }
     }
 
-    /// Closes the menu, then triggers its item `index`.
-    fn activate_menu_item(&self, index: usize) {
-        let state = self.inner.borrow_mut().menu.take();
-        let Some(state) = state else {
-            return;
-        };
-        {
+    /// Closes the menus, then triggers the action of item `index` of the
+    /// menu at `level`, with the widget they were opened for.
+    fn activate_menu_item(&self, level: usize, index: usize) {
+        let (action, widget, closed, timer) = {
             let mut inner = self.inner.borrow_mut();
+            let Some(state) = inner.menus.get(level) else {
+                return;
+            };
+            let Some(action) = state.menu.action_at(index).cloned() else {
+                return;
+            };
+            let widget = state.widget.clone();
             inner.menu_dirty = true;
             inner.dirty = true;
+            let closed = std::mem::take(&mut inner.menus);
+            (action, widget, closed, inner.menu_timer.take())
+        };
+        if let Some(timer) = timer {
+            self.stop_timer(timer);
         }
-        if let Some(action) = state.menu.action_at(index) {
-            action.trigger(self, state.widget.clone());
-        }
+        action.trigger(self, widget);
+        // Closed after its action, as ever: its menus' callbacks run then.
+        self.finish_menus(closed);
         self.run_deferred();
     }
 
@@ -1705,6 +2197,18 @@ impl Ui {
                     // it where it is: Cut cuts from the field still focused.
                     if self.takes_focus(target) {
                         self.set_focus(Some(target));
+                    }
+                } else if matches!(
+                    event,
+                    Event::MouseDown {
+                        button: crate::MouseButton::Right,
+                        ..
+                    }
+                ) {
+                    // Nobody took it: the context menu of the widget under
+                    // it, which keeps the focus where it is.
+                    if let Some(hit) = hit {
+                        self.open_context_menu(hit, *position);
                     }
                 } else {
                     self.set_focus(None);
@@ -1905,6 +2409,69 @@ impl Ui {
         false
     }
 
+    /// The shown and enabled widgets, in tree order.
+    fn shown_enabled_ids(&self) -> Vec<WidgetId> {
+        let inner = self.inner.borrow();
+        let mut found = Vec::new();
+        let mut stack: Vec<WidgetId> = inner.root.into_iter().collect();
+        while let Some(id) = stack.pop() {
+            let Some(node) = inner.nodes.get(&id) else {
+                continue;
+            };
+            if node.visible && node.enabled {
+                found.push(id);
+                stack.extend(node.children.iter().rev());
+            }
+        }
+        found
+    }
+
+    /// The actions the shown and enabled widgets offer the whole window
+    /// ([`Widget::window_actions`]), in tree order.
+    fn window_action_list(&self) -> Vec<(WidgetId, crate::Action)> {
+        let ids = self.shown_enabled_ids();
+        let inner = self.inner.borrow();
+        ids.into_iter()
+            .flat_map(|id| {
+                inner
+                    .widgets
+                    .get(&id)
+                    .map(|widget| widget.window_actions())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(move |action| (id, action))
+            })
+            .collect()
+    }
+
+    /// F10, or Alt pressed and released alone: the first shown and enabled
+    /// widget that does something for it ([`Widget::activate_menu_keys`])
+    /// takes it.
+    fn run_menu_keys(&self) -> bool {
+        for id in self.shown_enabled_ids() {
+            if self.with_widget(id, |widget, ctx| widget.activate_menu_keys(ctx)) == Some(true) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Triggers the first enabled action of the shown widgets' window
+    /// actions `wanted` picks ([`Widget::window_actions`]).
+    fn run_window_action(&self, wanted: impl Fn(&crate::Action) -> bool) -> bool {
+        let found = self
+            .window_action_list()
+            .into_iter()
+            .find(|(_, action)| action.is_enabled() && action.is_visible() && wanted(action));
+        match found {
+            Some((id, action)) => {
+                let widget = WidgetHandle::new(self.clone(), id);
+                action.trigger(self, Some(widget))
+            }
+            None => false,
+        }
+    }
+
     /// Triggers the first enabled action of the program's `wanted` picks.
     fn run_program_action(&self, wanted: impl Fn(&crate::Action) -> bool) -> bool {
         let found = {
@@ -1924,6 +2491,7 @@ impl Ui {
         #[cfg(debug_assertions)]
         self.log_key_collision(key, modifiers);
         self.run_action(|action| action.matches_shortcut(key, modifiers))
+            || self.run_window_action(|action| action.matches_shortcut(key, modifiers))
             || self.run_program_action(|action| action.matches_mnemonic(key, modifiers))
             || self.run_widget_mnemonic(key, modifiers)
     }
@@ -1932,8 +2500,15 @@ impl Ui {
     /// mnemonic ([`Widget::mnemonic`]) is Alt and the key pressed.
     // FIXME: "run" is it the best verb?
     fn run_widget_mnemonic(&self, key: Key, modifiers: Modifiers) -> bool {
+        let Key::Character(pressed) = key else {
+            return false;
+        };
+        let letter = pressed.to_lowercase().next().unwrap_or(pressed);
         for id in self.mnemonic_widgets(key, modifiers) {
-            if self.with_widget(id, |widget, ctx| widget.activate_mnemonic(ctx)) == Some(true) {
+            let done = self.with_widget(id, |widget, ctx| {
+                widget.activate_mnemonic_letter(ctx, letter)
+            });
+            if done == Some(true) {
                 return true;
             }
         }
@@ -1957,8 +2532,13 @@ impl Ui {
                 let Some(node) = inner.nodes.get(&id) else {
                     continue;
                 };
-                let matches = inner.widgets.get(&id).and_then(|widget| widget.mnemonic());
-                if matches.is_some_and(|own| pressed.to_lowercase().eq(own.to_lowercase())) {
+                let matches = inner.widgets.get(&id).is_some_and(|widget| {
+                    widget
+                        .mnemonics()
+                        .into_iter()
+                        .any(|own| pressed.to_lowercase().eq(own.to_lowercase()))
+                });
+                if matches {
                     found.push(id);
                 }
                 stack.extend(node.children.iter().rev());
@@ -2003,6 +2583,7 @@ impl Ui {
         };
         let usable = |action: &crate::Action| action.is_enabled() && action.is_visible();
         let mut claimants = Vec::new();
+
         for id in self.action_chain() {
             let actions = {
                 let inner = self.inner.borrow();
@@ -2030,6 +2611,17 @@ impl Ui {
                 claimants.push(format!(
                     "shortcut of the window's action {}",
                     describe(action)
+                ));
+            }
+        }
+        // A window action also in the program's is the same action: once.
+        for (id, action) in self.window_action_list() {
+            let in_program = program.iter().any(|own| own.same(&action));
+            if !in_program && usable(&action) && action.matches_shortcut(key, modifiers) {
+                let owner = widget_name(id);
+                claimants.push(format!(
+                    "shortcut of the window, from {owner}: {}",
+                    describe(&action)
                 ));
             }
         }
@@ -2086,6 +2678,7 @@ fn alloc_node(inner: &mut UiInner, widget: Box<dyn Widget>, parent: Option<Widge
             interaction: ButtonStateHandler::new(),
             cursor: None,
             tooltip: None,
+            context_menu: None,
             actions: Vec::new(),
         },
     );
@@ -2264,6 +2857,48 @@ impl WidgetHandle {
         };
         node.tooltip = (!text.is_empty()).then(|| text.clone());
         inner.tooltip.set_text(self.id, &text);
+    }
+
+    /// Sets the menu a right click on the widget opens: it wins over the
+    /// widget's own ([`Widget::context_menu`]).
+    pub fn set_context_menu(&self, menu: crate::PopupMenu) {
+        if let Some(node) = self.ui.inner.borrow_mut().nodes.get_mut(&self.id) {
+            node.context_menu = Some(menu);
+        }
+    }
+
+    /// The actions the program added to the widget itself
+    /// ([`add_action`](Self::add_action)), not those it has of its own.
+    pub(crate) fn added_actions(&self) -> Vec<crate::Action> {
+        self.ui
+            .inner
+            .borrow()
+            .nodes
+            .get(&self.id)
+            .map(|node| node.actions.clone())
+            .unwrap_or_default()
+    }
+
+    /// The cursor shape the program set for the widget
+    /// ([`set_cursor_shape`](Self::set_cursor_shape)).
+    pub(crate) fn node_cursor(&self) -> Option<CursorShape> {
+        self.ui
+            .inner
+            .borrow()
+            .nodes
+            .get(&self.id)
+            .and_then(|node| node.cursor)
+    }
+
+    /// The menu the program gave the widget, if any
+    /// ([`set_context_menu`](Self::set_context_menu)).
+    pub fn context_menu(&self) -> Option<crate::PopupMenu> {
+        self.ui
+            .inner
+            .borrow()
+            .nodes
+            .get(&self.id)
+            .and_then(|node| node.context_menu.clone())
     }
 
     /// The widget's actions, for a menu: its own ([`Widget::actions`]),
@@ -2672,12 +3307,12 @@ mod tests {
     fn the_claimants_come_in_the_order_they_get_the_key() {
         let (ui, check) = window("Enable &notifications");
         ui.add_action(
-            Action::new("demo.new", "New")
+            Action::new("New", "demo.new")
                 .shortcut(Shortcut::new(Modifiers::ALT, Key::Character('n'))),
         );
-        ui.add_action(Action::new("demo.notes", "&Notes"));
+        ui.add_action(Action::new("&Notes", "demo.notes"));
         check.add_action(
-            Action::new("check.toggle", "Toggle")
+            Action::new("Toggle", "check.toggle")
                 .shortcut(Shortcut::new(Modifiers::ALT, Key::Character('n'))),
         );
         ui.set_focus(Some(check.id()));

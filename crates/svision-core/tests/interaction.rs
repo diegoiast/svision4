@@ -1654,7 +1654,10 @@ fn tab_widget_keyboard_navigation_scrolls_selected_tab_into_view() {
 
     assert_eq!(tabs.with(|t: &TabWidget| t.selected()), 7);
     let last = tabs.with(|t: &TabWidget| t.tab_rect(7)).expect("tab 7");
-    assert!(last.x >= 0.0 && last.right() <= 260.0, "last tab should be scrolled into view: {last:?}");
+    assert!(
+        last.x >= 0.0 && last.right() <= 260.0,
+        "last tab should be scrolled into view: {last:?}"
+    );
 }
 
 #[test]
@@ -1689,7 +1692,11 @@ fn tab_widget_leading_and_trailing_buttons_fire_on_click() {
     click(&ui, Point::new(260.0 - 8.0, y));
 
     assert_eq!(lead_clicks.get(), 1, "leading button should fire on_click");
-    assert_eq!(trail_clicks.get(), 1, "trailing button should fire on_click");
+    assert_eq!(
+        trail_clicks.get(),
+        1,
+        "trailing button should fire on_click"
+    );
 }
 
 #[test]
@@ -1721,8 +1728,11 @@ fn tab_widget_paint_clips_and_draws_correct_selected_when_scrolled() {
 
     impl TextRasterizer for RecordingRasterizer {
         fn draw_text(&mut self, text: &str, _origin: Point, font: &FontSpec, _color: Color) {
-            self.drawn_texts
-                .push((text.to_string(), font.bold, self.active_clips.last().copied()));
+            self.drawn_texts.push((
+                text.to_string(),
+                font.bold,
+                self.active_clips.last().copied(),
+            ));
         }
     }
 
@@ -1790,8 +1800,16 @@ fn label_rows_stay_compact_while_tab_widget_grows_vertically() {
     ui.set_size(Size::new(600.0, 600.0));
     ui.layout();
 
-    assert_eq!(header.bounds().height, h_before, "header row should not grow vertically");
-    assert_eq!(footer.bounds().height, f_before, "footer row should not grow vertically");
+    assert_eq!(
+        header.bounds().height,
+        h_before,
+        "header row should not grow vertically"
+    );
+    assert_eq!(
+        footer.bounds().height,
+        f_before,
+        "footer row should not grow vertically"
+    );
     assert!(
         (tabs.bounds().height - (tabs_before + 300.0)).abs() < 0.5,
         "tab widget should absorb all extra vertical space (before={tabs_before}, after={})",
@@ -1826,7 +1844,10 @@ fn column_shrinks_children_between_min_and_preferred_size() {
 
     let min = ui.min_size();
     let height = min.height + 40.0;
-    assert!(height < preferred, "test needs a window below the preferred size");
+    assert!(
+        height < preferred,
+        "test needs a window below the preferred size"
+    );
     ui.set_size(Size::new(600.0, height));
     ui.layout();
 
@@ -1907,8 +1928,14 @@ fn vertical_tab_widget_in_column_overflows_into_scroll_buttons() {
     let bounds = tabs.handle().bounds();
     let first = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab 0");
     let last = tabs.with(|t: &TabWidget| t.tab_rect(11)).expect("tab 11");
-    assert!(first.y > bounds.y, "prev button reserves space above the tabs");
-    assert!(last.bottom() > bounds.bottom(), "the last tab is scrolled out of view");
+    assert!(
+        first.y > bounds.y,
+        "prev button reserves space above the tabs"
+    );
+    assert!(
+        last.bottom() > bounds.bottom(),
+        "the last tab is scrolled out of view"
+    );
 }
 
 #[test]
@@ -1962,7 +1989,10 @@ fn tab_widget_min_size_follows_the_selected_page() {
     ui.add_child(&tabs.handle(), Label::new("x"));
     let big = ui.add_child(&tabs.handle(), Column::new());
     for i in 0..10 {
-        ui.add_child(&big, Label::new(format!("line {i} with a rather long text")));
+        ui.add_child(
+            &big,
+            Label::new(format!("line {i} with a rather long text")),
+        );
     }
     ui.layout();
     let on_small = ui.min_size();
@@ -1988,7 +2018,10 @@ fn tab_widget_with_preferred_height_leaves_space_to_expanding_siblings() {
         &root,
         TabWidget::new(["Bottom"])
             .orientation(TabOrientation::South)
-            .with_size_policy(SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Preferred)),
+            .with_size_policy(SizePolicy2D::new(
+                SizePolicy::Expanding,
+                SizePolicy::Preferred,
+            )),
     );
     ui.add_child(&bottom, Label::new("bottom page"));
     ui.layout();
@@ -1996,8 +2029,15 @@ fn tab_widget_with_preferred_height_leaves_space_to_expanding_siblings() {
 
     ui.set_size(Size::new(600.0, 900.0));
     ui.layout();
-    assert_eq!(bottom.bounds().height, bottom_height, "bottom keeps its preferred height");
-    assert!(top.bounds().height > bottom_height, "top takes the extra space");
+    assert_eq!(
+        bottom.bounds().height,
+        bottom_height,
+        "bottom keeps its preferred height"
+    );
+    assert!(
+        top.bounds().height > bottom_height,
+        "top takes the extra space"
+    );
     assert!((bottom.bounds().bottom() - 900.0).abs() < 0.5);
 }
 
@@ -2059,11 +2099,19 @@ fn move_tab_moves_title_and_page_and_keeps_selection() {
         page_ids(&tabs),
         [pages[1].id(), pages[2].id(), pages[0].id(), pages[3].id()]
     );
-    assert_eq!(tabs.with(|t: &TabWidget| t.selected()), 0, "B stays selected");
+    assert_eq!(
+        tabs.with(|t: &TabWidget| t.selected()),
+        0,
+        "B stays selected"
+    );
 
     assert!(tabs.move_tab(3, 0));
     assert_eq!(titles_of(&tabs), ["D", "B", "C", "A"]);
-    assert_eq!(tabs.with(|t: &TabWidget| t.selected()), 1, "B stays selected");
+    assert_eq!(
+        tabs.with(|t: &TabWidget| t.selected()),
+        1,
+        "B stays selected"
+    );
 
     // The stack still shows B's page.
     ui.layout();
@@ -2102,7 +2150,11 @@ fn dragging_a_tab_past_the_threshold_reorders_it() {
         page_ids(&tabs),
         [pages[1].id(), pages[2].id(), pages[0].id(), pages[3].id()]
     );
-    assert_eq!(tabs.with(|t: &TabWidget| t.selected()), 2, "the dragged tab stays selected");
+    assert_eq!(
+        tabs.with(|t: &TabWidget| t.selected()),
+        2,
+        "the dragged tab stays selected"
+    );
     assert_eq!(*moves.borrow(), [(0, 1), (1, 2)]);
 
     // After the release the tab snaps back into its slot.
@@ -2122,10 +2174,16 @@ fn small_pointer_movement_does_not_start_a_drag() {
     let before = b;
 
     press(&ui, b.center());
-    move_to(&ui, Point::new(b.center().x + DRAG_THRESHOLD - 1.0, b.center().y));
+    move_to(
+        &ui,
+        Point::new(b.center().x + DRAG_THRESHOLD - 1.0, b.center().y),
+    );
     let during = tabs.with(|t: &TabWidget| t.tab_rect(1)).expect("tab B");
     assert_eq!(during, before, "the tab must not move within the threshold");
-    release(&ui, Point::new(b.center().x + DRAG_THRESHOLD - 1.0, b.center().y));
+    release(
+        &ui,
+        Point::new(b.center().x + DRAG_THRESHOLD - 1.0, b.center().y),
+    );
 
     assert_eq!(titles_of(&tabs), ["A", "B", "C", "D"]);
     assert_eq!(tabs.with(|t: &TabWidget| t.selected()), 1, "it was a click");
@@ -2138,10 +2196,20 @@ fn dragged_tab_follows_the_pointer_without_jumping_the_threshold() {
     let b = tabs.with(|t: &TabWidget| t.tab_rect(1)).expect("tab B");
 
     press(&ui, b.center());
-    move_to(&ui, Point::new(b.center().x + DRAG_THRESHOLD + 3.0, b.center().y));
+    move_to(
+        &ui,
+        Point::new(b.center().x + DRAG_THRESHOLD + 3.0, b.center().y),
+    );
     let dragged = tabs.with(|t: &TabWidget| t.tab_rect(1)).expect("tab B");
-    assert!((dragged.x - (b.x + 3.0)).abs() < 0.01, "moved {}", dragged.x - b.x);
-    release(&ui, Point::new(b.center().x + DRAG_THRESHOLD + 3.0, b.center().y));
+    assert!(
+        (dragged.x - (b.x + 3.0)).abs() < 0.01,
+        "moved {}",
+        dragged.x - b.x
+    );
+    release(
+        &ui,
+        Point::new(b.center().x + DRAG_THRESHOLD + 3.0, b.center().y),
+    );
 }
 
 #[test]
@@ -2150,7 +2218,10 @@ fn drag_keeps_tracking_when_the_pointer_leaves_the_tab_widget() {
     let (tabs, _) = build_movable_tabs(&ui);
     let a = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab A");
     let outside = Point::new(tabs.bounds().right() + 20.0, a.center().y);
-    assert!(outside.x < 800.0, "the test needs room right of the tab widget");
+    assert!(
+        outside.x < 800.0,
+        "the test needs room right of the tab widget"
+    );
 
     press(&ui, a.center());
     move_to(&ui, Point::new(a.center().x + 10.0, a.center().y));
@@ -2267,7 +2338,11 @@ fn tab_background_is_painted_in_every_theme() {
         ("windows95", Rc::new(Windows95Theme::light())),
     ];
     for (name, theme) in themes {
-        for orientation in [TabOrientation::West, TabOrientation::East, TabOrientation::North] {
+        for orientation in [
+            TabOrientation::West,
+            TabOrientation::East,
+            TabOrientation::North,
+        ] {
             let ui = Ui::new();
             ui.set_theme(theme.clone());
             let tabs = colored_tabs(&ui, orientation);
@@ -2352,7 +2427,11 @@ fn add_tab_appends_title_and_page() {
         page_ids(&tabs),
         [pages[0].id(), pages[1].id(), pages[2].id(), page.id()]
     );
-    assert_eq!(selected_of(&tabs), 1, "adding does not change the selection");
+    assert_eq!(
+        selected_of(&tabs),
+        1,
+        "adding does not change the selection"
+    );
 }
 
 #[test]
@@ -2379,7 +2458,10 @@ fn add_tab_to_an_empty_tab_widget_selects_it() {
     ui.layout();
     assert_eq!(titles_of(&tabs), ["Only"]);
     assert_eq!(selected_of(&tabs), 0);
-    assert!(tabs.with(|t: &TabWidget| t.tab_rect(0)).is_some(), "the tab is laid out");
+    assert!(
+        tabs.with(|t: &TabWidget| t.tab_rect(0)).is_some(),
+        "the tab is laid out"
+    );
 }
 
 #[test]
@@ -2406,7 +2488,11 @@ fn removing_the_selected_tab_selects_its_neighbour() {
 
     assert!(tabs.remove_tab(1));
     assert_eq!(titles_of(&tabs), ["A"]);
-    assert_eq!(selected_of(&tabs), 0, "the last tab went, the new last is selected");
+    assert_eq!(
+        selected_of(&tabs),
+        0,
+        "the last tab went, the new last is selected"
+    );
 
     assert!(tabs.remove_tab(0));
     assert!(titles_of(&tabs).is_empty());
@@ -2484,7 +2570,10 @@ fn deferred_work_runs_after_the_event() {
     });
     ui.layout();
     let first = tabs.with(|t: &TabWidget| t.tab_rect(0)).expect("tab 0");
-    click(&ui, Point::new(tabs.bounds().right() - 4.0, first.center().y));
+    click(
+        &ui,
+        Point::new(tabs.bounds().right() - 4.0, first.center().y),
+    );
     assert_eq!(*order.borrow(), ["click", "deferred"]);
 }
 
@@ -2544,10 +2633,17 @@ fn expanding_label_fills_its_page_and_centres_its_text() {
         &page,
         Label::new("centred")
             .align(TextAlign::Center)
-            .with_size_policy(SizePolicy2D::new(SizePolicy::Expanding, SizePolicy::Expanding)),
+            .with_size_policy(SizePolicy2D::new(
+                SizePolicy::Expanding,
+                SizePolicy::Expanding,
+            )),
     );
     ui.layout();
-    assert_eq!(label.bounds(), Rect::new(0.0, 0.0, 400.0, 300.0), "the label fills the page");
+    assert_eq!(
+        label.bounds(),
+        Rect::new(0.0, 0.0, 400.0, 300.0),
+        "the label fills the page"
+    );
 
     let mut recorder = TextRecorder::default();
     ui.paint(&mut recorder);
@@ -2558,8 +2654,16 @@ fn expanding_label_fills_its_page_and_centres_its_text() {
         .expect("label text drawn");
     // A short line in a 400x300 page: the text starts a bit left of and
     // above the centre, by half its size.
-    assert!(origin.x > 140.0 && origin.x < 200.0, "centred across, x={}", origin.x);
-    assert!(origin.y > 120.0 && origin.y < 150.0, "centred down, y={}", origin.y);
+    assert!(
+        origin.x > 140.0 && origin.x < 200.0,
+        "centred across, x={}",
+        origin.x
+    );
+    assert!(
+        origin.y > 120.0 && origin.y < 150.0,
+        "centred down, y={}",
+        origin.y
+    );
 }
 
 #[test]
@@ -2599,7 +2703,11 @@ fn flat_button_has_no_background_until_hovered() {
     // The default flat drawing (Plasma draws Breeze's outline instead).
     ui.set_theme(Style::Windows11.theme(false));
     let button = single_button(&ui, Button::new("x").flat(true));
-    assert_eq!(button_fills(&ui, &button), 0, "idle flat button draws no background");
+    assert_eq!(
+        button_fills(&ui, &button),
+        0,
+        "idle flat button draws no background"
+    );
 
     move_to(&ui, button.bounds().center());
     assert!(button_fills(&ui, &button) > 0, "hovering shows it");
@@ -2623,7 +2731,10 @@ fn checked_flat_toggle_shows_its_state() {
     let button = single_button(&ui, Button::new("x").flat(true).toggle(true));
     click(&ui, button.bounds().center());
     move_to(&ui, Point::new(290.0, 190.0));
-    assert!(button_fills(&ui, &button) > 0, "a checked toggle stays visible");
+    assert!(
+        button_fills(&ui, &button) > 0,
+        "a checked toggle stays visible"
+    );
 }
 
 #[test]
@@ -2633,7 +2744,9 @@ fn flat_button_still_clicks() {
     let count = clicks.clone();
     let button = single_button(
         &ui,
-        Button::new("x").flat(true).on_click(move |_| count.set(count.get() + 1)),
+        Button::new("x")
+            .flat(true)
+            .on_click(move |_| count.set(count.get() + 1)),
     );
     click(&ui, button.bounds().center());
     assert_eq!(clicks.get(), 1);
@@ -2668,7 +2781,8 @@ fn close_rect_of(tabs: &TypedWidgetHandle<TabWidget>, index: usize) -> Option<Re
 }
 
 fn tab_rect_of(tabs: &TypedWidgetHandle<TabWidget>, index: usize) -> Rect {
-    tabs.with(|t: &TabWidget| t.tab_rect(index)).expect("tab laid out")
+    tabs.with(|t: &TabWidget| t.tab_rect(index))
+        .expect("tab laid out")
 }
 
 fn inside(outer: Rect, inner: Rect) -> bool {
@@ -2706,7 +2820,10 @@ fn closable_tab_makes_room_for_its_close_button() {
     for index in 0..3 {
         let tab = tab_rect_of(&tabs, index);
         let close = close_rect_of(&tabs, index).expect("close button");
-        assert!(inside(tab, close), "tab {index}: close button inside its tab");
+        assert!(
+            inside(tab, close),
+            "tab {index}: close button inside its tab"
+        );
         assert!(close.center().x > tab.center().x, "after the label");
     }
 }
@@ -2807,7 +2924,10 @@ fn hovered_close_button_is_highlighted() {
     let highlighted = |ui: &Ui| {
         let mut recorder = FillRecorder::default();
         ui.paint(&mut recorder);
-        recorder.fills.iter().any(|(rect, color)| *rect == close && *color == red)
+        recorder
+            .fills
+            .iter()
+            .any(|(rect, color)| *rect == close && *color == red)
     };
 
     assert!(!highlighted(&ui));
@@ -2891,7 +3011,9 @@ fn middle_click_can_close_a_tab_via_defer() {
         t.set_on_tab_middle_click(|index, ctx| {
             let tabs = ctx.handle();
             ctx.ui().defer(move |_| {
-                tabs.cast::<TabWidget>().expect("tab widget").remove_tab(index);
+                tabs.cast::<TabWidget>()
+                    .expect("tab widget")
+                    .remove_tab(index);
             });
         });
     });
@@ -2975,7 +3097,10 @@ fn progress_bar_fills_its_value() {
     assert_eq!(fills[0], Rect::new(bounds.x, bounds.y, 26.0, bounds.height));
 
     bar.edit(|b: &mut ProgressBar| b.set_value(0.0));
-    assert!(accent_fills(&ui, accent).is_empty(), "nothing done, nothing filled");
+    assert!(
+        accent_fills(&ui, accent).is_empty(),
+        "nothing done, nothing filled"
+    );
 }
 
 #[test]
@@ -3007,7 +3132,6 @@ fn windows95_progress_bar_draws_whole_blocks() {
 
 // ---- Timers ----
 
-
 fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
@@ -3015,7 +3139,9 @@ fn ms(n: u64) -> Duration {
 fn counting_timer(ui: &Ui, start: Instant, every: u64, repeats: bool) -> (TimerId, Rc<Cell<u32>>) {
     let fired = Rc::new(Cell::new(0));
     let count = fired.clone();
-    let id = ui.start_timer_at(start, ms(every), repeats, move |_| count.set(count.get() + 1));
+    let id = ui.start_timer_at(start, ms(every), repeats, move |_| {
+        count.set(count.get() + 1)
+    });
     (id, fired)
 }
 
@@ -3145,7 +3271,10 @@ fn single_slider(ui: &Ui, slider: Slider) -> (TypedWidgetHandle<Slider>, Rc<RefC
     let changes = Rc::new(RefCell::new(Vec::new()));
     let log = changes.clone();
     let slider = ui
-        .add_child(&root, slider.on_change(move |value, _| log.borrow_mut().push(value)))
+        .add_child(
+            &root,
+            slider.on_change(move |value, _| log.borrow_mut().push(value)),
+        )
         .cast::<Slider>()
         .expect("slider");
     ui.layout();
@@ -3183,7 +3312,10 @@ fn slider_click_and_drag_set_the_value() {
 
     press(&ui, b.center());
     let middle = slider_value(&slider);
-    assert!((middle - 50.0).abs() < 0.5, "middle click is about 50, got {middle}");
+    assert!(
+        (middle - 50.0).abs() < 0.5,
+        "middle click is about 50, got {middle}"
+    );
     assert_eq!(ui.focused(), Some(slider.id()), "clicking focuses");
 
     // Dragging keeps working past the ends, clamped.
@@ -3251,7 +3383,11 @@ fn slider_keyboard() {
     key(&ui, Key::Up);
     key(&ui, Key::Home);
     assert_eq!(slider_value(&slider), 0.0);
-    assert_eq!(changes.borrow().as_slice(), &[55.0, 50.0, 70.0, 100.0, 0.0], "only changes");
+    assert_eq!(
+        changes.borrow().as_slice(),
+        &[55.0, 50.0, 70.0, 100.0, 0.0],
+        "only changes"
+    );
 }
 
 #[test]
@@ -3632,10 +3768,12 @@ fn readonly_input_is_drawn_on_the_window_background() {
     input.edit(|i: &mut Input| i.set_readonly(false));
     let mut recorder = FillRecorder::default();
     ui.paint(&mut recorder);
-    assert!(recorder
-        .fills
-        .iter()
-        .any(|(r, c)| *r == bounds && *c == theme.surface()));
+    assert!(
+        recorder
+            .fills
+            .iter()
+            .any(|(r, c)| *r == bounds && *c == theme.surface())
+    );
 }
 
 #[test]
@@ -5439,9 +5577,11 @@ fn status_bar_sections_sit_left_to_right_within_the_bar() {
     let origins = recorder.origins;
     assert_eq!(origins.len(), 2);
     assert!(origins[0].x >= bounds.x && origins[0].x < origins[1].x);
-    assert!(origins
-        .iter()
-        .all(|p| p.y >= bounds.y && p.y < bounds.bottom()));
+    assert!(
+        origins
+            .iter()
+            .all(|p| p.y >= bounds.y && p.y < bounds.bottom())
+    );
 }
 
 #[test]

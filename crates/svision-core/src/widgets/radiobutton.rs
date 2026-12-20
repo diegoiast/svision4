@@ -1,15 +1,15 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use crate::json::{f32_to_json, JsonObject, JsonRead, WidgetLoader};
+use crate::json::{JsonObject, JsonRead, WidgetLoader, f32_to_json};
 use std::borrow::Cow;
 
 use crate::{
+    Event, FontSpec, Key, MouseButton, Rect, Ui, WidgetHandle, WidgetId,
     action::parse_mnemonic,
     geometry::Size,
     theme::RadioButtonSpec,
     widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget},
-    Event, FontSpec, Key, MouseButton, Rect, Ui, WidgetHandle, WidgetId,
 };
 
 /// A single radio button.

@@ -4,12 +4,11 @@
 // FIXME: should we move this to layouts subdir?
 //
 use crate::json::{
-    color_to_json, f32_to_json, insets_to_json, JsonName, JsonObject, JsonRead, WidgetLoader,
+    JsonName, JsonObject, JsonRead, WidgetLoader, color_to_json, f32_to_json, insets_to_json,
 };
 use crate::{
-    impl_widget_any,
+    Align, Color, Insets, Rect, Size, Theme, impl_widget_any,
     widget::{ArrangeCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget},
-    Align, Color, Insets, Rect, Size, Theme,
 };
 
 pub struct Column {
@@ -297,7 +296,8 @@ impl Widget for Column {
                 heights[index] += share;
             }
         }
-        let fixed: f32 = margins.iter().map(|margin| margin.vertical()).sum::<f32>() + total_spacing;
+        let fixed: f32 =
+            margins.iter().map(|margin| margin.vertical()).sum::<f32>() + total_spacing;
         let mins: Vec<f32> = min_sizes.iter().map(|size| size.height).collect();
         super::shrink_to_fit(&mut heights, &mins, (content.height - fixed).max(0.0));
 

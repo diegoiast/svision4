@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{
+    Color, FontSpec, Point, Rect, Size,
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        draw_dotted_rect, BaseTheme, ButtonSpec, FrameKind, Orientation, Palette, RadioButtonSpec,
-        ScrollBarSpec, SliderMetrics, Theme, ToolBarMetrics,
+        BaseTheme, ButtonSpec, FrameKind, MenuBarMetrics, MenuMetrics, Orientation, Palette,
+        RadioButtonSpec, ScrollBarSpec, SliderMetrics, Theme, ToolBarMetrics, draw_dotted_rect,
     },
-    Color, FontSpec, Point, Rect, Size,
 };
 
 /// KDE Plasma 6 light palette.
@@ -87,7 +87,58 @@ impl PlasmaTheme {
     }
 }
 
+/// Breeze's menus (`breezemetrics.h`, `Menu_FrameRadius`): the highlight
+/// of an item is a rounded box inset from the frame.
+const MENU_ITEM_RADIUS: f32 = 4.0;
+/// The space between the frame and the highlight, across and down.
+const MENU_ITEM_MARGIN: Size = Size::new(3.0, 2.0);
+/// The radius of a menu's frame corners.
+const MENU_RADIUS: f32 = 6.0;
+
 impl Theme for PlasmaTheme {
+    /// Breeze: the highlighted item's text is the pressed text colour, dark
+    /// on the light palette, rather than the accent's white.
+    fn menu_highlight_text(&self) -> Color {
+        self.palette().text_pressed
+    }
+
+    /// Breeze: a menu's items are highlighted in rounded boxes.
+    fn menu_metrics(&self) -> MenuMetrics {
+        MenuMetrics {
+            item_radius: MENU_ITEM_RADIUS,
+            item_margin: MENU_ITEM_MARGIN,
+            ..MenuMetrics::default()
+        }
+    }
+
+    /// Breeze: a menu has rounded corners. The window behind them is
+    /// opaque, so the corners are filled with the window's background, the
+    /// colour a menu sits on.
+    fn draw_menu_frame(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        rasterizer.fill_rect(rect, self.background());
+        rasterizer.fill_round_rect(rect, MENU_RADIUS, self.menu_background());
+        let outline = Rect::new(
+            rect.x + 0.5,
+            rect.y + 0.5,
+            rect.width - 1.0,
+            rect.height - 1.0,
+        );
+        rasterizer.stroke_round_rect(outline, MENU_RADIUS, self.menu_border(), 1.0);
+    }
+
+    /// Breeze: a title's highlight is rounded like a menu item's, with more
+    /// room around its text: 12 px across and 12 down, where the default has
+    /// 8 and 3. The bar is taller by the extra height of its titles.
+    fn menubar_metrics(&self) -> MenuBarMetrics {
+        let base = MenuBarMetrics::default();
+        MenuBarMetrics {
+            padding: base.padding,
+            item_padding: Size::new(12.0, 12.0),
+            item_radius: MENU_ITEM_RADIUS,
+            ..base
+        }
+    }
+
     /// Breeze: a check box, empty when unchecked.
     fn draw_menu_check(
         &self,

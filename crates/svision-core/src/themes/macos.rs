@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{
+    Color, FontSpec, Point, Rect,
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        draw_dotted_rect, BaseTheme, CheckboxSpec, FrameKind, InputButton, Orientation, Palette,
-        RadioButtonSpec, ScrollBarSpec, Theme,
+        BaseTheme, CheckboxSpec, FrameKind, InputButton, Orientation, Palette, RadioButtonSpec,
+        ScrollBarSpec, Theme, draw_dotted_rect,
     },
-    Color, FontSpec, Point, Rect,
 };
 
 /// macOS light palette.

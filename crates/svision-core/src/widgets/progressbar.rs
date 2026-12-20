@@ -1,12 +1,11 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use crate::json::{f32_to_json, JsonObject, JsonRead, WidgetLoader};
+use crate::json::{JsonObject, JsonRead, WidgetLoader, f32_to_json};
 use crate::{
-    impl_widget_any,
+    Size, SizePolicy, SizePolicy2D, impl_widget_any,
     theme::ProgressBarSpec,
     widget::{MeasureCtx, PaintCtx, Widget},
-    Size, SizePolicy, SizePolicy2D,
 };
 
 /// Narrowest a progress bar asks to be.

@@ -7,8 +7,8 @@ use std::{cell::RefCell, rc::Rc};
 
 use svision_core::{
     json::{
-        serde_json::{self, json},
         JsonObject, JsonRead, LoadError, Value, WidgetLoader,
+        serde_json::{self, json},
     },
     prelude::*,
 };
@@ -19,12 +19,12 @@ use svision_core::{
 fn every_widget(ui: &Ui) {
     let root = ui.set_root(Column::new().spacing(4.0).padding(6.0));
     let toolbar = ui.add_child(&root, ToolBar::new());
-    let save = Action::new("file.save", "&Save")
+    let save = Action::new("&Save", "file.save")
         .tooltip("Save the file")
         .shortcut(Shortcut::new(Modifiers::CTRL, Key::Character('s')));
     ui.add_child(&toolbar, ToolButton::new(save));
     ui.add_child(&toolbar, ToolSeparator::new());
-    let bold = Action::new("format.bold", "Bold").checkable().checked(true);
+    let bold = Action::new("Bold", "format.bold").checkable().checked(true);
     ui.add_child(&toolbar, ToolButton::new(bold).auto_repeat(true));
 
     let tabs = ui
@@ -41,9 +41,9 @@ fn every_widget(ui: &Ui) {
         .unwrap();
     let one = ui.add_child(&tabs.handle(), Row::new().align(Align::Center).debug(true));
     let menu = PopupMenu::new()
-        .action(Action::new("open.file", "Open &File"))
+        .action(Action::new("Open &File", "open.file"))
         .separator()
-        .action(Action::new("open.image", "Open Image").enabled(false));
+        .action(Action::new("Open Image", "open.image").enabled(false));
     ui.add_child(
         &one,
         Button::new("&Open")

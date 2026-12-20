@@ -5,10 +5,9 @@ use crate::json::{JsonObject, JsonRead, Value, WidgetLoader};
 use crate::time::{Duration, Instant};
 
 use crate::{
-    impl_widget_any,
+    Rect, Size, SizePolicy, SizePolicy2D, impl_widget_any,
     theme::{StatusBarSpec, StatusSectionSpec},
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
-    Rect, Size, SizePolicy, SizePolicy2D,
 };
 
 /// Effects can not run faster than this (about 60 frames a second).

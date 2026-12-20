@@ -120,6 +120,11 @@ pub struct TextKeyBindings {
 }
 
 impl TextKeyBindings {
+    /// The bindings: each key, its modifiers, and the action.
+    pub(crate) fn bindings(&self) -> &[(Key, Modifiers, EditAction)] {
+        &self.bindings
+    }
+
     /// No bindings at all.
     pub fn empty() -> Self {
         Self {

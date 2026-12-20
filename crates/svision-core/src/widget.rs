@@ -5,6 +5,7 @@ use std::any::Any;
 use std::rc::Rc;
 
 use crate::{
+    CursorShape, FontSpec, Insets, Point, Rect, Size,
     action::Action,
     button_state::ButtonState,
     event::Event,
@@ -12,7 +13,6 @@ use crate::{
     text::TextRasterizer,
     theme::Theme,
     ui::{Ui, WidgetHandle, WidgetId},
-    CursorShape, FontSpec, Insets, Point, Rect, Size,
 };
 
 /// Qt-inspired size policy for one dimension.
@@ -113,6 +113,11 @@ impl MeasureCtx {
     pub fn ui_size(&self) -> Size {
         self.ui.size()
     }
+
+    /// The window's layout direction ([`Ui::layout_direction`]).
+    pub fn layout_direction(&self) -> crate::LayoutDirection {
+        self.ui.layout_direction()
+    }
 }
 
 /// Context passed to [`Widget::arrange`].
@@ -145,6 +150,11 @@ impl ArrangeCtx {
 
     pub fn ui_size(&self) -> Size {
         self.ui.size()
+    }
+
+    /// The window's layout direction ([`Ui::layout_direction`]).
+    pub fn layout_direction(&self) -> crate::LayoutDirection {
+        self.ui.layout_direction()
     }
 }
 
@@ -335,6 +345,41 @@ pub trait Widget: Any {
         false
     }
 
+    /// The letters that, with Alt, activate the widget: its
+    /// [`mnemonic`](Self::mnemonic) by default. A menu bar has one per
+    /// title.
+    fn mnemonics(&self) -> Vec<char> {
+        self.mnemonic().into_iter().collect()
+    }
+
+    /// Alt and `letter`, one of [`mnemonics`](Self::mnemonics), was pressed:
+    /// as [`activate_mnemonic`](Self::activate_mnemonic) by default.
+    fn activate_mnemonic_letter(&mut self, ctx: &mut EventCtx, _letter: char) -> bool {
+        self.activate_mnemonic(ctx)
+    }
+
+    /// Actions the whole window offers: their shortcuts work wherever the
+    /// focus is, while the widget is shown and enabled (a menu bar's
+    /// actions).
+    fn window_actions(&self) -> Vec<Action> {
+        Vec::new()
+    }
+
+    /// The menu a right click on the widget opens, when the program gave it
+    /// none ([`WidgetHandle::set_context_menu`]): a text field's own. Its
+    /// parents' are used when it has none either.
+    fn context_menu(&self) -> Option<crate::PopupMenu> {
+        None
+    }
+
+    /// F10, or Alt pressed and released alone, in the window: what the
+    /// widget does for the menu keys (a menu bar enters its keyboard
+    /// navigation). Asked of the shown and enabled widgets, in tree order;
+    /// the first that does something takes the key.
+    fn activate_menu_keys(&mut self, _ctx: &mut EventCtx) -> bool {
+        false
+    }
+
     /// The widget's type, without its module path (`Checkbox`): for
     /// messages about it, such as a key two widgets want.
     fn type_name(&self) -> &'static str {
@@ -494,6 +539,26 @@ pub trait WidgetWrapper: Any {
         self.inner_mut().activate_mnemonic(ctx)
     }
 
+    fn mnemonics(&self) -> Vec<char> {
+        self.inner().mnemonics()
+    }
+
+    fn activate_mnemonic_letter(&mut self, ctx: &mut EventCtx, letter: char) -> bool {
+        self.inner_mut().activate_mnemonic_letter(ctx, letter)
+    }
+
+    fn window_actions(&self) -> Vec<Action> {
+        self.inner().window_actions()
+    }
+
+    fn activate_menu_keys(&mut self, ctx: &mut EventCtx) -> bool {
+        self.inner_mut().activate_menu_keys(ctx)
+    }
+
+    fn context_menu(&self) -> Option<crate::PopupMenu> {
+        self.inner().context_menu()
+    }
+
     /// The inner widget's: a wrapper that only adds behaviour is saved,
     /// and loaded, as what it wraps. One saved as itself says its own name
     /// and registers a factory for it.
@@ -561,6 +626,26 @@ impl<T: WidgetWrapper> Widget for T {
 
     fn activate_mnemonic(&mut self, ctx: &mut EventCtx) -> bool {
         WidgetWrapper::activate_mnemonic(self, ctx)
+    }
+
+    fn mnemonics(&self) -> Vec<char> {
+        WidgetWrapper::mnemonics(self)
+    }
+
+    fn activate_mnemonic_letter(&mut self, ctx: &mut EventCtx, letter: char) -> bool {
+        WidgetWrapper::activate_mnemonic_letter(self, ctx, letter)
+    }
+
+    fn window_actions(&self) -> Vec<Action> {
+        WidgetWrapper::window_actions(self)
+    }
+
+    fn activate_menu_keys(&mut self, ctx: &mut EventCtx) -> bool {
+        WidgetWrapper::activate_menu_keys(self, ctx)
+    }
+
+    fn context_menu(&self) -> Option<crate::PopupMenu> {
+        WidgetWrapper::context_menu(self)
     }
 
     fn json_type(&self) -> &'static str {

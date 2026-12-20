@@ -8,7 +8,7 @@
 
 use std::{cell::Cell, rc::Rc};
 
-use svision_core::{prelude::*, ManualClock, MnemonicDisplay, Shortcut};
+use svision_core::{ManualClock, MnemonicDisplay, Shortcut, prelude::*};
 
 // Helpers used by the tests below; not tests themselves.
 
@@ -119,7 +119,7 @@ fn a_bound_action_runs_once_after_the_click_shows() {
     let runs = Rc::new(Cell::new(0));
     let counted = runs.clone();
     let action =
-        Action::new("file.save", "Save").on_trigger(move |_| counted.set(counted.get() + 1));
+        Action::new("Save", "file.save").on_trigger(move |_| counted.set(counted.get() + 1));
     let button = ui.add_child(&column, Button::new("&Save").action(action));
     ui.layout();
     alt(&ui, 's');
@@ -139,7 +139,7 @@ fn the_action_triggered_elsewhere_shows_a_click_on_its_buttons() {
     let (ui, column, clock) = window();
     let runs = Rc::new(Cell::new(0));
     let counted = runs.clone();
-    let action = Action::new("count.increase", "Increase")
+    let action = Action::new("Increase", "count.increase")
         .shortcut(Shortcut::new(Modifiers::NONE, Key::F4))
         .on_trigger(move |_| counted.set(counted.get() + 1));
     ui.add_action(action.clone());
@@ -173,7 +173,7 @@ fn the_action_triggered_elsewhere_shows_a_click_on_its_buttons() {
 #[test]
 fn a_pointer_click_shows_no_second_click() {
     let (ui, column, clock) = window();
-    let action = Action::new("file.save", "Save");
+    let action = Action::new("Save", "file.save");
     let button = ui.add_child(&column, Button::new("Save").action(action));
     ui.layout();
     let position = button.bounds().center();
@@ -195,7 +195,7 @@ fn a_disabled_button_takes_no_mnemonic() {
     let (clicks, on_click) = counter();
     let disabled = ui.add_child(&column, Button::new("&Save").on_click(on_click));
     disabled.set_enabled(false);
-    let action = Action::new("file.save", "Save");
+    let action = Action::new("Save", "file.save");
     action.set_enabled(false);
     let unbound = ui.add_child(&column, Button::new("&Save").action(action));
     let (others, on_other) = counter();

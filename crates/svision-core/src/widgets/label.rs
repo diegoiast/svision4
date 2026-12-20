@@ -2,18 +2,18 @@
 // SPDX-License-Identifier: MIT
 
 use crate::json::{
-    color_to_json, f32_to_json, size_policy_from_json, size_policy_to_json, JsonName, JsonObject,
-    JsonRead, WidgetLoader,
+    JsonName, JsonObject, JsonRead, WidgetLoader, color_to_json, f32_to_json,
+    size_policy_from_json, size_policy_to_json,
 };
 use std::borrow::Cow;
 
 use crate::{
+    Color, Event, FontSpec, MouseButton, Size, SizePolicy, SizePolicy2D, TextAlign,
     action::parse_mnemonic,
     impl_widget_any,
     theme::LabelSpec,
     ui::{Ui, WidgetId},
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
-    Color, Event, FontSpec, MouseButton, Size, SizePolicy, SizePolicy2D, TextAlign,
 };
 
 /// A text label. Given a buddy ([`set_buddy`](Self::set_buddy)), the

@@ -1,19 +1,19 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use crate::json::{f32_to_json, JsonName, JsonObject, JsonRead, WidgetLoader};
+use crate::json::{JsonName, JsonObject, JsonRead, WidgetLoader, f32_to_json};
 use std::{borrow::Cow, ops::Range, time::Duration};
 
 use crate::{
+    CursorShape, Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
+    Theme, TimerId,
     action::{Action, StandardAction},
     impl_widget_any,
-    keybindings::{next_word_boundary, prev_word_start, EditAction, TextKeyBindings, WordStop},
+    keybindings::{EditAction, TextKeyBindings, WordStop, next_word_boundary, prev_word_start},
     menu::PopupMenu,
     theme::{InputButton, InputButtonKind, InputSpec},
     undo::{UndoCommand, UndoStack},
     widget::{CursorCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
-    CursorShape, Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
-    Theme, TimerId,
 };
 
 /// An input callback: gets the input (its text, [`Input::is_valid`], ...).
@@ -225,8 +225,32 @@ pub struct Input {
 impl Input {
     /// Made from Export to JSON ([`crate::json`]): without a validator,
     /// which is code.
-    pub fn from_json(json: &JsonObject, _loader: &WidgetLoader) -> Self {
+    pub fn from_json(json: &JsonObject, loader: &WidgetLoader) -> Self {
         let mut input = Self::new();
+        if let Some(seconds) = json.get_f32("reveal_peek") {
+            input.peek_duration = Duration::from_secs_f32(seconds);
+        }
+        if let Some(items) = json.get_array("key_bindings") {
+            // The saved list is every binding: it replaces the defaults.
+            let mut bindings = TextKeyBindings::empty();
+            for item in items {
+                let shortcut = item
+                    .get("shortcut")
+                    .and_then(|value| value.as_str())
+                    .and_then(crate::Shortcut::parse);
+                let action = item
+                    .get("action")
+                    .and_then(|value| value.as_str())
+                    .and_then(EditAction::from_json_name);
+                match (shortcut, action) {
+                    (Some(shortcut), Some(action)) => {
+                        bindings = bindings.bind(shortcut.key, shortcut.modifiers, action);
+                    }
+                    _ => loader.warn(format!("key binding {item}: cannot read it")),
+                }
+            }
+            input.key_bindings = bindings;
+        }
         input.placeholder = json.get_str("placeholder").map(str::to_string);
         input.font_size = json.get_f32("font_size");
         if let Some(readonly) = json.get_bool("readonly") {
@@ -973,7 +997,7 @@ impl Input {
     /// ```
     /// use svision_core::prelude::*;
     ///
-    /// let search = Action::new("text.search", "&Search the Web");
+    /// let search = Action::new("&Search the Web", "text.search");
     /// let input = Input::new().on_context_menu(move |_, menu| {
     ///     menu.separator().action(search.clone())
     /// });
@@ -1356,6 +1380,10 @@ impl Input {
 type Edit = fn(&mut Input, &crate::Ui) -> bool;
 
 impl Widget for Input {
+    fn context_menu(&self) -> Option<PopupMenu> {
+        Some(Input::context_menu(self))
+    }
+
     fn to_json(&self) -> JsonObject {
         let mut json = JsonObject::new();
         json.insert("text".into(), self.text.clone().into());
@@ -1371,6 +1399,34 @@ impl Widget for Input {
         json.insert("clear_button".into(), self.clear_button.into());
         json.insert("reveal_button".into(), self.reveal_button.into());
         json.insert("caps_lock_icon".into(), self.caps_lock_icon.into());
+        if self.peek_duration != Duration::from_millis(1300) {
+            json.insert(
+                "reveal_peek".into(),
+                self.peek_duration.as_secs_f32().into(),
+            );
+        }
+        // Saved when they differ from the native ones, as every binding.
+        if self.key_bindings != TextKeyBindings::native() {
+            let bindings: Vec<crate::json::Value> = self
+                .key_bindings
+                .bindings()
+                .iter()
+                .map(|(key, modifiers, action)| {
+                    let shortcut = crate::Shortcut {
+                        modifiers: *modifiers,
+                        key: *key,
+                    };
+                    let mut binding = JsonObject::new();
+                    binding.insert(
+                        "shortcut".into(),
+                        shortcut.text(crate::keybindings::KeyPlatform::Linux).into(),
+                    );
+                    binding.insert("action".into(), action.json_name().into());
+                    crate::json::Value::Object(binding)
+                })
+                .collect();
+            json.insert("key_bindings".into(), bindings.into());
+        }
         json.insert(
             "validation_mode".into(),
             self.validation_mode.json_name().into(),
@@ -1527,9 +1583,8 @@ impl Input {
                     }
                 }
                 ctx.invalidate();
-                ctx.ui()
-                    .popup_menu(self.context_menu(), *position, Some(ctx.handle()));
-                true
+                // The menu is the Ui's to open: see Widget::context_menu.
+                false
             }
             Event::MouseDown {
                 position,

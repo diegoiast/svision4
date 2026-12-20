@@ -1,12 +1,11 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use crate::json::{f32_to_json, JsonName, JsonObject, JsonRead, WidgetLoader};
+use crate::json::{JsonName, JsonObject, JsonRead, WidgetLoader, f32_to_json};
 use crate::{
-    impl_widget_any,
+    Event, Key, MouseButton, Rect, Size, SizePolicy, SizePolicy2D, impl_widget_any,
     theme::ScrollBarSpec,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
-    Event, Key, MouseButton, Rect, Size, SizePolicy, SizePolicy2D,
 };
 
 pub use crate::theme::Orientation;

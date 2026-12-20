@@ -177,6 +177,56 @@ impl Rect {
     pub fn with_position(self, origin: Point) -> Rect {
         Rect::new(origin.x, origin.y, self.width, self.height)
     }
+
+    /// The rect reflected about the vertical centre line of `within`: what
+    /// a left-to-right layout's rect becomes in a right-to-left one.
+    pub fn mirrored(self, within: Rect) -> Rect {
+        Rect::new(
+            within.x + within.right() - self.right(),
+            self.y,
+            self.width,
+            self.height,
+        )
+    }
+}
+
+/// Which way a layout runs: where its first item is, and where "forward"
+/// is. Menus are written in its terms ([`PopupSide::After`],
+/// [`Step::Next`]) so a right-to-left layout needs no change in them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LayoutDirection {
+    #[default]
+    LeftToRight,
+    RightToLeft,
+}
+
+impl LayoutDirection {
+    pub fn is_rtl(self) -> bool {
+        self == Self::RightToLeft
+    }
+
+    /// The arrow key that moves forward: Right in left-to-right.
+    pub fn forward_key(self) -> crate::Key {
+        if self.is_rtl() {
+            crate::Key::Left
+        } else {
+            crate::Key::Right
+        }
+    }
+
+    /// The arrow key that moves back: Left in left-to-right.
+    pub fn back_key(self) -> crate::Key {
+        if self.is_rtl() {
+            crate::Key::Right
+        } else {
+            crate::Key::Left
+        }
+    }
+
+    /// The horizontal sign of forward: +1 left-to-right, -1 right-to-left.
+    pub fn sign(self) -> f32 {
+        if self.is_rtl() { -1.0 } else { 1.0 }
+    }
 }
 
 /// Per-edge spacing.

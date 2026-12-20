@@ -13,10 +13,10 @@ use std::{error::Error, path::Path, process::ExitCode};
 
 use svision_backend_softbuffer::SoftbufferBackend;
 use svision_core::{
-    json::{serde_json, JsonObject, JsonRead, Value, WidgetLoader},
+    json::{JsonObject, JsonRead, Value, WidgetLoader, serde_json},
     prelude::*,
 };
-use svision_winit::{run, WindowConfig};
+use svision_winit::{WindowConfig, run};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();

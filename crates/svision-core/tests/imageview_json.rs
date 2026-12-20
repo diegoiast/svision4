@@ -6,10 +6,10 @@
 use std::{path::PathBuf, rc::Rc};
 
 use svision_core::{
+    ImageCodec, ImageError,
     image::{FormatSupport, ImageLimits, MediaType},
     json::WidgetLoader,
     prelude::*,
-    ImageCodec, ImageError,
 };
 
 // Helpers used by the tests below; not tests themselves.

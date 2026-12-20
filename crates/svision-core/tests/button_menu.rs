@@ -28,8 +28,8 @@ fn window() -> (Ui, WidgetHandle, Rc<Cell<u32>>, Rc<Cell<u32>>) {
     let (clicks, click) = counter();
     let (exports, export) = counter();
     let menu = PopupMenu::new()
-        .action(Action::new("file.save", "&Save"))
-        .action(Action::new("file.export", "&Export").on_trigger(move |_| export()));
+        .action(Action::new("&Save", "file.save"))
+        .action(Action::new("&Export", "file.export").on_trigger(move |_| export()));
     let button = ui.add_child(
         &column,
         Button::new("&File").menu(menu).on_click(move |_| click()),
@@ -137,7 +137,7 @@ fn the_programs_close_callback_still_runs() {
     let column = ui.set_root(Column::new());
     let (closes, close) = counter();
     let menu = PopupMenu::new()
-        .action(Action::new("file.save", "&Save"))
+        .action(Action::new("&Save", "file.save"))
         .on_close(close);
     let button = ui.add_child(&column, Button::new("File").menu(menu));
     ui.layout();
@@ -207,7 +207,7 @@ fn every_theme_draws_the_arrow_in_the_room_it_adds() {
             ui.set_size(Size::new(600.0, 200.0));
             // Side by side, each as wide as it measures.
             let row = ui.set_root(Row::new());
-            let menu = PopupMenu::new().action(Action::new("file.save", "Save"));
+            let menu = PopupMenu::new().action(Action::new("Save", "file.save"));
             let plain = ui.add_child(&row, Button::new("File").flat(flat));
             let with_menu = ui.add_child(&row, Button::new("File").flat(flat).menu(menu));
             ui.layout();

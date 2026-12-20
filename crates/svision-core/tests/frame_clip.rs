@@ -5,7 +5,7 @@
 //! its corners rounded ([`Theme::frame_inside`]): a list view's rows, an
 //! image view's image.
 
-use svision_core::{prelude::*, FrameKind};
+use svision_core::{FrameKind, prelude::*};
 
 // Helpers used by the tests below; not tests themselves.
 

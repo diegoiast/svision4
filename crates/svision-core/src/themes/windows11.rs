@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{
+    Color, FontSpec, Point, Rect,
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        draw_dotted_rect, draw_scroll_arrow, BaseTheme, FrameKind, Orientation, Palette,
-        RadioButtonSpec, ScrollBarSpec, Theme,
+        BaseTheme, FrameKind, Orientation, Palette, RadioButtonSpec, ScrollBarSpec, Theme,
+        draw_dotted_rect, draw_scroll_arrow,
     },
-    Color, FontSpec, Point, Rect,
 };
 
 /// The Windows 11 light palette.

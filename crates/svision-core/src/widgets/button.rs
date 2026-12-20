@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: MIT
 
 use crate::json::{
-    action_to_json, f32_to_json, insets_to_json, menu_to_json, JsonObject, JsonRead, WidgetLoader,
+    JsonObject, JsonRead, WidgetLoader, action_to_json, f32_to_json, insets_to_json, menu_to_json,
 };
 use std::{borrow::Cow, cell::Cell, rc::Rc};
 
 use crate::time::{Duration, Instant};
 use crate::{
-    action::{parse_mnemonic, Action},
+    ButtonState, Event, FontSpec, Insets, Key, MouseButton, Point, Size, SizePolicy, SizePolicy2D,
+    action::{Action, parse_mnemonic},
     impl_widget_any,
     menu::PopupMenu,
     theme::ButtonSpec,
     ui::WidgetHandle,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
-    ButtonState, Event, FontSpec, Insets, Key, MouseButton, Point, Size, SizePolicy, SizePolicy2D,
 };
 
 type ClickHandler = Box<dyn FnMut(&mut EventCtx)>;
@@ -46,8 +46,8 @@ struct ClickAnimation {
 /// use svision_core::prelude::*;
 ///
 /// let menu = PopupMenu::new()
-///     .action(Action::new("file.save", "&Save"))
-///     .action(Action::new("file.export", "&Export"));
+///     .action(Action::new("&Save", "file.save"))
+///     .action(Action::new("&Export", "file.export"));
 /// let button = Button::new("&File").menu(menu);
 /// assert!(button.attached_menu().is_some());
 /// ```

@@ -15,10 +15,10 @@
 //! damaged file would end the program.
 
 use std::{
-    ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void, CStr},
+    ffi::{CStr, c_char, c_int, c_long, c_uint, c_ulong, c_void},
     marker::PhantomData,
     mem::{size_of, zeroed},
-    panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
+    panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
     ptr::null_mut,
     rc::Rc,
     sync::OnceLock,
@@ -374,7 +374,7 @@ struct Failure(String);
 
 unsafe extern "C-unwind" fn error_exit(cinfo: *mut Common) {
     let mut buffer = [0 as c_char; 200]; // JMSG_LENGTH_MAX
-                                         // SAFETY: libjpeg passes its own structure, with our error manager.
+    // SAFETY: libjpeg passes its own structure, with our error manager.
     let message = unsafe {
         if let Some(format) = (*(*cinfo).err).format_message {
             format(cinfo, buffer.as_mut_ptr());
@@ -440,10 +440,12 @@ impl<A: Abi> ImageCodec for LibJpegCodec<A> {
     }
 
     fn formats(&self) -> Vec<FormatSupport> {
-        vec![FormatSupport::new("image/jpeg")
-            .extensions(["jpg", "jpeg", "jpe", "jfif"])
-            .decode()
-            .encode()]
+        vec![
+            FormatSupport::new("image/jpeg")
+                .extensions(["jpg", "jpeg", "jpe", "jfif"])
+                .decode()
+                .encode(),
+        ]
     }
 
     fn sniff(&self, head: &[u8]) -> Option<MediaType> {

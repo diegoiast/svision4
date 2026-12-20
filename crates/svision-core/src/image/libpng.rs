@@ -9,7 +9,7 @@
 //! use safely.
 
 use std::{
-    ffi::{c_char, c_int, c_void, CStr},
+    ffi::{CStr, c_char, c_int, c_void},
     ptr::{null, null_mut},
     rc::Rc,
     sync::OnceLock,

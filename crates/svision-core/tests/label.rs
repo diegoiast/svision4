@@ -160,7 +160,7 @@ fn the_programs_mnemonic_comes_first() {
     let (ui, _, input, _) = mnemonic_form();
     let ran = std::rc::Rc::new(std::cell::Cell::new(false));
     let flag = ran.clone();
-    ui.add_action(Action::new("app.update", "&Update").on_trigger(move |_| flag.set(true)));
+    ui.add_action(Action::new("&Update", "app.update").on_trigger(move |_| flag.set(true)));
     press(&ui, Key::Character('u'), Modifiers::ALT);
     assert!(ran.get());
     assert_ne!(ui.focused(), Some(input.id()));

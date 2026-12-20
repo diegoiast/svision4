@@ -67,6 +67,7 @@ fn titles(ui: &Ui) -> Vec<String> {
         .map(|item| match item {
             MenuItem::Action(action) => action.title(),
             MenuItem::Separator => "-".to_string(),
+            MenuItem::Submenu(submenu) => submenu.label(),
         })
         .collect()
 }
@@ -306,7 +307,7 @@ fn the_program_opens_its_own_menu() {
     let ui = Ui::new();
     let calls = Rc::new(Cell::new(0));
     let counter = calls.clone();
-    let save = Action::new("file.save", "&Save").on_trigger(move |ctx| {
+    let save = Action::new("&Save", "file.save").on_trigger(move |ctx| {
         assert!(ctx.widget.is_none());
         counter.set(counter.get() + 1);
     });
@@ -384,7 +385,7 @@ fn a_read_only_field_cannot_undo() {
 #[test]
 fn a_menu_item_toggles_its_action() {
     let ui = Ui::new();
-    let wrap = Action::new("view.wrap", "&Word Wrap").checkable();
+    let wrap = Action::new("&Word Wrap", "view.wrap").checkable();
     let menu = PopupMenu::new().action(wrap.clone());
     ui.popup_menu(menu.clone(), Point::new(5.0, 5.0), None);
     click_item(&ui, 0);
@@ -405,14 +406,17 @@ fn a_checkable_item_makes_room_for_its_check() {
         ui.close_menu();
         width
     };
-    let plain = width(Action::new("view.wrap", "&Word Wrap"));
-    let checkable = width(Action::new("view.wrap", "&Word Wrap").checkable());
-    assert_eq!(checkable - plain, GnomeTheme::light().menu_metrics().check_width);
+    let plain = width(Action::new("&Word Wrap", "view.wrap"));
+    let checkable = width(Action::new("&Word Wrap", "view.wrap").checkable());
+    assert_eq!(
+        checkable - plain,
+        GnomeTheme::light().menu_metrics().check_width
+    );
 
     // macOS leaves room always.
     ui.set_theme(std::rc::Rc::new(MacOSTheme::light()));
-    let plain = width(Action::new("view.wrap", "&Word Wrap"));
-    let checkable = width(Action::new("view.wrap", "&Word Wrap").checked(true));
+    let plain = width(Action::new("&Word Wrap", "view.wrap"));
+    let checkable = width(Action::new("&Word Wrap", "view.wrap").checked(true));
     assert_eq!(checkable, plain);
 }
 
@@ -435,6 +439,7 @@ fn hidden_actions_and_the_separators_they_leave_are_not_shown() {
         .map(|item| match item {
             MenuItem::Action(action) => action.id().to_string(),
             MenuItem::Separator => "-".to_string(),
+            MenuItem::Submenu(submenu) => submenu.label(),
         })
         .collect();
     assert_eq!(shown, ["a", "-", "b"]);

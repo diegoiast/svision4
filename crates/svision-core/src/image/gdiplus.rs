@@ -15,12 +15,12 @@ use std::{
 };
 
 use windows_sys::{
-    core::{GUID, HRESULT},
     Win32::{
         Graphics::GdiPlus as gp,
-        System::Com::{StructuredStorage::CreateStreamOnHGlobal, STREAM_SEEK_END, STREAM_SEEK_SET},
+        System::Com::{STREAM_SEEK_END, STREAM_SEEK_SET, StructuredStorage::CreateStreamOnHGlobal},
         UI::Shell::SHCreateMemStream,
     },
+    core::{GUID, HRESULT},
 };
 
 use super::{

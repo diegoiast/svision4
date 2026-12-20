@@ -1,13 +1,13 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use crate::json::{f32_to_json, JsonObject, JsonRead, WidgetLoader};
+use crate::json::{JsonObject, JsonRead, WidgetLoader, f32_to_json};
 use crate::time::Instant;
 use crate::{
+    Event, Key, MouseButton, Point, Rect, Scroller, Size, SizePolicy, SizePolicy2D,
     impl_widget_any,
     theme::{FrameKind, ListItemSpec},
     widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
-    Event, Key, MouseButton, Point, Rect, Scroller, Size, SizePolicy, SizePolicy2D,
 };
 
 // FIXME: hardcoded values need to be on the theme

@@ -72,6 +72,7 @@ impl Window {
         let labels = menu.items().iter().map(|item| match item {
             MenuItem::Action(action) => action.label(),
             MenuItem::Separator => "-".to_string(),
+            MenuItem::Submenu(submenu) => submenu.label(),
         });
         labels.collect()
     }
@@ -282,7 +283,7 @@ fn a_menu_tells_when_it_closes_however_it_does() {
     let closed = Rc::new(RefCell::new(0));
     let menu = |closed: &Rc<RefCell<i32>>| {
         let closed = closed.clone();
-        let action = Action::new("a", "A").on_trigger(|_| {});
+        let action = Action::new("A", "a").on_trigger(|_| {});
         PopupMenu::new()
             .action(action)
             .on_close(move || *closed.borrow_mut() += 1)
@@ -306,8 +307,8 @@ fn a_menu_opens_on_its_highlighted_item_and_is_at_least_its_least_width() {
     let ui = Ui::new();
     ui.set_size(Size::new(400.0, 300.0));
     ui.set_root(Column::new());
-    let item = |title: &str| Action::new("a", title).on_trigger(|_| {});
-    let disabled = Action::new("b", "B").enabled(false);
+    let item = |title: &str| Action::new(title, "a").on_trigger(|_| {});
+    let disabled = Action::new("B", "b").enabled(false);
     let menu = PopupMenu::new()
         .action(item("A"))
         .action(disabled.clone())
@@ -382,7 +383,7 @@ fn paint_popup(style: Style, menu: PopupMenu) -> Calls {
 }
 
 fn items() -> PopupMenu {
-    let item = |title: &str| Action::new("a", title).on_trigger(|_| {});
+    let item = |title: &str| Action::new(title, "a").on_trigger(|_| {});
     PopupMenu::new()
         .action(item("One"))
         .action(item("Two"))

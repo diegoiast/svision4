@@ -1,11 +1,11 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use crate::json::{color_to_json, insets_to_json, JsonName, JsonObject, JsonRead, WidgetLoader};
+use crate::json::{JsonName, JsonObject, JsonRead, WidgetLoader, color_to_json, insets_to_json};
 use crate::{
+    Align, Color, Insets, Rect, Size, SizePolicy, SizePolicy2D, Theme, WidgetHandle,
     impl_widget_any,
     widget::{ArrangeCtx, MeasureCtx, PaintCtx, Widget},
-    Align, Color, Insets, Rect, Size, SizePolicy, SizePolicy2D, Theme, WidgetHandle,
 };
 
 /// Overlays its children so that only one of them is visible at a time.
@@ -166,11 +166,12 @@ impl Widget for Stack {
         // Only the visible page counts: a hidden page must not stop the window
         // from shrinking. The minimum changes when switching pages.
         let children = ctx.children().to_vec();
-        let Some(index) = children.len().checked_sub(1).map(|last| self.current.min(last)) else {
-            return Size::new(
-                padding.horizontal().max(0.0),
-                padding.vertical().max(0.0),
-            );
+        let Some(index) = children
+            .len()
+            .checked_sub(1)
+            .map(|last| self.current.min(last))
+        else {
+            return Size::new(padding.horizontal().max(0.0), padding.vertical().max(0.0));
         };
         let child_min = ctx
             .ui

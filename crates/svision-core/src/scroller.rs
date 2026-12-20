@@ -17,8 +17,8 @@
 //! - auto-repeat (held arrow buttons): [`Scroller::auto_repeat_tick`].
 
 use crate::{
-    widget::{EventCtx, PaintCtx, Widget},
     Event, Instant, MouseButton, Orientation, Point, Rect, ScrollBar, Size,
+    widget::{EventCtx, PaintCtx, Widget},
 };
 
 /// How far one notch of the wheel scrolls, by default.

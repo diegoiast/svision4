@@ -2,15 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 use crate::json::{
-    color_to_json, parse_color, tab_title_from_json, JsonName, JsonObject, JsonRead, Value,
-    WidgetLoader,
+    JsonName, JsonObject, JsonRead, Value, WidgetLoader, color_to_json, parse_color,
+    tab_title_from_json,
 };
 use crate::{
-    impl_widget_any,
+    ButtonState, Color, DRAG_THRESHOLD, Event, EventCtx, MouseButton, Point, Rect, Size,
+    SizePolicy, SizePolicy2D, TypedWidgetHandle, WidgetHandle, WidgetState, impl_widget_any,
     widget::{ArrangeCtx, MeasureCtx, PaintCtx, Widget},
-    widgets::{Stack, TabBar, TabOrientation, TAB_HEIGHT},
-    ButtonState, Color, Event, EventCtx, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
-    TypedWidgetHandle, WidgetHandle, WidgetState, DRAG_THRESHOLD,
+    widgets::{Stack, TAB_HEIGHT, TabBar, TabOrientation},
 };
 
 type TabChangeHandler = Box<dyn FnMut(usize, &mut EventCtx)>;
@@ -31,7 +30,6 @@ struct TabDrag {
 
 // FIXME: add support for alt+{0-9}
 // FIXME: add support for icons
-// FIXME: add support for tooltips
 
 /// A tabbed container: a tab bar on top and a stack of pages below.
 ///
@@ -104,6 +102,9 @@ impl TabWidget {
             if let Some(color) = tab.get("background").and_then(Value::as_str) {
                 widget.set_tab_background(index, parse_color(color));
             }
+            if let Some(text) = tab.get("tooltip").and_then(Value::as_str) {
+                widget.set_tab_tooltip(index, Some(text.to_string()));
+            }
             if let Some(draw) = tab.get("page_background").and_then(Value::as_bool) {
                 widget.set_draw_page_background(index, draw);
             }
@@ -173,6 +174,23 @@ impl TabWidget {
     /// The background color of a tab, if it has its own.
     pub fn tab_background(&self, index: usize) -> Option<Color> {
         self.tab_bar.tab_background(index)
+    }
+
+    /// Gives a tab a tooltip, shown while the pointer rests on it, or none
+    /// with `None`. Returns `false` if there is no such tab.
+    pub fn set_tab_tooltip(&mut self, index: usize, text: Option<String>) -> bool {
+        self.tab_bar.set_tab_tooltip(index, text)
+    }
+
+    /// The tooltip of a tab, if it has one.
+    pub fn tab_tooltip(&self, index: usize) -> Option<String> {
+        self.tab_bar.tab_tooltip(index)
+    }
+
+    /// Gives a tab a tooltip (see [`set_tab_tooltip`](Self::set_tab_tooltip)).
+    pub fn with_tab_tooltip(mut self, index: usize, text: impl Into<String>) -> Self {
+        self.tab_bar.set_tab_tooltip(index, Some(text.into()));
+        self
     }
 
     /// Whether the page of the tab at `index` is filled with the theme's
@@ -563,7 +581,12 @@ impl TabWidget {
         }
     }
 
-    fn measure_strip_widget(widget: &mut Option<Box<dyn Widget>>, ctx: &mut MeasureCtx, rotated: bool, strip_thickness: f32) -> Size {
+    fn measure_strip_widget(
+        widget: &mut Option<Box<dyn Widget>>,
+        ctx: &mut MeasureCtx,
+        rotated: bool,
+        strip_thickness: f32,
+    ) -> Size {
         if let Some(w) = widget.as_mut() {
             let mut sz = w.measure(ctx, Size::new(f32::INFINITY, f32::INFINITY));
             if rotated && strip_thickness > 0.0 {
@@ -624,7 +647,11 @@ impl TabWidget {
         if self.leading_widget.is_some() {
             let sz = self.leading_size;
             if vertical {
-                let h = if rotated { strip.width.min(main_len) } else { sz.height.min(main_len) };
+                let h = if rotated {
+                    strip.width.min(main_len)
+                } else {
+                    sz.height.min(main_len)
+                };
                 lead_len = h.max(0.0);
                 self.leading_rect = Rect::new(strip.x, strip.y, strip.width, lead_len);
             } else {
@@ -638,7 +665,11 @@ impl TabWidget {
             let remaining = (main_len - lead_len).max(0.0);
             let sz = self.trailing_size;
             if vertical {
-                let h = if rotated { strip.width.min(remaining) } else { sz.height.min(remaining) };
+                let h = if rotated {
+                    strip.width.min(remaining)
+                } else {
+                    sz.height.min(remaining)
+                };
                 let h = h.max(0.0);
                 self.trailing_rect = Rect::new(strip.x, strip.bottom() - h, strip.width, h);
             } else {
@@ -650,15 +681,31 @@ impl TabWidget {
 
     fn tabs_area(&self, strip: Rect) -> Rect {
         let vertical = self.orientation.is_vertical();
-        let lead = if vertical { self.leading_rect.height } else { self.leading_rect.width };
-        let trail = if vertical { self.trailing_rect.height } else { self.trailing_rect.width };
+        let lead = if vertical {
+            self.leading_rect.height
+        } else {
+            self.leading_rect.width
+        };
+        let trail = if vertical {
+            self.trailing_rect.height
+        } else {
+            self.trailing_rect.width
+        };
         let prev = if self.show_scroll_buttons {
-            if vertical { self.prev_rect.height } else { self.prev_rect.width }
+            if vertical {
+                self.prev_rect.height
+            } else {
+                self.prev_rect.width
+            }
         } else {
             0.0
         };
         let next = if self.show_scroll_buttons {
-            if vertical { self.next_rect.height } else { self.next_rect.width }
+            if vertical {
+                self.next_rect.height
+            } else {
+                self.next_rect.width
+            }
         } else {
             0.0
         };
@@ -692,8 +739,16 @@ impl TabWidget {
             return;
         }
         let vertical = self.orientation.is_vertical();
-        let lead = if vertical { self.leading_rect.height } else { self.leading_rect.width };
-        let trail = if vertical { self.trailing_rect.height } else { self.trailing_rect.width };
+        let lead = if vertical {
+            self.leading_rect.height
+        } else {
+            self.leading_rect.width
+        };
+        let trail = if vertical {
+            self.trailing_rect.height
+        } else {
+            self.trailing_rect.width
+        };
         let main_len = if vertical { strip.height } else { strip.width };
         let remaining = (main_len - lead - trail).max(0.0);
         let btn = self.nav_button_size(strip).min(remaining * 0.5);
@@ -708,7 +763,11 @@ impl TabWidget {
 
     fn max_scroll(&self, tabs_area: Rect) -> f32 {
         let total = self.tab_bar.total_tabs_main_size();
-        let available = if self.orientation.is_vertical() { tabs_area.height } else { tabs_area.width };
+        let available = if self.orientation.is_vertical() {
+            tabs_area.height
+        } else {
+            tabs_area.width
+        };
         (total - available).max(0.0)
     }
 
@@ -719,7 +778,11 @@ impl TabWidget {
     }
 
     fn scroll_step(&self, tabs_area: Rect) -> f32 {
-        let available = if self.orientation.is_vertical() { tabs_area.height } else { tabs_area.width };
+        let available = if self.orientation.is_vertical() {
+            tabs_area.height
+        } else {
+            tabs_area.width
+        };
         (available * 0.6).max(40.0)
     }
 
@@ -731,7 +794,11 @@ impl TabWidget {
 
     fn ensure_scroll_bounds(&mut self, tabs_area: Rect) {
         let max_scroll = self.max_scroll(tabs_area);
-        let available = if self.orientation.is_vertical() { tabs_area.height } else { tabs_area.width };
+        let available = if self.orientation.is_vertical() {
+            tabs_area.height
+        } else {
+            tabs_area.width
+        };
         let mut offset = self.tab_bar.scroll_offset().clamp(0.0, max_scroll);
 
         // Ensure selected tab visible.
@@ -1034,6 +1101,11 @@ fn dispatch_strip_widget(
 }
 
 impl Widget for TabWidget {
+    /// The tooltip of the tab under the pointer, if it has one.
+    fn tooltip(&self) -> Option<String> {
+        self.tab_bar.tooltip()
+    }
+
     fn to_json(&self) -> JsonObject {
         let mut json = JsonObject::new();
         let tabs: Vec<Value> = (0..self.titles().len())
@@ -1044,6 +1116,9 @@ impl Widget for TabWidget {
                 tab.insert("closable".into(), self.is_tab_closable(index).into());
                 if let Some(color) = self.tab_background(index) {
                     tab.insert("background".into(), color_to_json(color));
+                }
+                if let Some(text) = self.tab_tooltip(index) {
+                    tab.insert("tooltip".into(), text.into());
                 }
                 let page_background = self.draws_page_background(index);
                 tab.insert("page_background".into(), page_background.into());
@@ -1066,7 +1141,11 @@ impl Widget for TabWidget {
     fn min_size(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         let mut strip = self.tab_bar.measure(ctx, Size::ZERO);
         let rotated = self.orientation.is_rotated();
-        let thickness = if self.orientation.is_vertical() { strip.width } else { strip.height };
+        let thickness = if self.orientation.is_vertical() {
+            strip.width
+        } else {
+            strip.height
+        };
         let lead = Self::measure_strip_widget(&mut self.leading_widget, ctx, rotated, thickness);
         let trail = Self::measure_strip_widget(&mut self.trailing_widget, ctx, rotated, thickness);
         self.leading_size = lead;
@@ -1096,7 +1175,11 @@ impl Widget for TabWidget {
     fn measure(&mut self, ctx: &mut MeasureCtx, available: Size) -> Size {
         let mut strip = self.tab_bar.measure(ctx, available);
         let rotated = self.orientation.is_rotated();
-        let thickness = if self.orientation.is_vertical() { strip.width } else { strip.height };
+        let thickness = if self.orientation.is_vertical() {
+            strip.width
+        } else {
+            strip.height
+        };
         let lead = Self::measure_strip_widget(&mut self.leading_widget, ctx, rotated, thickness);
         let trail = Self::measure_strip_widget(&mut self.trailing_widget, ctx, rotated, thickness);
         self.leading_size = lead;
@@ -1147,21 +1230,39 @@ impl Widget for TabWidget {
         self.tab_bar.measure_titles(&ctx.ui);
         let rotated = self.orientation.is_rotated();
         let tab_strip = self.tab_bar.measured_strip_size();
-        let thickness = if self.orientation.is_vertical() { tab_strip.width } else { tab_strip.height };
-        let mut mctx = crate::widget::MeasureCtx { ui: ctx.ui.clone(), id: ctx.id(), children: vec![] };
-        self.leading_size = Self::measure_strip_widget(&mut self.leading_widget, &mut mctx, rotated, thickness);
-        self.trailing_size = Self::measure_strip_widget(&mut self.trailing_widget, &mut mctx, rotated, thickness);
+        let thickness = if self.orientation.is_vertical() {
+            tab_strip.width
+        } else {
+            tab_strip.height
+        };
+        let mut mctx = crate::widget::MeasureCtx {
+            ui: ctx.ui.clone(),
+            id: ctx.id(),
+            children: vec![],
+        };
+        self.leading_size =
+            Self::measure_strip_widget(&mut self.leading_widget, &mut mctx, rotated, thickness);
+        self.trailing_size =
+            Self::measure_strip_widget(&mut self.trailing_widget, &mut mctx, rotated, thickness);
 
         let strip_size = self.computed_strip_size();
 
         let strip = self.strip_rect(bounds, strip_size);
         self.arrange_strip_widgets(strip);
         if let Some(w) = self.leading_widget.as_mut() {
-            let mut actx = ArrangeCtx { ui: ctx.ui.clone(), id: ctx.id(), children: vec![] };
+            let mut actx = ArrangeCtx {
+                ui: ctx.ui.clone(),
+                id: ctx.id(),
+                children: vec![],
+            };
             w.arrange(&mut actx, self.leading_rect);
         }
         if let Some(w) = self.trailing_widget.as_mut() {
-            let mut actx = ArrangeCtx { ui: ctx.ui.clone(), id: ctx.id(), children: vec![] };
+            let mut actx = ArrangeCtx {
+                ui: ctx.ui.clone(),
+                id: ctx.id(),
+                children: vec![],
+            };
             w.arrange(&mut actx, self.trailing_rect);
         }
 
@@ -1225,7 +1326,10 @@ impl Widget for TabWidget {
         // a margin (important for vertical tabs that don't fill the full height).
         theme.draw_container_background(ctx.rasterizer, strip, theme.tab_background());
 
-        let paint_strip_widget = |rasterizer: &mut dyn crate::TextRasterizer, w: &dyn Widget, rect: Rect, state: WidgetState| {
+        let paint_strip_widget = |rasterizer: &mut dyn crate::TextRasterizer,
+                                  w: &dyn Widget,
+                                  rect: Rect,
+                                  state: WidgetState| {
             if rect.width <= 0.0 || rect.height <= 0.0 {
                 return;
             }
@@ -1245,17 +1349,31 @@ impl Widget for TabWidget {
         };
 
         if let Some(w) = self.leading_widget.as_deref() {
-            paint_strip_widget(&mut *ctx.rasterizer, w, self.leading_rect, self.leading_state);
+            paint_strip_widget(
+                &mut *ctx.rasterizer,
+                w,
+                self.leading_rect,
+                self.leading_state,
+            );
         }
         if let Some(w) = self.trailing_widget.as_deref() {
-            paint_strip_widget(&mut *ctx.rasterizer, w, self.trailing_rect, self.trailing_state);
+            paint_strip_widget(
+                &mut *ctx.rasterizer,
+                w,
+                self.trailing_rect,
+                self.trailing_state,
+            );
         }
 
         let tabs_area = self.tabs_area(strip);
         // Nav buttons
         if self.show_scroll_buttons {
             let (can_prev, can_next) = self.scroll_caps(tabs_area);
-            let paint_nav = |r: &mut dyn crate::TextRasterizer, rect: Rect, state: WidgetState, enabled: bool, text: &str| {
+            let paint_nav = |r: &mut dyn crate::TextRasterizer,
+                             rect: Rect,
+                             state: WidgetState,
+                             enabled: bool,
+                             text: &str| {
                 if rect.width <= 0.0 || rect.height <= 0.0 {
                     return;
                 }
@@ -1277,10 +1395,30 @@ impl Widget for TabWidget {
                 };
                 theme.draw_button(r, rect, &spec);
             };
-            let prev_text = if self.orientation.is_vertical() { "^" } else { "<" };
-            let next_text = if self.orientation.is_vertical() { "v" } else { ">" };
-            paint_nav(&mut *ctx.rasterizer, self.prev_rect, self.prev_state, can_prev, prev_text);
-            paint_nav(&mut *ctx.rasterizer, self.next_rect, self.next_state, can_next, next_text);
+            let prev_text = if self.orientation.is_vertical() {
+                "^"
+            } else {
+                "<"
+            };
+            let next_text = if self.orientation.is_vertical() {
+                "v"
+            } else {
+                ">"
+            };
+            paint_nav(
+                &mut *ctx.rasterizer,
+                self.prev_rect,
+                self.prev_state,
+                can_prev,
+                prev_text,
+            );
+            paint_nav(
+                &mut *ctx.rasterizer,
+                self.next_rect,
+                self.next_state,
+                can_next,
+                next_text,
+            );
         }
 
         if tabs_area.width > 0.0 && tabs_area.height > 0.0 {
@@ -1306,6 +1444,15 @@ impl Widget for TabWidget {
         let strip = self.strip_rect(ctx.bounds, strip_size);
         let tabs_area = self.tabs_area(strip);
         let pos = event_position(event);
+
+        // The pointer moves on to the page: the bar hears of nothing, so it
+        // lets go of its hovered tab here (the event goes on to the page).
+        if let Event::CursorMoved { position } = event
+            && !tabs_area.contains(*position)
+            && self.tab_bar.clear_hover()
+        {
+            ctx.invalidate();
+        }
 
         if self.drag.is_some() {
             match event {
@@ -1353,14 +1500,19 @@ impl Widget for TabWidget {
 
         if self.show_scroll_buttons {
             let (can_prev, can_next) = self.scroll_caps(tabs_area);
-            let prev_changed = update_nav_state(&mut self.prev_state, self.prev_rect, can_prev, event, pos);
-            let next_changed = update_nav_state(&mut self.next_state, self.next_rect, can_next, event, pos);
+            let prev_changed =
+                update_nav_state(&mut self.prev_state, self.prev_rect, can_prev, event, pos);
+            let next_changed =
+                update_nav_state(&mut self.next_state, self.next_rect, can_next, event, pos);
             if prev_changed || next_changed {
                 ctx.invalidate();
             }
 
             match event {
-                Event::MouseDown { position, button: MouseButton::Left } => {
+                Event::MouseDown {
+                    position,
+                    button: MouseButton::Left,
+                } => {
                     let step = self.scroll_step(tabs_area);
                     if self.prev_rect.contains(*position) {
                         if can_prev {
@@ -1381,7 +1533,11 @@ impl Widget for TabWidget {
                         return true;
                     }
                 }
-                Event::MouseWheel { position, delta_x, delta_y } if strip.contains(*position) => {
+                Event::MouseWheel {
+                    position,
+                    delta_x,
+                    delta_y,
+                } if strip.contains(*position) => {
                     let delta = if self.orientation.is_vertical() {
                         *delta_y
                     } else if delta_x.abs() > delta_y.abs() {

@@ -67,11 +67,11 @@ fn any_widget_takes_actions() {
     assert_eq!(runs.get(), 1);
     assert!(w.left_button.trigger_action("button.go"));
     assert_eq!(runs.get(), 2);
-    let ids: Vec<&str> = w
+    let ids: Vec<String> = w
         .left_button
         .actions()
         .iter()
-        .map(|action| action.id())
+        .map(|action| action.id().to_string())
         .collect();
     assert_eq!(ids, ["button.go"]);
 }
@@ -96,7 +96,7 @@ fn the_callback_gets_the_widget() {
     let w = window();
     let seen = Rc::new(Cell::new(None));
     let record = seen.clone();
-    let action = Action::new("field.upper", "Upper")
+    let action = Action::new("Upper", "field.upper")
         .shortcut(Shortcut::parse("Ctrl+U").unwrap())
         .on_trigger(move |ctx| {
             record.set(ctx.widget.as_ref().map(|widget| widget.id()));
@@ -140,14 +140,14 @@ fn the_widgets_own_actions_come_first_in_its_list() {
     let w = window();
     let (action, _) = counted("field.extra", "Ctrl+J");
     w.left_field.add_action(action);
-    let ids: Vec<&str> = w
+    let ids: Vec<String> = w
         .left_field
         .actions()
         .iter()
-        .map(|action| action.id())
+        .map(|action| action.id().to_string())
         .collect();
-    assert_eq!(ids.first(), Some(&StandardAction::UNDO));
-    assert_eq!(ids.last(), Some(&"field.extra"));
+    assert_eq!(ids.first().map(String::as_str), Some(StandardAction::UNDO));
+    assert_eq!(ids.last().map(String::as_str), Some("field.extra"));
 }
 
 #[test]

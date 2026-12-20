@@ -4,12 +4,11 @@
 // FIXME: Should we move to layouts subdir?
 
 use crate::json::{
-    f32_to_json, size_policy_from_json, size_policy_to_json, JsonObject, JsonRead, WidgetLoader,
+    JsonObject, JsonRead, WidgetLoader, f32_to_json, size_policy_from_json, size_policy_to_json,
 };
 use crate::{
-    impl_widget_any,
+    Size, SizePolicy, SizePolicy2D, impl_widget_any,
     widget::{MeasureCtx, Widget},
-    Size, SizePolicy, SizePolicy2D,
 };
 
 /// An invisible gap: of a fixed size, or taking the free space of a row

@@ -196,10 +196,12 @@ fn a_type_that_cannot_load_is_named_in_red() {
     point_at(&ui, Point::new(50.0, 50.0));
     let recorder = paint(&ui);
     let red = Color::rgb(255, 38, 38);
-    assert!(recorder
-        .texts
-        .iter()
-        .any(|(text, color)| text.starts_with("Gauge  ") && *color == red));
+    assert!(
+        recorder
+            .texts
+            .iter()
+            .any(|(text, color)| text.starts_with("Gauge  ") && *color == red)
+    );
     assert!(recorder.has_text("no factory"));
 }
 

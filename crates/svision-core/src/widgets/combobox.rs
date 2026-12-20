@@ -1,15 +1,14 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use crate::json::{f32_to_json, JsonObject, JsonRead, WidgetLoader};
+use crate::json::{JsonObject, JsonRead, WidgetLoader, f32_to_json};
 use std::{cell::Cell, rc::Rc};
 
 use crate::{
-    impl_widget_any,
+    Action, Event, FontSpec, Key, MenuKind, MouseButton, Point, PopupMenu, Size, SizePolicy,
+    SizePolicy2D, WidgetHandle, impl_widget_any,
     theme::ComboBoxHeaderSpec,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
-    Action, Event, FontSpec, Key, MenuKind, MouseButton, Point, PopupMenu, Size, SizePolicy,
-    SizePolicy2D, WidgetHandle,
 };
 
 // FIXME: hardcoded values, should move to the theme
@@ -163,7 +162,7 @@ impl ComboBox {
         for (index, item) in self.items.iter().enumerate() {
             // `&` marks a menu's mnemonic: doubled, it shows as written.
             let title = item.replace('&', "&&");
-            let action = Action::new("combobox.item", title).on_trigger(move |action| {
+            let action = Action::new(title, "combobox.item").on_trigger(move |action| {
                 action.with_widget(|combo: &mut ComboBox, ctx| combo.select(index, ctx));
             });
             menu.add_action(action);

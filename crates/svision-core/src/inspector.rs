@@ -21,9 +21,9 @@
 //! and dark ones alike.
 
 use crate::{
+    Color, FontSpec, Insets, Point, Rect, Size, TextRasterizer, Ui, WidgetHandle, WidgetId,
     json::{JsonObject, JsonRead, Value, WidgetLoader},
     theme::draw_dotted_rect,
-    Color, FontSpec, Insets, Point, Rect, Size, TextRasterizer, Ui, WidgetHandle, WidgetId,
 };
 
 const BACKGROUND: Color = Color::rgba(13, 13, 13, 184);
@@ -87,11 +87,7 @@ pub(crate) fn paint(ui: &Ui, rasterizer: &mut dyn TextRasterizer) {
 /// How much room a widget has over its minimum one way: `has` less
 /// `min`; plenty when it needs none.
 fn room(min: f32, has: f32) -> f32 {
-    if min > 0.0 {
-        has - min
-    } else {
-        SLACK + 1.0
-    }
+    if min > 0.0 { has - min } else { SLACK + 1.0 }
 }
 
 /// A guide's colour for `room`.
@@ -163,7 +159,11 @@ fn draw_target(ui: &Ui, rasterizer: &mut dyn TextRasterizer, target: &Shown) {
 
     let json = WidgetHandle::new(ui.clone(), id).to_json();
     let object = json.as_object().cloned().unwrap_or_default();
-    let lines = describe(&object, rect, min, margin, padding);
+    // The tooltip the pointer would show: the widget's, or a parent's.
+    let tooltip = ui
+        .effective_tooltip(id)
+        .map(|(owner, text)| (owner != id, text));
+    let lines = describe(&object, rect, min, margin, padding, tooltip);
 
     let font = FontSpec::new(theme.font_size());
     let line_height = ui.measure_text("Ag", &font).height + 2.0;
@@ -203,6 +203,7 @@ fn describe(
     min: Size,
     margin: Insets,
     padding: Insets,
+    tooltip: Option<(bool, String)>,
 ) -> Vec<(String, Color)> {
     let name = object.get_str("type").unwrap_or("Widget");
     let known = WidgetLoader::new().knows(name);
@@ -225,11 +226,18 @@ fn describe(
             lines.push((format!("{label}: {}", insets_text(insets)), TEXT));
         }
     }
+    if let Some((inherited, text)) = tooltip {
+        let from = if inherited { " (from parent)" } else { "" };
+        lines.push((
+            format!("tooltip: {}{from}", text.replace('\n', " / ")),
+            TEXT,
+        ));
+    }
     for (key, value) in object {
         // Shown above, or not a property of its own.
         if matches!(
             key.as_str(),
-            "type" | "rect" | "children" | "margin" | "padding"
+            "type" | "rect" | "children" | "margin" | "padding" | "tooltip"
         ) {
             continue;
         }

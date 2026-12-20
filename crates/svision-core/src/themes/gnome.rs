@@ -2,14 +2,14 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{
+    Color, FontSpec, Point, Rect, Size, TAB_HEIGHT,
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        draw_dotted_rect, BaseTheme, CheckboxSpec, FrameKind, Orientation, Palette, RadioButtonSpec,
-        ScrollBarSpec, SliderMetrics, TabOrientation, TabSpec, Theme,
+        BaseTheme, CheckboxSpec, FrameKind, Orientation, Palette, RadioButtonSpec, ScrollBarSpec,
+        SliderMetrics, TabOrientation, TabSpec, Theme, draw_dotted_rect,
     },
-    Color, FontSpec, Point, Rect, Size, TAB_HEIGHT,
 };
 
 /// GNOME/Adwaita light palette.

@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{
+    Color, FontSpec, Point, Rect, Size,
     button_state::ButtonState,
     painter::Painter,
     text::TextRasterizer,
     theme::{
-        draw_scroll_arrow, draw_status_texts, slider_groove_rect, slider_handle_rect, BaseTheme,
-        ButtonSpec, FrameKind, Palette, ProgressBarSpec, RadioButtonSpec, ScrollBarSpec,
+        BaseTheme, ButtonSpec, FrameKind, Palette, ProgressBarSpec, RadioButtonSpec, ScrollBarSpec,
         SliderMetrics, SliderSpec, StatusBarMetrics, StatusBarSpec, TabOrientation, TabSpec, Theme,
+        draw_scroll_arrow, draw_status_texts, slider_groove_rect, slider_handle_rect,
     },
-    Color, FontSpec, Point, Rect, Size,
 };
 
 /// The Windows 95 light palette: silver surfaces, hard edges, navy accent.

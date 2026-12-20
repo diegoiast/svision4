@@ -18,11 +18,10 @@ use svision_core::{
 use svision_raster_soft::FontdueTextEngine;
 use svision_winit::WinitBackend;
 use windows::{
-    core::HSTRING,
     Win32::{
         Foundation::HWND,
         Graphics::{
-            Gdi::{GetDC, ReleaseDC, HDC},
+            Gdi::{GetDC, HDC, ReleaseDC},
             GdiPlus::{
                 CombineModeIntersect, FillModeAlternate, FontStyleRegular, GdipAddPathArc,
                 GdipAddPathLine, GdipClosePathFigure, GdipCreateFont, GdipCreateFontFamilyFromName,
@@ -41,6 +40,7 @@ use windows::{
             },
         },
     },
+    core::HSTRING,
 };
 use winit::{
     raw_window_handle::{HasWindowHandle, RawWindowHandle},

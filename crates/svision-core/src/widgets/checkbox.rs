@@ -5,10 +5,10 @@ use crate::json::{JsonName, JsonObject, JsonRead, WidgetLoader};
 use std::borrow::Cow;
 
 use crate::{
+    CheckState, CheckboxSpec, Event, FontSpec, Key, MouseButton,
     action::parse_mnemonic,
     geometry::Size,
     widget::{EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget},
-    CheckState, CheckboxSpec, Event, FontSpec, Key, MouseButton,
 };
 
 type ChangeHandler = Box<dyn FnMut(CheckState, &mut EventCtx)>;

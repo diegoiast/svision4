@@ -61,13 +61,14 @@ impl Window {
     }
 
     /// Helper: the ids of the menu's items, `-` for separators.
-    fn menu_ids(&self) -> Vec<&'static str> {
+    fn menu_ids(&self) -> Vec<String> {
         let menu = self.ui.menu().expect("a menu");
         menu.items()
             .iter()
             .map(|item| match item {
-                MenuItem::Action(action) => action.id(),
-                MenuItem::Separator => "-",
+                MenuItem::Action(action) => action.id().to_string(),
+                MenuItem::Separator => "-".to_string(),
+                MenuItem::Submenu(_) => "submenu".to_string(),
             })
             .collect()
     }
@@ -118,8 +119,14 @@ fn password() -> Input {
 fn only_password_fields_offer_it() {
     let w = window(Input::with_text("plain"));
     w.open_menu();
-    assert!(!w.menu_ids().contains(&StandardAction::SHOW_PASSWORD));
-    assert_eq!(w.menu_ids().last(), Some(&StandardAction::SELECT_ALL));
+    assert!(
+        !w.menu_ids()
+            .contains(&StandardAction::SHOW_PASSWORD.to_string())
+    );
+    assert_eq!(
+        w.menu_ids().last(),
+        Some(&StandardAction::SELECT_ALL.to_string())
+    );
 
     let w = window(password());
     w.open_menu();
@@ -135,7 +142,8 @@ fn only_password_fields_offer_it() {
     let w = window(password().reveal_button(false));
     w.open_menu();
     assert!(
-        !w.menu_ids().contains(&StandardAction::SHOW_PASSWORD),
+        !w.menu_ids()
+            .contains(&StandardAction::SHOW_PASSWORD.to_string()),
         "not where the password may not show"
     );
 }

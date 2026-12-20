@@ -9,6 +9,7 @@ mod imageview;
 mod input;
 mod label;
 mod listview;
+mod menubar;
 mod progressbar;
 pub mod radiobutton;
 mod row;
@@ -16,8 +17,8 @@ mod scrollbar;
 mod slider;
 mod spacer;
 mod spinbox;
-mod statusbar;
 mod stack;
+mod statusbar;
 mod tabbar;
 mod tabwidget;
 pub mod toolbar;
@@ -34,6 +35,7 @@ pub use imageview::{ImageView, Zoom};
 pub use input::{Input, ValidationMode};
 pub use label::Label;
 pub use listview::ListView;
+pub use menubar::MenuBar;
 pub use progressbar::ProgressBar;
 pub use radiobutton::{RadioButton, RadioButtonGroup};
 pub use row::Row;
@@ -41,11 +43,11 @@ pub use scrollbar::{Orientation, ScrollBar};
 pub use slider::Slider;
 pub use spacer::Spacer;
 pub use spinbox::SpinBox;
+pub use stack::Stack;
 pub use statusbar::{
     AppearEffect, PulseEffect, SpinnerEffect, StatusBar, StatusSection, TextEffect,
 };
-pub use stack::Stack;
-pub use tabbar::{TabBar, TAB_HEIGHT};
+pub use tabbar::{TAB_HEIGHT, TabBar};
 pub use tabwidget::TabWidget;
 
 /// The built-in widgets, for Export to JSON ([`crate::json`]).
@@ -58,6 +60,7 @@ pub(crate) fn register_json(loader: &mut crate::json::WidgetLoader) {
     loader.register("Input", Input::from_json);
     loader.register("Label", Label::from_json);
     loader.register("ListView", ListView::from_json);
+    loader.register("MenuBar", MenuBar::from_json);
     loader.register("ProgressBar", ProgressBar::from_json);
     loader.register("RadioButton", RadioButton::from_json);
     loader.register("RadioButtonGroup", RadioButtonGroup::from_json);

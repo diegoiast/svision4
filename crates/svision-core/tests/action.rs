@@ -105,7 +105,7 @@ fn mnemonics_are_marked_with_an_ampersand() {
     assert_eq!(parse_mnemonic("Fish && &Chips").1, Some((7, 'c')));
     assert_eq!(parse_mnemonic("Plain"), ("Plain".to_string(), None));
 
-    let copy = Action::new("copy", "&Copy");
+    let copy = Action::new("&Copy", "copy");
     assert_eq!(copy.label(), "Copy");
     assert_eq!(copy.mnemonic(), Some('c'));
     assert!(copy.matches_mnemonic(Key::Character('C'), Modifiers::ALT));
@@ -119,7 +119,7 @@ fn tooltips_show_the_shortcut() {
         copy.display_tooltip(KeyPlatform::Linux),
         "Copy the selection to the clipboard (Ctrl+C)"
     );
-    let plain = Action::new("x", "E&xit");
+    let plain = Action::new("E&xit", "x");
     assert_eq!(plain.display_tooltip(KeyPlatform::Linux), "Exit");
 }
 
@@ -146,7 +146,10 @@ fn a_field_lists_its_actions_enabled_as_they_can_run() {
         input
             .actions()
             .iter()
-            .map(|action| (action.id(), action.is_enabled()))
+            .map(|action| {
+                let standard = StandardAction::from_id(action.id()).expect("a standard action");
+                (standard.id(), action.is_enabled())
+            })
             .collect()
     };
     assert_eq!(
@@ -199,7 +202,9 @@ fn nothing_selected_nothing_to_cut_copy_or_delete() {
     // (hidden here), the four moves.
     assert_eq!(
         enabled,
-        [false, false, false, false, true, false, true, true, true, true, true, true]
+        [
+            false, false, false, false, true, false, true, true, true, true, true, true
+        ]
     );
 }
 
@@ -245,7 +250,7 @@ fn delete_deletes_the_selection_or_else_the_next_character() {
 #[test]
 fn a_widgets_mnemonics_leave_alt_to_the_program() {
     let (ui, _) = field("abc");
-    let runs = counted(&ui, Action::new("file.close", "&Close"));
+    let runs = counted(&ui, Action::new("&Close", "file.close"));
     press(&ui, Key::Character('c'), Modifiers::ALT);
     assert_eq!(runs.get(), 1, "the program's &Close, not the field's &Copy");
     assert_eq!(ui.clipboard().text(), None);
@@ -274,7 +279,7 @@ fn counted(ui: &Ui, action: Action) -> Rc<Cell<u32>> {
 #[test]
 fn a_program_action_runs_by_its_shortcut_mnemonic_or_trigger() {
     let (ui, _) = field("abc");
-    let save = Action::new("file.save", "&Save").shortcut(Shortcut::parse("Ctrl+S").unwrap());
+    let save = Action::new("&Save", "file.save").shortcut(Shortcut::parse("Ctrl+S").unwrap());
     let runs = counted(&ui, save);
     press(&ui, Key::Character('s'), Modifiers::CTRL);
     press(&ui, Key::Character('s'), Modifiers::ALT);
@@ -293,7 +298,7 @@ fn a_program_action_runs_by_its_shortcut_mnemonic_or_trigger() {
 #[test]
 fn the_focused_widgets_action_comes_first() {
     let (ui, input) = field("abc");
-    let other = Action::new("other.copy", "Other").shortcut(Shortcut::parse("Ctrl+C").unwrap());
+    let other = Action::new("Other", "other.copy").shortcut(Shortcut::parse("Ctrl+C").unwrap());
     let runs = counted(&ui, other);
     press(&ui, Key::Character('c'), Modifiers::CTRL);
     assert_eq!(ui.clipboard().text().as_deref(), Some("abc"));
@@ -311,7 +316,7 @@ fn keys_no_action_takes_still_type() {
     let (ui, input) = field("abc");
     let runs = counted(
         &ui,
-        Action::new("x", "&Exit").shortcut(Shortcut::parse("Ctrl+Q").unwrap()),
+        Action::new("&Exit", "x").shortcut(Shortcut::parse("Ctrl+Q").unwrap()),
     );
     press(&ui, Key::End, Modifiers::NONE);
     press(&ui, Key::Character('d'), Modifiers::NONE);
@@ -324,7 +329,7 @@ fn triggering_an_action_calls_its_callback() {
     let ui = Ui::new();
     let calls = Rc::new(Cell::new(0));
     let counter = calls.clone();
-    let action = Action::new("count", "&Count").on_trigger(move |ctx| {
+    let action = Action::new("&Count", "count").on_trigger(move |ctx| {
         assert!(ctx.widget.is_none(), "not a widget's");
         counter.set(counter.get() + 1);
     });
@@ -335,7 +340,7 @@ fn triggering_an_action_calls_its_callback() {
     action.clone().set_enabled(false);
     assert!(!action.is_enabled());
     assert!(!action.trigger(&ui, None));
-    assert!(!Action::new("none", "No callback").trigger(&ui, None));
+    assert!(!Action::new("No callback", "none").trigger(&ui, None));
     assert_eq!(calls.get(), 1);
 }
 
@@ -385,7 +390,11 @@ fn tab_moves_the_focus_through_actions() {
     ui.layout();
     ui.set_focus(Some(first.id()));
 
-    let ids: Vec<&str> = ui.actions().iter().map(|action| action.id()).collect();
+    let ids: Vec<String> = ui
+        .actions()
+        .iter()
+        .map(|action| action.id().to_string())
+        .collect();
     assert_eq!(
         ids,
         [StandardAction::FOCUS_NEXT, StandardAction::FOCUS_PREVIOUS]
@@ -404,7 +413,7 @@ fn the_program_can_take_tab_over() {
     let ui = Ui::new();
     let runs = counted(
         &ui,
-        Action::new(StandardAction::FOCUS_NEXT, "Mine").shortcut(Shortcut::parse("Tab").unwrap()),
+        Action::new("Mine", StandardAction::FOCUS_NEXT).shortcut(Shortcut::parse("Tab").unwrap()),
     );
     press(&ui, Key::Tab, Modifiers::NONE);
     assert_eq!(runs.get(), 1, "replaced the Ui's own");
@@ -414,7 +423,7 @@ fn the_program_can_take_tab_over() {
 fn an_action_calls_all_its_callbacks_in_order() {
     let ui = Ui::new();
     let log = Rc::new(RefCell::new(Vec::new()));
-    let action = Action::new("a", "A");
+    let action = Action::new("A", "a");
     for name in ["first", "second", "third"] {
         let log = log.clone();
         action.connect(move |_| log.borrow_mut().push(name));
@@ -429,7 +438,7 @@ fn a_callback_can_be_disconnected() {
     let ui = Ui::new();
     let calls = Rc::new(Cell::new(0));
     let counter = calls.clone();
-    let action = Action::new("a", "A");
+    let action = Action::new("A", "a");
     let id = action.connect(move |_| counter.set(counter.get() + 1));
     assert!(action.disconnect(id));
     assert!(!action.disconnect(id), "already gone");
@@ -442,7 +451,7 @@ fn a_callback_is_forgotten_with_its_owner() {
     let ui = Ui::new();
     let calls = Rc::new(Cell::new(0));
     let counter = calls.clone();
-    let action = Action::new("a", "A");
+    let action = Action::new("A", "a");
     let owner = Rc::new(());
     action.connect_with_owner(&owner, move |_| counter.set(counter.get() + 1));
     assert!(action.trigger(&ui, None));
@@ -664,15 +673,15 @@ fn undo_and_redo_shortcuts_follow_the_bindings() {
 
 #[test]
 fn an_action_is_not_checkable_until_made_so() {
-    let plain = Action::new("view.reload", "&Reload");
+    let plain = Action::new("&Reload", "view.reload");
     assert!(!plain.is_checkable());
     assert!(!plain.is_checked());
 
-    let wrap = Action::new("view.wrap", "&Word Wrap").checkable();
+    let wrap = Action::new("&Word Wrap", "view.wrap").checkable();
     assert!(wrap.is_checkable());
     assert!(!wrap.is_checked());
 
-    let bar = Action::new("view.bar", "Show &Toolbar").checked(true);
+    let bar = Action::new("Show &Toolbar", "view.bar").checked(true);
     assert!(bar.is_checkable(), "checked makes it checkable");
     assert!(bar.is_checked());
     bar.set_checkable(true);
@@ -690,7 +699,7 @@ fn triggering_toggles_then_calls_back_with_the_state() {
     let ui = Ui::new();
     let seen = Rc::new(RefCell::new(Vec::new()));
     let record = seen.clone();
-    let wrap = Action::new("view.wrap", "&Word Wrap")
+    let wrap = Action::new("&Word Wrap", "view.wrap")
         .checkable()
         .on_trigger(move |ctx| record.borrow_mut().push(ctx.checked));
     assert!(wrap.trigger(&ui, None));
@@ -702,7 +711,7 @@ fn triggering_toggles_then_calls_back_with_the_state() {
     let plain_seen = Rc::new(Cell::new(Some(true)));
     let record = plain_seen.clone();
     let plain =
-        Action::new("view.reload", "&Reload").on_trigger(move |ctx| record.set(ctx.checked));
+        Action::new("&Reload", "view.reload").on_trigger(move |ctx| record.set(ctx.checked));
     plain.trigger(&ui, None);
     assert_eq!(plain_seen.get(), None, "not checkable");
 }
@@ -710,7 +719,7 @@ fn triggering_toggles_then_calls_back_with_the_state() {
 #[test]
 fn a_disabled_action_does_not_toggle() {
     let ui = Ui::new();
-    let wrap = Action::new("view.wrap", "&Word Wrap")
+    let wrap = Action::new("&Word Wrap", "view.wrap")
         .checked(true)
         .enabled(false);
     assert!(!wrap.trigger(&ui, None));
@@ -721,7 +730,7 @@ fn a_disabled_action_does_not_toggle() {
 fn setting_the_state_calls_no_callbacks() {
     let calls = Rc::new(Cell::new(0));
     let counter = calls.clone();
-    let wrap = Action::new("view.wrap", "&Word Wrap")
+    let wrap = Action::new("&Word Wrap", "view.wrap")
         .checkable()
         .on_trigger(move |_| counter.set(counter.get() + 1));
     wrap.set_checked(true);
@@ -732,7 +741,7 @@ fn setting_the_state_calls_no_callbacks() {
 #[test]
 fn clones_share_the_state_and_shortcuts_toggle() {
     let ui = Ui::new();
-    let wrap = Action::new("view.wrap", "&Word Wrap")
+    let wrap = Action::new("&Word Wrap", "view.wrap")
         .checkable()
         .shortcut(Shortcut::parse("Ctrl+W").unwrap());
     let menu_copy = wrap.clone();
@@ -748,7 +757,7 @@ fn a_hidden_action_takes_no_keys_but_can_be_triggered() {
     let ui = Ui::new();
     let calls = Rc::new(Cell::new(0));
     let counter = calls.clone();
-    let save = Action::new("file.save", "&Save")
+    let save = Action::new("&Save", "file.save")
         .shortcut(Shortcut::parse("Ctrl+S").unwrap())
         .visible(false)
         .on_trigger(move |_| counter.set(counter.get() + 1));
@@ -805,7 +814,7 @@ fn a_function_key_triggers_its_action() {
     let calls = Rc::new(Cell::new(0));
     let counter = calls.clone();
     ui.add_action(
-        Action::new("demo.count", "Increase count")
+        Action::new("Increase count", "demo.count")
             .shortcut(Shortcut::new(Modifiers::NONE, Key::F4))
             .on_trigger(move |_| counter.set(counter.get() + 1)),
     );
@@ -826,4 +835,18 @@ fn function_keys_from_and_to_their_numbers() {
     for (index, key) in Key::FUNCTION_KEYS.iter().enumerate() {
         assert_eq!(key.function_number(), Some(index as u8 + 1));
     }
+}
+
+#[test]
+fn an_unnamed_action_gets_its_own_running_id() {
+    let first = Action::unnamed("&First");
+    let second = Action::unnamed("Second");
+    assert!(first.id().starts_with("action."));
+    assert_ne!(first.id(), second.id(), "each one gets its own id");
+    assert_eq!(first.label(), "First");
+    let hits = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = hits.clone();
+    let third = Action::unnamed("Third").on_trigger(move |_| count.set(count.get() + 1));
+    third.trigger(&Ui::new(), None);
+    assert_eq!(hits.get(), 1);
 }

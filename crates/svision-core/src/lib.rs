@@ -38,8 +38,8 @@ mod geometry;
 pub mod image;
 pub mod inspector;
 pub mod json;
-pub mod menu;
 mod keybindings;
+pub mod menu;
 mod painter;
 mod scroller;
 mod stats;
@@ -53,51 +53,53 @@ mod undo;
 mod widget;
 mod widgets;
 
+pub use action::{Action, ActionCtx, ActionOwner, CallbackId, Shortcut, StandardAction};
 pub use backend::GraphicsBackend;
 pub use button_state::{ButtonState, ButtonStateHandler};
+pub use clipboard::{Clipboard, MemoryClipboard};
 pub use color::Color;
-pub use action::{Action, ActionCtx, ActionOwner, CallbackId, Shortcut, StandardAction};
-pub use event::{Event, Key, Modifiers, MouseButton, DRAG_THRESHOLD};
-pub use geometry::{Insets, Point, Rect, Size};
+pub use cursor::CursorShape;
+pub use event::{DRAG_THRESHOLD, Event, Key, Modifiers, MouseButton};
+pub use geometry::{Insets, LayoutDirection, Point, Rect, Size};
 pub use image::{Image, ImageCodec, ImageCodecs, ImageError, ImageFilter};
+pub use keybindings::{
+    EditAction, KeyPlatform, TextKeyBindings, WordStop, next_word_boundary, prev_word_start,
+};
+pub use menu::{MenuItem, MenuKind, Placement, Popup, PopupMenu, PopupSide, Step, Submenu};
 pub use painter::Painter;
 pub use scroller::Scroller;
 pub use stats::FrameStatistics;
 pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextOrientation, TextRasterizer};
-pub use clipboard::{Clipboard, MemoryClipboard};
-pub use cursor::CursorShape;
-pub use time::{Clock, Duration, Instant, ManualClock, SystemClock};
-pub use tooltip::Tooltip;
-pub use menu::{PopupMenu, MenuItem, MenuKind, Popup};
-pub use undo::{UndoCommand, UndoStack};
-pub use keybindings::{
-    next_word_boundary, prev_word_start, EditAction, KeyPlatform, TextKeyBindings, WordStop,
-};
 pub use theme::{
-    draw_status_texts, slider_groove_rect, slider_handle_rect, BaseTheme, ButtonSpec, CheckState, CheckboxSpec, FrameKind,
-    ImageViewSpec, InputButton, InputButtonKind, Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics,
-    SliderSpec, SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose, TabOrientation, TabSpec, Theme, TooltipSpec, MenuItemSpec,
-    MnemonicDisplay, MenuMetrics, ToolBarMetrics, draw_button, draw_check_mark, draw_menu_item_text,
-    draw_text_with_mnemonic, button_label_rect,
+    BaseTheme, ButtonSpec, CheckState, CheckboxSpec, FrameKind, ImageViewSpec, InputButton,
+    InputButtonKind, MenuBarItemSpec, MenuBarMetrics, MenuItemSpec, MenuMetrics, MnemonicDisplay,
+    Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics, SliderSpec, SpinButtonSpec,
+    StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose, TabOrientation, TabSpec, Theme,
+    ToolBarMetrics, TooltipSpec, button_label_rect, draw_button, draw_check_mark,
+    draw_menu_item_text, draw_status_texts, draw_text_with_mnemonic, slider_groove_rect,
+    slider_handle_rect,
 };
+pub use themes::Style;
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;
 pub use themes::material::MaterialTheme;
 pub use themes::plasma::PlasmaTheme;
 pub use themes::windows11::Windows11Theme;
 pub use themes::windows95::Windows95Theme;
-pub use themes::Style;
+pub use time::{Clock, Duration, Instant, ManualClock, SystemClock};
+pub use tooltip::Tooltip;
 pub use ui::{TimerId, TypedWidgetHandle, Ui, WidgetHandle, WidgetId};
+pub use undo::{UndoCommand, UndoStack};
 pub use widget::{
     ArrangeCtx, CursorCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget,
     WidgetState, WidgetWrapper,
 };
 pub use widgets::{
-    checkbox, radiobutton, Align, AppearEffect, Button, Checkbox, Column, ComboBox, CrossAlign, HBoxLayout,
-    ImageView, Input, Label, ListView, Orientation, ProgressBar, RadioButton, RadioButtonGroup, Row,
-    PulseEffect, ScrollBar, Slider, Spacer, SpinBox, SpinnerEffect, StatusBar, StatusSection,
-    Stack, TabBar, TabWidget, TextAlign, TextEffect, ToolBar, ToolButton, ToolSeparator,
-    ValidationMode, VBoxLayout, Zoom, TAB_HEIGHT,
+    Align, AppearEffect, Button, Checkbox, Column, ComboBox, CrossAlign, HBoxLayout, ImageView,
+    Input, Label, ListView, MenuBar, Orientation, ProgressBar, PulseEffect, RadioButton,
+    RadioButtonGroup, Row, ScrollBar, Slider, Spacer, SpinBox, SpinnerEffect, Stack, StatusBar,
+    StatusSection, TAB_HEIGHT, TabBar, TabWidget, TextAlign, TextEffect, ToolBar, ToolButton,
+    ToolSeparator, VBoxLayout, ValidationMode, Zoom, checkbox, radiobutton,
 };
 
 /// Implements the `Any` escape hatches required by [`Widget`].
@@ -107,11 +109,11 @@ pub use widgets::{
 #[macro_export]
 macro_rules! impl_widget_any {
     () => {
-        fn as_any(&self) -> &dyn::std::any::Any {
+        fn as_any(&self) -> &dyn ::std::any::Any {
             self
         }
 
-        fn as_any_mut(&mut self) -> &mut dyn::std::any::Any {
+        fn as_any_mut(&mut self) -> &mut dyn ::std::any::Any {
             self
         }
     };
@@ -120,18 +122,21 @@ macro_rules! impl_widget_any {
 /// Common imports.
 pub mod prelude {
     pub use crate::{
-        checkbox, impl_widget_any, radiobutton, themes, Align, ArrangeCtx, BaseTheme, Button,
-        ButtonState, ButtonStateHandler, CheckState, Checkbox, Color, Column, ComboBox, CrossAlign,
-        Event, EventCtx, FontSpec, FrameKind, GnomeTheme, GraphicsBackend, Clipboard, HBoxLayout, Input, InputButtonKind, ValidationMode, EditAction,
-        KeyPlatform, TextKeyBindings, UndoCommand, UndoStack, WordStop,
-        Insets, Key, Label, ListView, MacOSTheme, MaterialTheme, MeasureCtx, Modifiers,
-        MouseButton, Orientation, PaintCtx, Painter, Palette, PlasmaTheme, Point, ProgressBar, RadioButton,
-        RadioButtonGroup, Rect, Row, ScrollBar, Size, Slider, SizePolicy, SizePolicy2D, Spacer, SpinBox, Stack, StatusBar, StatusSection, TextEffect, AppearEffect, SpinnerEffect, PulseEffect,
-        Style, TabBar, TabOrientation, TabWidget, TextAlign, TextEngine, TextOrientation,
-        TextRasterizer, Theme, TimerId, Clock, Duration, Instant, ManualClock, Image, ImageCodecs, ImageFilter, CursorShape, Scroller, ImageView, Zoom, CursorCtx, TypedWidgetHandle, Ui, VBoxLayout, Widget, WidgetHandle,
-        WidgetId,
-        WidgetState, WidgetWrapper, Windows11Theme, Windows95Theme, DRAG_THRESHOLD, TAB_HEIGHT,
-        Action, ActionCtx, ActionOwner, CallbackId, Shortcut, StandardAction, PopupMenu, MenuItem, MenuKind,
-        ToolBar, ToolButton, ToolSeparator,
+        Action, ActionCtx, ActionOwner, Align, AppearEffect, ArrangeCtx, BaseTheme, Button,
+        ButtonState, ButtonStateHandler, CallbackId, CheckState, Checkbox, Clipboard, Clock, Color,
+        Column, ComboBox, CrossAlign, CursorCtx, CursorShape, DRAG_THRESHOLD, Duration, EditAction,
+        Event, EventCtx, FontSpec, FrameKind, GnomeTheme, GraphicsBackend, HBoxLayout, Image,
+        ImageCodecs, ImageFilter, ImageView, Input, InputButtonKind, Insets, Instant, Key,
+        KeyPlatform, Label, LayoutDirection, ListView, MacOSTheme, ManualClock, MaterialTheme,
+        MeasureCtx, MenuBar, MenuItem, MenuKind, Modifiers, MouseButton, Orientation, PaintCtx,
+        Painter, Palette, Placement, PlasmaTheme, Point, PopupMenu, PopupSide, ProgressBar,
+        PulseEffect, RadioButton, RadioButtonGroup, Rect, Row, ScrollBar, Scroller, Shortcut, Size,
+        SizePolicy, SizePolicy2D, Slider, Spacer, SpinBox, SpinnerEffect, Stack, StandardAction,
+        StatusBar, StatusSection, Step, Style, Submenu, TAB_HEIGHT, TabBar, TabOrientation,
+        TabWidget, TextAlign, TextEffect, TextEngine, TextKeyBindings, TextOrientation,
+        TextRasterizer, Theme, TimerId, ToolBar, ToolButton, ToolSeparator, TypedWidgetHandle, Ui,
+        UndoCommand, UndoStack, VBoxLayout, ValidationMode, Widget, WidgetHandle, WidgetId,
+        WidgetState, WidgetWrapper, Windows11Theme, Windows95Theme, WordStop, Zoom, checkbox,
+        impl_widget_any, radiobutton, themes,
     };
 }

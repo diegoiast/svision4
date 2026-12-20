@@ -38,8 +38,8 @@
 use std::{cell::RefCell, fmt, rc::Rc};
 
 use crate::{
-    keybindings::{EditAction, TextKeyBindings},
     EventCtx, Key, KeyPlatform, Modifiers, Ui, Widget, WidgetHandle,
+    keybindings::{EditAction, TextKeyBindings},
 };
 
 /// A key with its modifiers, such as Ctrl+C.
@@ -320,7 +320,7 @@ struct State {
 /// all seeing the same title, shortcuts and enabled state.
 #[derive(Clone)]
 pub struct Action {
-    id: &'static str,
+    id: String,
     state: Rc<RefCell<State>>,
 }
 
@@ -341,12 +341,12 @@ impl fmt::Debug for Action {
 }
 
 impl Action {
-    /// An action named `id` (such as `"edit.copy"`), shown as `title`,
-    /// where `&` marks the mnemonic (`"&Copy"`); enabled, without
-    /// shortcuts or callbacks.
-    pub fn new(id: &'static str, title: impl Into<String>) -> Self {
+    /// An action shown as `title`, where `&` marks the mnemonic (`"&Copy"`),
+    /// named `id` (such as `"edit.copy"`); enabled, without shortcuts or
+    /// callbacks.
+    pub fn new(title: impl Into<String>, id: impl Into<String>) -> Self {
         Self {
-            id,
+            id: id.into(),
             state: Rc::new(RefCell::new(State {
                 title: title.into(),
                 tooltip: None,
@@ -359,6 +359,16 @@ impl Action {
                 triggers: 0,
             })),
         }
+    }
+
+    /// An action shown as `title`, with no id the program chose: it gets the
+    /// next of a running count, `"action.1"`, `"action.2"` and so on, so it
+    /// is unique in the program. Use [`new`](Self::new) when the program
+    /// looks the action up by its id.
+    pub fn unnamed(title: impl Into<String>) -> Self {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Self::new(title, format!("action.{number}"))
     }
 
     /// Adds a callback, called when the action is triggered.
@@ -563,8 +573,8 @@ impl Action {
         self.state.borrow_mut().title = title.into();
     }
 
-    pub fn id(&self) -> &'static str {
-        self.id
+    pub fn id(&self) -> &str {
+        &self.id
     }
 
     /// Whether `other` is this action (a clone of it), not merely one with
@@ -848,7 +858,7 @@ impl StandardAction {
             .enumerate()
             .filter(|(index, _)| !mac || *index == 0)
             .map(|(_, shortcut)| shortcut);
-        let action = Action::new(self.id(), title)
+        let action = Action::new(title, self.id())
             .tooltip(tooltip)
             .shortcuts(shortcuts);
         match self.edit_action() {

@@ -50,7 +50,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     fmt,
     rc::Rc,
 };
@@ -58,10 +58,10 @@ use std::{
 pub use serde_json::{self, Map, Value};
 
 use crate::{
-    keybindings::KeyPlatform, widget::Widget, Action, ActionCtx, Align, CheckState, Color, Column,
-    ImageCodecs, ImageFilter, Insets, Label, MenuItem, Orientation, PopupMenu, Rect, Shortcut,
-    Size, SizePolicy, SizePolicy2D, TabOrientation, TextAlign, Ui, ValidationMode, WidgetHandle,
-    WidgetId,
+    Action, ActionCtx, Align, CheckState, Color, Column, CursorShape, ImageCodecs, ImageFilter,
+    Insets, Label, MenuItem, MenuKind, Orientation, PopupMenu, Rect, Shortcut, Size, SizePolicy,
+    SizePolicy2D, TabOrientation, TextAlign, Ui, ValidationMode, WidgetHandle, WidgetId,
+    keybindings::EditAction, keybindings::KeyPlatform, widget::Widget,
 };
 
 /// A JSON object: a widget, as [`Widget::to_json`] gives it and a
@@ -290,6 +290,46 @@ macro_rules! json_names {
     };
 }
 
+json_names!(CursorShape {
+    Default => "default",
+    Pointer => "pointer",
+    Text => "text",
+    Crosshair => "crosshair",
+    Move => "move",
+    Grab => "grab",
+    Grabbing => "grabbing",
+    NotAllowed => "not-allowed",
+    Wait => "wait",
+    Progress => "progress",
+    Help => "help",
+    EwResize => "ew-resize",
+    NsResize => "ns-resize",
+    NwseResize => "nwse-resize",
+    NeswResize => "nesw-resize",
+    ColResize => "col-resize",
+    RowResize => "row-resize",
+    ZoomIn => "zoom-in",
+    ZoomOut => "zoom-out",
+});
+
+json_names!(EditAction {
+    MoveLeft => "move-left",
+    MoveRight => "move-right",
+    MoveWordLeft => "move-word-left",
+    MoveWordRight => "move-word-right",
+    MoveLineStart => "move-line-start",
+    MoveLineEnd => "move-line-end",
+    DeleteBackward => "delete-backward",
+    DeleteForward => "delete-forward",
+    DeleteWordBackward => "delete-word-backward",
+    DeleteWordForward => "delete-word-forward",
+    DeleteToLineStart => "delete-to-line-start",
+    DeleteToLineEnd => "delete-to-line-end",
+    SelectAll => "select-all",
+    Undo => "undo",
+    Redo => "redo",
+});
+
 json_names!(Align {
     Start => "start",
     Center => "center",
@@ -377,10 +417,30 @@ pub fn action_to_json(action: &Action) -> Value {
 }
 
 /// A menu's items: an action each ([`action_to_json`]), `{"separator":
-/// true}` for a line between them.
+/// true}` for a line between them, and `{"title": …, "menu": [ … ]}` for a
+/// submenu.
 pub fn menu_to_json(menu: &PopupMenu) -> Value {
-    let items: Vec<Value> = menu
-        .items()
+    let items = Value::from(menu_items_to_json(menu));
+    let list = menu.menu_kind() == MenuKind::List;
+    let width = menu.minimum_width();
+    if !list && width == 0.0 {
+        return items;
+    }
+    // The menu's own settings need the object form.
+    let mut json = JsonObject::new();
+    json.insert("items".into(), items);
+    if list {
+        json.insert("kind".into(), "list".into());
+    }
+    if width != 0.0 {
+        json.insert("min_width".into(), f32_to_json(width));
+    }
+    Value::Object(json)
+}
+
+/// A menu's items, as [`menu_to_json`] writes them in a list.
+fn menu_items_to_json(menu: &PopupMenu) -> Vec<Value> {
+    menu.items()
         .iter()
         .map(|item| match item {
             MenuItem::Action(action) => action_to_json(action),
@@ -389,27 +449,14 @@ pub fn menu_to_json(menu: &PopupMenu) -> Value {
                 json.insert("separator".into(), true.into());
                 Value::Object(json)
             }
+            MenuItem::Submenu(submenu) => {
+                let mut json = JsonObject::new();
+                json.insert("title".into(), submenu.title().into());
+                json.insert("menu".into(), menu_to_json(submenu.menu()));
+                Value::Object(json)
+            }
         })
-        .collect();
-    Value::from(items)
-}
-
-/// An id that lives as long as the program, for an action read from a
-/// document: [`Action`] ids are `&'static str`. Each id is kept once,
-/// however many documents use it.
-fn intern(id: &str) -> &'static str {
-    thread_local! {
-        static IDS: RefCell<HashSet<&'static str>> = RefCell::default();
-    }
-    IDS.with(|ids| {
-        let mut ids = ids.borrow_mut();
-        if let Some(&known) = ids.get(id) {
-            return known;
-        }
-        let leaked: &'static str = Box::leak(id.to_string().into_boxed_str());
-        ids.insert(leaked);
-        leaked
-    })
+        .collect()
 }
 
 /// What [`WidgetLoader::on_trigger`] calls: the action's id, its context.
@@ -514,8 +561,7 @@ impl WidgetLoader {
             return None;
         };
         let title = object.get_str("title").unwrap_or(id);
-        let id = intern(id);
-        let mut action = Action::new(id, title);
+        let mut action = Action::new(title, id);
         if let Some(tooltip) = object.get_str("tooltip") {
             action = action.tooltip(tooltip);
         }
@@ -539,21 +585,44 @@ impl WidgetLoader {
         }
         if let Some(callback) = &self.on_trigger {
             let callback = callback.clone();
-            action = action.on_trigger(move |ctx| callback(id, ctx));
+            let id = id.to_string();
+            action = action.on_trigger(move |ctx| callback(&id, ctx));
         }
         Some(action)
     }
 
     /// A menu, as [`menu_to_json`] writes it.
     pub fn menu(&self, json: &Value) -> PopupMenu {
+        // A list of items, or the object form (see menu_to_json).
+        let (items, kind, width) = match json.as_object() {
+            Some(object) => (
+                object.get("items"),
+                object.get_str("kind"),
+                object.get_f32("min_width"),
+            ),
+            None => (Some(json), None, None),
+        };
         let mut menu = PopupMenu::new();
-        for item in json.as_array().map(Vec::as_slice).unwrap_or_default() {
+        for item in items
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+        {
             let separator = item.get("separator").and_then(Value::as_bool);
+            let title = item.get("title").and_then(Value::as_str);
             if separator == Some(true) {
                 menu = menu.separator();
+            } else if let (Some(title), Some(sub)) = (title, item.get("menu")) {
+                menu = menu.submenu(title, self.menu(sub));
             } else if let Some(action) = self.action(item) {
                 menu = menu.action(action);
             }
+        }
+        if kind == Some("list") {
+            menu = menu.kind(MenuKind::List);
+        }
+        if let Some(width) = width {
+            menu = menu.min_width(width);
         }
         menu
     }
@@ -619,6 +688,22 @@ impl WidgetLoader {
         if let Some(tooltip) = json.get_str("tooltip") {
             handle.set_tooltip(tooltip);
         }
+        if let Some(items) = json.get_array("actions") {
+            for item in items {
+                if let Some(action) = self.action(item) {
+                    handle.add_action(action);
+                }
+            }
+        }
+        if let Some(name) = json.get_str("cursor") {
+            match CursorShape::from_json_name(name) {
+                Some(shape) => handle.set_cursor_shape(Some(shape)),
+                None => self.warn(format!("unknown cursor {name:?}")),
+            }
+        }
+        if let Some(menu) = json.get("context_menu") {
+            handle.set_context_menu(self.menu(menu));
+        }
         if json.get_bool("focused") == Some(true) {
             self.focus.set(Some(handle.id()));
         }
@@ -660,6 +745,20 @@ fn widget_to_json(handle: &WidgetHandle) -> JsonObject {
     }
     if let Some(own) = handle.with(|widget| widget.to_json()) {
         json.extend(own);
+    }
+    // What the program added to the widget, not what it has of its own.
+    let added = handle.added_actions();
+    if !added.is_empty() {
+        json.insert(
+            "actions".into(),
+            Value::from(added.iter().map(action_to_json).collect::<Vec<Value>>()),
+        );
+    }
+    if let Some(shape) = handle.node_cursor() {
+        json.insert("cursor".into(), shape.json_name().into());
+    }
+    if let Some(menu) = handle.context_menu() {
+        json.insert("context_menu".into(), menu_to_json(&menu));
     }
     let children: Vec<Value> = handle
         .children()

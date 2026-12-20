@@ -2,12 +2,11 @@
 // SPDX-License-Identifier: MIT
 
 use crate::json::{
-    color_to_json, f32_to_json, insets_to_json, JsonName, JsonObject, JsonRead, WidgetLoader,
+    JsonName, JsonObject, JsonRead, WidgetLoader, color_to_json, f32_to_json, insets_to_json,
 };
 use crate::{
-    impl_widget_any,
+    Align, Color, Insets, Rect, Size, Theme, impl_widget_any,
     widget::{ArrangeCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget},
-    Align, Color, Insets, Rect, Size, Theme,
 };
 
 // FIXME: is this a layout? should we move to a layout?
@@ -297,7 +296,11 @@ impl Widget for Row {
                 widths[index] += share;
             }
         }
-        let fixed: f32 = margins.iter().map(|margin| margin.horizontal()).sum::<f32>() + total_spacing;
+        let fixed: f32 = margins
+            .iter()
+            .map(|margin| margin.horizontal())
+            .sum::<f32>()
+            + total_spacing;
         let mins: Vec<f32> = min_sizes.iter().map(|size| size.width).collect();
         super::shrink_to_fit(&mut widths, &mins, (content.width - fixed).max(0.0));
 

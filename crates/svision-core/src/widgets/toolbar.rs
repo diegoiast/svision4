@@ -3,12 +3,12 @@
 
 //! Toolbars: [`ToolBar`], [`ToolButton`], [`ToolSeparator`].
 
-use crate::json::{action_to_json, JsonObject, JsonRead, WidgetLoader};
+use crate::json::{JsonObject, JsonRead, WidgetLoader, action_to_json};
 use crate::{
+    Align, Button, Insets, Rect, Row, Size, SizePolicy, SizePolicy2D,
     action::Action,
     impl_widget_any,
     widget::{ArrangeCtx, MeasureCtx, PaintCtx, Widget, WidgetWrapper},
-    Align, Button, Insets, Rect, Row, Size, SizePolicy, SizePolicy2D,
 };
 
 /// A row of tool buttons, separators and other widgets, added as its
@@ -20,7 +20,7 @@ use crate::{
 ///
 /// let ui = Ui::new();
 /// let root = ui.set_root(Column::new());
-/// let save = Action::new("file.save", "&Save").on_trigger(|_| println!("saved"));
+/// let save = Action::new("&Save", "file.save").on_trigger(|_| println!("saved"));
 /// let bar = ui.add_child(&root, ToolBar::new());
 /// ui.add_child(&bar, ToolButton::new(save.clone()));
 /// ui.add_child(&bar, ToolSeparator::new());

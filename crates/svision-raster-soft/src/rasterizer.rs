@@ -837,7 +837,6 @@ impl TextRasterizer for SoftRasterizer {
                 TextOrientation::Horizontal => unreachable!(),
             };
         }
-
     }
 
     fn text_engine(&self) -> Option<Rc<dyn TextEngine>> {

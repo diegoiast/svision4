@@ -22,7 +22,7 @@ impl UrlField {
     fn new(text: &str) -> Self {
         let opened = Rc::new(Cell::new(0));
         let count = opened.clone();
-        let open = Action::new(Self::OPEN, "&Open Link")
+        let open = Action::new("&Open Link", Self::OPEN)
             .shortcut(Shortcut::parse("Ctrl+Enter").unwrap())
             .on_trigger(move |ctx| {
                 // The wrapper, from the action's context.
@@ -162,9 +162,13 @@ fn a_handle_casts_to_the_wrapper_and_to_its_field() {
     assert!(wrapped.cast::<UrlField>().is_some());
     assert!(wrapped.cast::<Input>().is_some());
     assert!(plain.cast::<UrlField>().is_none());
-    let ids: Vec<&str> = wrapped.actions().iter().map(|action| action.id()).collect();
-    assert_eq!(ids.first(), Some(&StandardAction::UNDO));
-    assert_eq!(ids.last(), Some(&UrlField::OPEN));
+    let ids: Vec<String> = wrapped
+        .actions()
+        .iter()
+        .map(|action| action.id().to_string())
+        .collect();
+    assert_eq!(ids.first().map(String::as_str), Some(StandardAction::UNDO));
+    assert_eq!(ids.last().map(String::as_str), Some(UrlField::OPEN));
 }
 
 #[test]
@@ -182,6 +186,7 @@ fn the_menu_has_the_added_items() {
         .map(|item| match item {
             MenuItem::Action(action) => action.title(),
             MenuItem::Separator => "-".to_string(),
+            MenuItem::Submenu(submenu) => submenu.label(),
         })
         .collect();
     assert_eq!(&titles[titles.len() - 2..], ["-", "&Open Link"]);
@@ -194,7 +199,7 @@ fn the_menu_has_the_added_items() {
 fn a_plain_field_menu_can_be_extended() {
     let calls = Rc::new(Cell::new(0));
     let counter = calls.clone();
-    let search = Action::new("text.search", "Searc&h").on_trigger(move |ctx| {
+    let search = Action::new("Searc&h", "text.search").on_trigger(move |ctx| {
         let text = ctx.with_widget(|input: &mut Input, _| input.text().to_string());
         assert_eq!(text.as_deref(), Some("rust"));
         counter.set(counter.get() + 1);

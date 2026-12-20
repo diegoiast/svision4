@@ -6,8 +6,8 @@
 use std::rc::Rc;
 
 use svision_core::{
-    image::{CodecOp, EncodeOptions, ImageLimits},
     Color, Image, ImageCodecs, ImageError,
+    image::{CodecOp, EncodeOptions, ImageLimits},
 };
 use svision_image::{JpegCodec, PngCodec};
 

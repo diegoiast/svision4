@@ -13,7 +13,7 @@ use svision_core::prelude::*;
 fn counted(id: &'static str, title: &str) -> (Action, Rc<Cell<u32>>) {
     let runs = Rc::new(Cell::new(0));
     let counter = runs.clone();
-    let action = Action::new(id, title).on_trigger(move |_| counter.set(counter.get() + 1));
+    let action = Action::new(title, id).on_trigger(move |_| counter.set(counter.get() + 1));
     (action, runs)
 }
 
@@ -74,7 +74,7 @@ fn a_tool_button_leaves_the_focus_where_it_was() {
 #[test]
 fn it_shows_the_actions_title_and_tooltip() {
     let w = window();
-    let save = Action::new("file.save", "&Save")
+    let save = Action::new("&Save", "file.save")
         .tooltip("Save the file")
         .shortcut(Shortcut::parse("Ctrl+S").unwrap());
     let button = w.add(ToolButton::new(save.clone()));
@@ -114,7 +114,7 @@ fn a_disabled_action_is_not_triggered() {
 #[test]
 fn a_checkable_action_toggles() {
     let w = window();
-    let wrap = Action::new("view.wrap", "&Wrap").checkable();
+    let wrap = Action::new("&Wrap", "view.wrap").checkable();
     let button = w.add(ToolButton::new(wrap.clone()));
     w.click(&button);
     assert!(wrap.is_checked());
@@ -167,7 +167,7 @@ fn the_bar_keeps_its_height_and_lines_up_its_items() {
 #[test]
 fn the_program_can_close_the_window() {
     let w = window();
-    let exit = Action::new("demo.exit", "Exit").on_trigger(|ctx| ctx.ui.request_close());
+    let exit = Action::new("Exit", "demo.exit").on_trigger(|ctx| ctx.ui.request_close());
     let button = w.add(ToolButton::new(exit));
     assert!(!w.ui.take_close_request());
     w.click(&button);
@@ -221,8 +221,8 @@ fn the_first_layout_uses_the_toolbar_metrics() {
         ui.set_size(Size::new(500.0, 300.0));
         let root = ui.set_root(Column::new().spacing(0.0).padding(0.0).margin(0.0));
         let bar = ui.add_child(&root, ToolBar::new());
-        let ok = ui.add_child(&bar, ToolButton::new(Action::new("ok", "OK")));
-        let exit = ui.add_child(&bar, ToolButton::new(Action::new("exit", "Exit")));
+        let ok = ui.add_child(&bar, ToolButton::new(Action::new("OK", "ok")));
+        let exit = ui.add_child(&bar, ToolButton::new(Action::new("Exit", "exit")));
         ui.layout();
 
         let metrics = ui.theme().toolbar_metrics();
@@ -269,7 +269,7 @@ fn plasma_tool_buttons_are_as_tall_as_push_buttons() {
     ui.set_size(Size::new(500.0, 300.0));
     let root = ui.set_root(Column::new().spacing(0.0).padding(0.0).margin(0.0));
     let bar = ui.add_child(&root, ToolBar::new());
-    let ok = ui.add_child(&bar, ToolButton::new(Action::new("ok", "OK")));
+    let ok = ui.add_child(&bar, ToolButton::new(Action::new("OK", "ok")));
     let separator = ui.add_child(&bar, ToolSeparator::new());
     let push = ui.add_child(&root, Button::new("Push"));
     ui.layout();

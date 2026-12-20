@@ -1,12 +1,12 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use crate::json::{f32_to_json, JsonName, JsonObject, JsonRead, WidgetLoader};
+use crate::json::{JsonName, JsonObject, JsonRead, WidgetLoader, f32_to_json};
 use crate::{
-    impl_widget_any,
-    theme::{slider_handle_rect, SliderSpec},
-    widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
     Event, Key, MouseButton, Orientation, Point, Rect, Size, SizePolicy, SizePolicy2D,
+    impl_widget_any,
+    theme::{SliderSpec, slider_handle_rect},
+    widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
 };
 
 type SliderChangeHandler = Box<dyn FnMut(f32, &mut EventCtx)>;
@@ -175,7 +175,11 @@ impl Slider {
         let offset = pos - start - handle / 2.0;
         let ratio = (offset / track).clamp(0.0, 1.0);
         // Vertical sliders grow upwards.
-        let ratio = if self.horizontal_axis() { ratio } else { 1.0 - ratio };
+        let ratio = if self.horizontal_axis() {
+            ratio
+        } else {
+            1.0 - ratio
+        };
         self.min + ratio * (self.max - self.min)
     }
 
@@ -246,7 +250,8 @@ impl Widget for Slider {
             hovered: ctx.state.is_hovered(),
             pressed: self.dragging || ctx.state.is_pressed(),
         };
-        ctx.theme.draw_slider(&mut *ctx.rasterizer, ctx.bounds, &spec);
+        ctx.theme
+            .draw_slider(&mut *ctx.rasterizer, ctx.bounds, &spec);
     }
 
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {

@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: MIT
 
 use crate::json::{
-    color_to_json, f32_to_json, parse_color, tab_title_from_json, JsonName, JsonObject, JsonRead,
-    Value, WidgetLoader,
+    JsonName, JsonObject, JsonRead, Value, WidgetLoader, color_to_json, f32_to_json, parse_color,
+    tab_title_from_json,
 };
 use crate::{
-    impl_widget_any,
+    Color, Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D, TabSpec,
+    Ui, impl_widget_any,
+    theme::TabClose,
     theme::TabOrientation,
     widget::{EventCtx, MeasureCtx, PaintCtx, Widget},
-    theme::TabClose,
-    Color, Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D, TabSpec, Ui,
 };
 
 // FIXME: hardcoded values, move to the theme
@@ -31,7 +31,7 @@ const CLOSE_GAP: f32 = 6.0;
 const CLOSE_HIT_SLOP: f32 = 2.0;
 
 /// Per-tab state besides the title, parallel to `TabBar::titles`.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 struct TabExtra {
     background: Option<Color>,
     /// Whether this tab shows a close button when the bar is closable.
@@ -39,6 +39,8 @@ struct TabExtra {
     /// Whether a [`TabWidget`](crate::TabWidget) fills this tab's page with
     /// the theme's background before painting it.
     page_background: bool,
+    /// Shown while the pointer rests on the tab.
+    tooltip: Option<String>,
 }
 
 impl Default for TabExtra {
@@ -47,6 +49,7 @@ impl Default for TabExtra {
             background: None,
             closable: true,
             page_background: true,
+            tooltip: None,
         }
     }
 }
@@ -103,6 +106,9 @@ impl TabBar {
             }
             if let Some(color) = tab.get("background").and_then(Value::as_str) {
                 bar.set_tab_background(index, parse_color(color));
+            }
+            if let Some(text) = tab.get("tooltip").and_then(Value::as_str) {
+                bar.set_tab_tooltip(index, Some(text.to_string()));
             }
         }
         bar.font_size = json.get_f32("font_size");
@@ -302,6 +308,34 @@ impl TabBar {
             }
             None => false,
         }
+    }
+
+    /// Lets go of the hovered tab and its close button. Returns whether one
+    /// was hovered.
+    pub(crate) fn clear_hover(&mut self) -> bool {
+        let was = self.hovered.is_some() || self.hovered_close.is_some();
+        self.hovered = None;
+        self.hovered_close = None;
+        was
+    }
+
+    /// Gives a tab a tooltip, shown while the pointer rests on it, or none
+    /// with `None`. Returns `false` if there is no such tab.
+    pub fn set_tab_tooltip(&mut self, index: usize, text: Option<String>) -> bool {
+        match self.extras.get_mut(index) {
+            Some(extra) => {
+                extra.tooltip = text;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The tooltip of a tab, if it has one.
+    pub fn tab_tooltip(&self, index: usize) -> Option<String> {
+        self.extras
+            .get(index)
+            .and_then(|extra| extra.tooltip.clone())
     }
 
     /// Whether a tab widget fills this tab's page with the background.
@@ -540,15 +574,16 @@ impl TabBar {
             .iter()
             .enumerate()
             .map(|(index, size)| {
-                (size.width + self.tab_padding_h * 2.0 + self.close_extra(index))
-                    .max(TAB_MIN_WIDTH)
+                (size.width + self.tab_padding_h * 2.0 + self.close_extra(index)).max(TAB_MIN_WIDTH)
             })
             .fold(TAB_MIN_WIDTH, f32::max)
     }
 
     /// Length of a tab along the strip.
     pub fn tab_main_size(&self, index: usize) -> f32 {
-        let Some(size) = self.measured.get(index) else { return TAB_HEIGHT; };
+        let Some(size) = self.measured.get(index) else {
+            return TAB_HEIGHT;
+        };
         if self.orientation.is_rotated() {
             size.width + self.tab_padding_h * 2.0 + self.close_extra(index)
         } else if self.orientation.is_vertical() {
@@ -559,7 +594,9 @@ impl TabBar {
     }
 
     pub fn total_tabs_main_size(&self) -> f32 {
-        (0..self.measured.len()).map(|i| self.tab_main_size(i)).sum()
+        (0..self.measured.len())
+            .map(|i| self.tab_main_size(i))
+            .sum()
     }
 
     /// Strip size based on already-measured titles.
@@ -593,6 +630,11 @@ impl TabBar {
 }
 
 impl Widget for TabBar {
+    /// The tooltip of the tab under the pointer, if it has one.
+    fn tooltip(&self) -> Option<String> {
+        self.hovered.and_then(|index| self.tab_tooltip(index))
+    }
+
     fn to_json(&self) -> JsonObject {
         let mut json = JsonObject::new();
         let tabs: Vec<Value> = (0..self.titles.len())
@@ -602,6 +644,9 @@ impl Widget for TabBar {
                 tab.insert("closable".into(), self.is_tab_closable(index).into());
                 if let Some(color) = self.tab_background(index) {
                     tab.insert("background".into(), color_to_json(color));
+                }
+                if let Some(text) = self.tab_tooltip(index) {
+                    tab.insert("tooltip".into(), text.into());
                 }
                 Value::Object(tab)
             })
@@ -626,7 +671,11 @@ impl Widget for TabBar {
 
     fn min_size(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         self.measure_titles(&ctx.ui);
-        let first = if self.measured.is_empty() { TAB_HEIGHT } else { self.tab_main_size(0) };
+        let first = if self.measured.is_empty() {
+            TAB_HEIGHT
+        } else {
+            self.tab_main_size(0)
+        };
         if self.orientation.is_rotated() {
             Size::new(self.vertical_strip_thickness(), first.max(TAB_HEIGHT))
         } else if self.orientation.is_vertical() {
@@ -716,7 +765,11 @@ impl Widget for TabBar {
         );
         if let Some(tab) = dragged.and_then(spec) {
             let index = dragged.unwrap_or_default();
-            let selected = if index == self.selected { 0 } else { usize::MAX };
+            let selected = if index == self.selected {
+                0
+            } else {
+                usize::MAX
+            };
             let hovered = (self.hovered == Some(index)).then_some(0);
             theme.draw_tabs(
                 ctx.rasterizer,
