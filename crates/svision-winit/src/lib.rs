@@ -274,6 +274,9 @@ where
     B: WinitBackend,
     F: FnOnce(&Ui) + 'static,
 {
+    // The desktop's font is the default face, so it is set before the
+    // backend makes its rasterizer.
+    svision_desktop::look();
     let event_loop = create_event_loop()?;
     let app = App::<B, F> {
         platform_name: platform_name(&event_loop),
@@ -363,6 +366,9 @@ where
         ui.set_painter_name(backend.name());
         ui.set_size(size);
         ui.set_scale_factor(window.scale_factor() as f32);
+        // The desktop's style, light or dark, and font size, unless the
+        // application sets its own theme in the build.
+        ui.set_theme(svision_desktop::look().theme(window.scale_factor() as f32));
         if let Some(engine) = backend.rasterizer().text_engine() {
             ui.set_text_engine(engine);
         }

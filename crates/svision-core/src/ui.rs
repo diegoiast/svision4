@@ -1103,6 +1103,9 @@ impl Ui {
                 stack.push(*child);
             }
         }
+        if inner.layout_debug {
+            paint_debug_outlines(&inner, rasterizer);
+        }
     }
 
     /// Calls `callback` after `interval`, then every `interval` if `repeats`.
@@ -3368,5 +3371,37 @@ mod tests {
     fn the_type_name_has_no_module_path() {
         let (_, check) = window("x");
         assert_eq!(check.with(|widget| widget.type_name()), Some("Checkbox"));
+    }
+}
+
+/// The layout debug view: an outline around each visible widget, dotted for
+/// layouts and tab widgets (a row or column that turned its `debug` off
+/// gets none), drawn over the widgets as svision3 draws them.
+fn paint_debug_outlines(inner: &UiInner, rasterizer: &mut dyn TextRasterizer) {
+    let Some(root) = inner.root else {
+        return;
+    };
+    let mut stack = vec![root];
+    while let Some(id) = stack.pop() {
+        let Some(node) = inner.nodes.get(&id) else {
+            continue;
+        };
+        if !node.visible {
+            continue;
+        }
+        if let Some(widget) = inner.widgets.get(&id) {
+            let row = widget.find::<crate::Row>();
+            let column = widget.find::<crate::Column>();
+            let tabs = widget.find::<crate::TabWidget>();
+            let shown = row.is_none_or(|row| row.debug_enabled())
+                && column.is_none_or(|column| column.debug_enabled());
+            if shown {
+                let dotted = row.is_some() || column.is_some() || tabs.is_some();
+                crate::theme::draw_debug_outline(&mut *rasterizer, node.rect, dotted);
+            }
+        }
+        for child in node.children.iter().rev() {
+            stack.push(*child);
+        }
     }
 }

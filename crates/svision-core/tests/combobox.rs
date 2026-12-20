@@ -406,7 +406,12 @@ fn the_list_is_a_list_kind_of_menu() {
 #[test]
 fn a_list_is_drawn_as_a_menu_unless_the_theme_says_otherwise() {
     for style in Style::ALL {
-        if style == Style::Windows95 {
+        // A theme says when its lists differ from its menus: its list metrics
+        // or its list background. Only then may they be painted differently.
+        let theme = style.theme(false);
+        let list_is_its_own = theme.list_metrics() != theme.menu_metrics()
+            || theme.list_background() != theme.menu_background();
+        if list_is_its_own {
             continue;
         }
         let list = paint_popup(style, items().kind(MenuKind::List));

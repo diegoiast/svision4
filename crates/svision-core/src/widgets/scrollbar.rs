@@ -12,6 +12,8 @@ pub use crate::theme::Orientation;
 
 // FIXME: hardcoded values, move tp theme
 const DEFAULT_LENGTH: f32 = 100.0;
+/// The thickness before the theme's is set, in `arrange`.
+const INITIAL_THICKNESS: f32 = 16.0;
 const MIN_THUMB_SIZE: f32 = 20.0;
 
 type ChangeHandler = Box<dyn FnMut(f32)>;
@@ -78,7 +80,7 @@ impl ScrollBar {
             step_small: 1.0,
             step_page: 10.0,
             length: DEFAULT_LENGTH,
-            thickness: std::cell::Cell::new(crate::theme::SCROLLBAR_THICKNESS),
+            thickness: std::cell::Cell::new(INITIAL_THICKNESS),
             dragging: false,
             drag_start_mouse: 0.0,
             drag_start_value: 0.0,

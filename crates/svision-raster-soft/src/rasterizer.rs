@@ -13,12 +13,12 @@ use tiny_skia::{
     Pattern, Pixmap, SpreadMode, Stroke, Transform,
 };
 
-use crate::font::{FontdueTextEngine, load_default_font};
+use crate::font::{FaceCache, FontdueTextEngine};
 
 /// tiny-skia + fontdue CPU rasterizer.
 pub struct SoftRasterizer {
     pixmap: Pixmap,
-    font: Option<Rc<Font>>,
+    faces: Option<Rc<FaceCache>>,
     engine: Option<Rc<FontdueTextEngine>>,
     /// The clips pushed, each already cut to the one before.
     clip_stack: Vec<Clip>,
@@ -211,13 +211,13 @@ fn image_pixmap(image: &Image) -> Option<Pixmap> {
 
 impl SoftRasterizer {
     pub fn new() -> Self {
-        let font = load_default_font();
-        let engine = font
+        let faces = FaceCache::new().map(Rc::new);
+        let engine = faces
             .as_ref()
-            .map(|font| Rc::new(FontdueTextEngine::from_font(font.clone())));
+            .map(|faces| Rc::new(FontdueTextEngine::from_faces(faces.clone())));
         Self {
             pixmap: Pixmap::new(1, 1).expect("1x1 pixmap"),
-            font,
+            faces,
             engine,
             clip_stack: Vec::new(),
             clip_mask: None,
@@ -229,10 +229,11 @@ impl SoftRasterizer {
     }
 
     pub fn with_font(font: Rc<Font>) -> Self {
-        let engine = Rc::new(FontdueTextEngine::from_font(font.clone()));
+        let faces = Rc::new(FaceCache::with_base(font));
+        let engine = Rc::new(FontdueTextEngine::from_faces(faces.clone()));
         Self {
             pixmap: Pixmap::new(1, 1).expect("1x1 pixmap"),
-            font: Some(font),
+            faces: Some(faces),
             engine: Some(engine),
             clip_stack: Vec::new(),
             clip_mask: None,
@@ -247,8 +248,14 @@ impl SoftRasterizer {
         &self.pixmap
     }
 
+    /// The default face.
     pub fn font(&self) -> Option<&Font> {
-        self.font.as_deref()
+        self.faces.as_deref().map(FaceCache::base)
+    }
+
+    /// The face `font` asks for (see [`FaceCache::face`]).
+    fn face_for(&self, font: &FontSpec) -> Option<Rc<Font>> {
+        self.faces.as_ref().map(|faces| faces.face(font))
     }
 
     /// Where `bounds` (what a shape may touch) stands against the clip;
@@ -732,8 +739,16 @@ impl Painter for SoftRasterizer {
 }
 
 impl TextRasterizer for SoftRasterizer {
+    fn ascent(&self, font: &FontSpec) -> f32 {
+        let px = font.size.max(1.0);
+        self.face_for(font)
+            .and_then(|face| face.horizontal_line_metrics(px))
+            .map(|metrics| metrics.ascent)
+            .unwrap_or(px * 0.8)
+    }
+
     fn draw_text(&mut self, text: &str, origin: Point, font: &FontSpec, color: Color) {
-        let Some(face) = self.font.clone() else {
+        let Some(face) = self.face_for(font) else {
             return;
         };
         let px = font.size.max(1.0);
@@ -791,7 +806,7 @@ impl TextRasterizer for SoftRasterizer {
             return;
         }
 
-        let Some(face) = self.font.clone() else {
+        let Some(face) = self.face_for(font) else {
             return;
         };
         let px = font.size.max(1.0);

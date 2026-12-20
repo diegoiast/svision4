@@ -93,6 +93,15 @@ pub trait TextRasterizer: Painter {
     /// Draws text with its top-left corner at `origin`.
     fn draw_text(&mut self, text: &str, origin: Point, font: &FontSpec, color: Color);
 
+    /// The distance from the top of a line of `font` to its baseline.
+    /// Backends that know the font's metrics should override this; the
+    /// default is a rough guess.
+    // FIXME: 0.8 of the size is a guess; make this required, so each backend
+    // answers from its font's metrics.
+    fn ascent(&self, font: &FontSpec) -> f32 {
+        font.size * 0.8
+    }
+
     /// Draws text at a baseline point with an explicit orientation.
     ///
     /// Backends with rotated glyph support should override this; the default

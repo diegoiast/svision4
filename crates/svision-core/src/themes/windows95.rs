@@ -94,6 +94,12 @@ impl Windows95Theme {
     }
 
     /// Shared theme infrastructure (palette + base metrics).
+    /// The same theme with its text at `size` pixels.
+    pub const fn with_font_size(self, size: f32) -> Self {
+        Self {
+            base: self.base.with_font_size(size),
+        }
+    }
     pub const fn base(&self) -> &BaseTheme {
         &self.base
     }
@@ -220,6 +226,10 @@ fn thin_edge(rasterizer: &mut dyn TextRasterizer, rect: Rect, light: Color, dark
 }
 
 impl Theme for Windows95Theme {
+    fn font_size(&self) -> f32 {
+        self.base().font_size
+    }
+
     // Menus as Windows 95 drew them (Win32's classic menus, as ReactOS
     // does): the button face, a raised two-pixel edge, the highlight across
     // the whole item in the selection colour, disabled text engraved (white
@@ -898,7 +908,8 @@ impl Theme for Windows95Theme {
         if !label.is_empty() {
             let font = FontSpec::new(self.font_size());
             let text_x = rect.x + side + gap;
-            let text_y = rect.y + (rect.height - label_size.height) / 2.0;
+            let text_y =
+                crate::theme::cap_centred_top(rasterizer, rect.y + rect.height / 2.0, &font);
             let color = if enabled {
                 self.text()
             } else {

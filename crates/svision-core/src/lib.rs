@@ -33,6 +33,7 @@ mod button_state;
 mod clipboard;
 mod color;
 pub mod cursor;
+mod default_font;
 mod event;
 mod geometry;
 pub mod image;
@@ -59,6 +60,7 @@ pub use button_state::{ButtonState, ButtonStateHandler};
 pub use clipboard::{Clipboard, MemoryClipboard};
 pub use color::Color;
 pub use cursor::CursorShape;
+pub use default_font::{DefaultFace, default_face, set_default_face};
 pub use event::{DRAG_THRESHOLD, Event, Key, Modifiers, MouseButton};
 pub use geometry::{Insets, LayoutDirection, Point, Rect, Size};
 pub use image::{Image, ImageCodec, ImageCodecs, ImageError, ImageFilter};
@@ -71,21 +73,21 @@ pub use scroller::Scroller;
 pub use stats::FrameStatistics;
 pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextOrientation, TextRasterizer};
 pub use theme::{
-    BaseTheme, ButtonSpec, CheckState, CheckboxSpec, FrameKind, ImageViewSpec, InputButton,
-    InputButtonKind, MenuBarItemSpec, MenuBarMetrics, MenuItemSpec, MenuMetrics, MnemonicDisplay,
-    Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics, SliderSpec, SpinButtonSpec,
-    StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose, TabOrientation, TabSpec, Theme,
-    ToolBarMetrics, TooltipSpec, button_label_rect, draw_button, draw_check_mark,
+    BaseTheme, ButtonSpec, CheckState, CheckboxSpec, ComboArrowMetrics, FrameKind, ImageViewSpec,
+    InputButton, InputButtonKind, MenuBarItemSpec, MenuBarMetrics, MenuItemSpec, MenuMetrics,
+    MnemonicDisplay, Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics, SliderSpec,
+    SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose, TabOrientation,
+    TabSpec, Theme, ToolBarMetrics, TooltipSpec, button_label_rect, draw_button, draw_check_mark,
     draw_menu_item_text, draw_status_texts, draw_text_with_mnemonic, slider_groove_rect,
     slider_handle_rect,
 };
-pub use themes::Style;
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;
 pub use themes::material::MaterialTheme;
 pub use themes::plasma::PlasmaTheme;
 pub use themes::windows11::Windows11Theme;
 pub use themes::windows95::Windows95Theme;
+pub use themes::{DEFAULT_FONT_SIZE, Style};
 pub use time::{Clock, Duration, Instant, ManualClock, SystemClock};
 pub use tooltip::Tooltip;
 pub use ui::{TimerId, TypedWidgetHandle, Ui, WidgetHandle, WidgetId};

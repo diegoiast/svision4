@@ -85,12 +85,22 @@ impl MacOSTheme {
         }
     }
 
+    /// The same theme with its text at `size` pixels.
+    pub const fn with_font_size(self, size: f32) -> Self {
+        Self {
+            base: self.base.with_font_size(size),
+        }
+    }
     pub const fn base(&self) -> &BaseTheme {
         &self.base
     }
 }
 
 impl Theme for MacOSTheme {
+    fn font_size(&self) -> f32 {
+        self.base().font_size
+    }
+
     // Menus as macOS's. Apple's guidelines: no mnemonics, and context menus
     // show no shortcuts ("show keyboard shortcuts in your app's main menus,
     // not in context menus"). Apple publishes no metrics; these follow
@@ -256,6 +266,14 @@ impl Theme for MacOSTheme {
         rasterizer.fill_round_rect(rect, self.radius(), self.surface());
     }
 
+    fn checkbox_side(&self) -> f32 {
+        18.0
+    }
+
+    fn checkbox_gap(&self) -> f32 {
+        6.0
+    }
+
     fn draw_checkbox(
         &self,
         rasterizer: &mut dyn TextRasterizer,
@@ -341,7 +359,8 @@ impl Theme for MacOSTheme {
         if !label.is_empty() {
             let font = FontSpec::new(self.font_size());
             let text_x = rect.x + side + gap;
-            let text_y = rect.y + (rect.height - label_size.height) / 2.0;
+            let text_y =
+                crate::theme::cap_centred_top(rasterizer, rect.y + rect.height / 2.0, &font);
             let color = if enabled {
                 self.text()
             } else {
@@ -427,7 +446,8 @@ impl Theme for MacOSTheme {
         if !label.is_empty() {
             let font = FontSpec::new(self.font_size());
             let text_x = rect.x + side + gap;
-            let text_y = rect.y + (rect.height - label_size.height) / 2.0;
+            let text_y =
+                crate::theme::cap_centred_top(rasterizer, rect.y + rect.height / 2.0, &font);
             let color = if enabled {
                 self.text()
             } else {

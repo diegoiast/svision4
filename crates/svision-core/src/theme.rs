@@ -1,7 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com
 // SPDX-License-Identifier: MIT
 
-use crate::{Color, FontSpec, Point, Rect, Size, TAB_HEIGHT, TextOrientation};
+use crate::{Color, FontSpec, Insets, Point, Rect, Size, TAB_HEIGHT, TextOrientation};
 
 use crate::button_state::ButtonState;
 use crate::painter::Painter;
@@ -172,6 +172,28 @@ pub struct TooltipSpec<'a> {
     pub font: FontSpec,
     /// The height of one line of text.
     pub line_height: f32,
+}
+
+/// The drop-down arrow of a closed combo box; see
+/// [`Theme::combo_arrow_metrics`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ComboArrowMetrics {
+    /// The room reserved at the right end for the arrow, in pixels.
+    pub width: f32,
+    /// How far the arrow's centre is from the right edge.
+    pub inset: f32,
+    /// How far the arrow's arms reach from its centre, left and right.
+    pub half_width: f32,
+}
+
+impl Default for ComboArrowMetrics {
+    fn default() -> Self {
+        Self {
+            width: 20.0,
+            inset: 16.0,
+            half_width: 5.0,
+        }
+    }
 }
 
 /// How a menu bar lays out its titles; see [`Theme::menubar_metrics`].
@@ -440,10 +462,10 @@ pub fn draw_button<T: Theme + ?Sized>(
             None
         };
         if let Some(tint) = tint {
-            rasterizer.fill_round_rect(rect, theme.radius(), tint);
+            rasterizer.fill_round_rect(rect, theme.button_radius(), tint);
         }
     } else {
-        rasterizer.fill_round_rect(rect, theme.radius(), background);
+        rasterizer.fill_round_rect(rect, theme.button_radius(), background);
         let frame_kind = if spec.primary {
             FrameKind::Default
         } else {
@@ -498,6 +520,24 @@ pub fn button_label_rect<T: Theme + ?Sized>(theme: &T, rect: Rect, spec: &Button
 /// if shown: `mnemonic` is where the letter is from the text's left, and
 /// how wide; `height` the text's. For the labels of buttons, check boxes
 /// and radio buttons ([`ButtonSpec::mnemonic`]).
+
+/// The space between the text of a line input or combo box and its edges:
+/// the same as a push button's, so the fields look as substantial.
+
+/// The top of a line of `font` whose capitals are centred on `centre_y`.
+///
+/// A line's box is taller than its capitals: it has room below the baseline
+/// for descenders, so centring the box puts the capitals low. Capitals are
+/// about 70% of the font size tall, so their centre is 35% above the
+/// baseline.
+pub fn cap_centred_top(rasterizer: &dyn TextRasterizer, centre_y: f32, font: &FontSpec) -> f32 {
+    let baseline = centre_y + font.size * 0.35;
+    baseline - rasterizer.ascent(font)
+}
+
+/// Draws `text` at `origin` (its line's top), underlining the mnemonic at
+/// `mnemonic` (its offset and width). The underline sits just under the
+/// baseline; `height` (the line's height) is not used for that.
 pub fn draw_text_with_mnemonic(
     rasterizer: &mut dyn TextRasterizer,
     text: &str,
@@ -507,9 +547,11 @@ pub fn draw_text_with_mnemonic(
     color: Color,
     mnemonic: Option<(f32, f32)>,
 ) {
+    let _ = height;
     rasterizer.draw_text(text, origin, font, color);
     if let Some((offset, width)) = mnemonic {
-        let underline_y = (origin.y + height - 2.0).round();
+        let baseline = origin.y + rasterizer.ascent(font);
+        let underline_y = (baseline + 2.0).round();
         rasterizer.fill_rect(Rect::new(origin.x + offset, underline_y, width, 1.0), color);
     }
 }
@@ -923,12 +965,24 @@ pub struct RadioButtonSpec<'a> {
 pub struct BaseTheme {
     pub palette: Palette,
     pub radius: f32,
+    /// The size of the theme's text, in pixels: [`Theme::font_size`].
+    pub font_size: f32,
 }
 
 impl BaseTheme {
     /// Creates a base theme with the given palette and corner radius.
     pub const fn new(palette: Palette, radius: f32) -> Self {
-        Self { palette, radius }
+        Self {
+            palette,
+            radius,
+            font_size: 16.0,
+        }
+    }
+
+    /// The same theme with its text at `size` pixels.
+    pub const fn with_font_size(mut self, size: f32) -> Self {
+        self.font_size = size;
+        self
     }
 
     /// The colours of this theme.
@@ -941,9 +995,6 @@ impl BaseTheme {
         self.radius
     }
 }
-
-/// [`Theme::scrollbar_thickness`] unless a theme says otherwise.
-pub(crate) const SCROLLBAR_THICKNESS: f32 = 16.0;
 
 /// The look of the user interface.
 ///
@@ -974,7 +1025,14 @@ pub trait Theme {
     /// corners. Inside a one-pixel line by default.
     fn frame_inside(&self, rect: Rect, kind: FrameKind) -> (Rect, f32) {
         let _ = kind;
-        (rect.inset_all(1.0), (self.radius() - 1.0).max(0.0))
+        let width = self.frame_width();
+        (rect.inset_all(width), (self.radius() - width).max(0.0))
+    }
+
+    /// The width of the outlines of controls, in pixels: their frames,
+    /// checkboxes and menus.
+    fn frame_width(&self) -> f32 {
+        1.0
     }
 
     /// The room the arrow of a button opening a menu takes at its end,
@@ -1001,6 +1059,51 @@ pub trait Theme {
     fn draw_panel(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect);
 
     /// Draws a check box with an optional label to its right.
+    /// The corner radius of a checkbox's box, in pixels.
+    fn checkbox_radius(&self) -> f32 {
+        3.0
+    }
+
+    /// The largest a checkbox's box is drawn, in pixels: its widget reserves
+    /// this much for it.
+    fn checkbox_side(&self) -> f32 {
+        24.0
+    }
+
+    /// The smallest a checkbox's box is drawn, in pixels.
+    fn checkbox_min_side(&self) -> f32 {
+        20.0
+    }
+
+    /// The space between a checkbox's box and its label, in pixels.
+    fn checkbox_gap(&self) -> f32 {
+        8.0
+    }
+
+    /// The space between the text of a line input or combo box and its left
+    /// edge, in pixels: close to the edge, as a list's items are.
+    fn field_text_inset(&self) -> f32 {
+        12.0
+    }
+
+    /// The fill of a checked checkbox, if it has one: its mark is then drawn
+    /// in [`Theme::accent_text`]. None (the default) for a plain box.
+    fn checkbox_checked_fill(&self) -> Option<Color> {
+        None
+    }
+
+    /// The corner radius of a push button, in pixels: [`radius`](Self::radius)
+    /// by default.
+    fn button_radius(&self) -> f32 {
+        self.radius()
+    }
+
+    /// The space around a push button's text. A line input and a combo box
+    /// keep their text this far in too, so they match.
+    fn button_padding(&self) -> Insets {
+        crate::Button::DEFAULT_PADDING
+    }
+
     fn draw_checkbox(
         &self,
         rasterizer: &mut dyn TextRasterizer,
@@ -1024,11 +1127,20 @@ pub trait Theme {
         let pressed = matches!(interaction, ButtonState::ClickedInside);
 
         // Shared checkbox layout used by all themes.
-        let side = rect.height.min(18.0).max(14.0);
+        let side = rect
+            .height
+            .min(self.checkbox_side())
+            .max(self.checkbox_min_side());
         let box_y = rect.y + (rect.height - side) / 2.0;
         let box_rect = Rect::new(rect.x, box_y, side, side);
 
         let border = if focused { self.focus() } else { self.border() };
+        let checked = matches!(state, CheckState::Checked);
+        let checked_fill = if checked && enabled {
+            self.checkbox_checked_fill()
+        } else {
+            None
+        };
         let mut bg = self.surface();
         if enabled {
             if pressed {
@@ -1037,30 +1149,42 @@ pub trait Theme {
                 bg = self.surface_hover();
             }
         }
-        rasterizer.fill_round_rect(box_rect, 3.0, bg);
-        rasterizer.stroke_round_rect(box_rect, 3.0, border, 1.0);
+        if let Some(fill) = checked_fill {
+            bg = if pressed {
+                self.accent_pressed()
+            } else if hovered {
+                self.accent_hover()
+            } else {
+                fill
+            };
+        }
+        // The outline is centred on the inside's edge, so the fill stops at its
+        // middle: none of it shows outside the outline.
+        let width = self.frame_width();
+        let outline = box_rect.inset_all(width / 2.0);
+        let radius = (self.checkbox_radius() - width / 2.0).max(0.0);
+        rasterizer.fill_round_rect(outline, radius, bg);
+        rasterizer.stroke_round_rect(outline, radius, border, width);
 
-        if matches!(state, CheckState::Checked) {
-            let cx = box_rect.x + side * 0.22;
-            let cy = box_rect.y + side * 0.5;
+        if checked {
+            // The mark, as fractions of the box, shrunk towards its middle.
+            const MARK_SCALE: f32 = 0.75;
+            let at = |fx: f32, fy: f32| {
+                Point::new(
+                    box_rect.x + side * (0.5 + (fx - 0.5) * MARK_SCALE),
+                    box_rect.y + side * (0.5 + (fy - 0.5) * MARK_SCALE),
+                )
+            };
             let lw = (1.5_f32).max(side * 0.14);
-            let mark_color = if enabled {
+            let mark_color = if checked_fill.is_some() {
+                self.accent_text()
+            } else if enabled {
                 self.text()
             } else {
                 self.text_muted()
             };
-            rasterizer.draw_line(
-                Point::new(cx, cy),
-                Point::new(cx + side * 0.18, cy + side * 0.2),
-                mark_color,
-                lw,
-            );
-            rasterizer.draw_line(
-                Point::new(cx + side * 0.18, cy + side * 0.2),
-                Point::new(cx + side * 0.55, cy - side * 0.25),
-                mark_color,
-                lw,
-            );
+            rasterizer.draw_line(at(0.22, 0.5), at(0.40, 0.70), mark_color, lw);
+            rasterizer.draw_line(at(0.40, 0.70), at(0.77, 0.25), mark_color, lw);
         } else if partial {
             let gap = side * 0.25;
             let inner = Rect::new(
@@ -1074,8 +1198,8 @@ pub trait Theme {
 
         if !label.is_empty() {
             let font = FontSpec::new(self.font_size());
-            let text_x = rect.x + side + 8.0;
-            let text_y = rect.y + (rect.height - label_size.height) / 2.0;
+            let text_x = rect.x + side + self.checkbox_gap();
+            let text_y = cap_centred_top(rasterizer, rect.y + rect.height / 2.0, &font);
             let color = if enabled {
                 self.text()
             } else {
@@ -1564,6 +1688,11 @@ pub trait Theme {
         MenuBarMetrics::default()
     }
 
+    /// A closed combo box's drop-down arrow ([`ComboArrowMetrics`]).
+    fn combo_arrow_metrics(&self) -> ComboArrowMetrics {
+        ComboArrowMetrics::default()
+    }
+
     /// Draws a menu bar's background filling `rect`: the window's, with a
     /// line under it.
     fn draw_menubar(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
@@ -1818,13 +1947,15 @@ pub trait Theme {
     /// ending a little before the side `buttons` (their rectangles), so text
     /// never runs under them. Longer text scrolls within it.
     fn input_text_rect(&self, rect: Rect, buttons: &[Rect]) -> Rect {
-        const PAD: f32 = 4.0;
+        // Measured from the outer edge, as a combo box's text is, so both
+        // start at the same distance.
+        let pad = self.field_text_inset();
         let inner = rect.inset_all(1.0);
-        let left = inner.x + PAD;
+        let left = rect.x + pad;
         let right = buttons
             .iter()
-            .map(|button| button.x - PAD)
-            .fold(inner.right() - PAD, f32::min);
+            .map(|button| button.x - pad)
+            .fold(rect.right() - pad, f32::min);
         Rect::new(left, inner.y, (right - left).max(0.0), inner.height)
     }
 
@@ -2285,7 +2416,8 @@ pub trait Theme {
         rect: Rect,
         spec: &ComboBoxHeaderSpec<'_>,
     ) {
-        rasterizer.fill_round_rect(rect, self.radius(), self.surface());
+        // Its corners are a push button's: the same fill and frame.
+        rasterizer.fill_round_rect(rect, self.button_radius(), self.surface());
         self.draw_frame(
             rasterizer as &mut dyn Painter,
             rect,
@@ -2299,22 +2431,25 @@ pub trait Theme {
         } else {
             self.text_muted()
         };
-        let x = rect.x + 12.0;
-        let y = rect.y + (rect.height - spec.font.size * 1.25) * 0.5;
+        // The text starts close to the edge, as the list's items do, and its
+        // capitals are centred vertically.
+        let x = rect.x + self.field_text_inset();
+        let y = cap_centred_top(rasterizer, rect.y + rect.height / 2.0, &spec.font);
         rasterizer.draw_text(spec.text, Point::new(x, y), &spec.font, color);
 
-        let chevron_x = rect.right() - 16.0;
+        let arrow = self.combo_arrow_metrics();
+        let chevron_x = rect.right() - arrow.inset;
         let chevron_y = rect.y + rect.height * 0.5;
         let chevron_color = self.text_muted();
         rasterizer.draw_line(
-            Point::new(chevron_x - 5.0, chevron_y - 2.0),
+            Point::new(chevron_x - arrow.half_width, chevron_y - 2.0),
             Point::new(chevron_x, chevron_y + 3.0),
             chevron_color,
             1.5,
         );
         rasterizer.draw_line(
             Point::new(chevron_x, chevron_y + 3.0),
-            Point::new(chevron_x + 5.0, chevron_y - 2.0),
+            Point::new(chevron_x + arrow.half_width, chevron_y - 2.0),
             chevron_color,
             1.5,
         );
@@ -2338,7 +2473,7 @@ pub trait Theme {
     /// How thick scroll bars are: a vertical one's width, a horizontal
     /// one's height. Their arrow buttons are squares this wide.
     fn scrollbar_thickness(&self) -> f32 {
-        SCROLLBAR_THICKNESS
+        16.0
     }
 
     /// Draws a scroll bar.
@@ -2466,11 +2601,6 @@ pub trait Theme {
     ) {
         rasterizer.fill_rect(rect, color);
     }
-
-    /// Draws layout debug bounds (dashed rectangle).
-    fn draw_layout_debug(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
-        draw_dotted_rect(rasterizer, rect, self.border(), 1.0);
-    }
 }
 
 /// A scroll bar arrow as a solid triangle, `rows` pixels deep, centred in
@@ -2507,9 +2637,18 @@ pub(crate) fn draw_scroll_arrow(
 /// This is used for focus indicators on Windows themes, where Windows 95
 /// (zero corner radius) intentionally does not get a dotted frame.
 pub(crate) fn draw_dotted_rect(rasterizer: &mut dyn Painter, rect: Rect, color: Color, width: f32) {
-    let dash = 4.0;
-    let gap = 4.0;
+    draw_dashed_rect(rasterizer, rect, color, width, 4.0, 4.0);
+}
 
+/// Draws a rectangle outline of dashes `dash` long with gaps `gap` long.
+pub(crate) fn draw_dashed_rect(
+    rasterizer: &mut dyn Painter,
+    rect: Rect,
+    color: Color,
+    width: f32,
+    dash: f32,
+    gap: f32,
+) {
     // Top and bottom edges.
     let mut x = rect.x;
     while x < rect.right() {
@@ -2538,6 +2677,18 @@ pub(crate) fn draw_dotted_rect(rasterizer: &mut dyn Painter, rect: Rect, color: 
             width,
         );
         y += dash + gap;
+    }
+}
+
+/// The outline the layout debug view draws around each widget: red, one
+/// pixel. Layouts and tab widgets get a dotted one, other widgets a dashed
+/// one (as svision3's).
+pub(crate) fn draw_debug_outline(rasterizer: &mut dyn Painter, rect: Rect, dotted: bool) {
+    let red = Color::rgb(255, 0, 0);
+    if dotted {
+        draw_dashed_rect(rasterizer, rect, red, 1.0, 2.0, 2.0);
+    } else {
+        draw_dashed_rect(rasterizer, rect, red, 1.0, 8.0, 4.0);
     }
 }
 

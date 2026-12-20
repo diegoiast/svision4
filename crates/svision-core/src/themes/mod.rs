@@ -119,54 +119,64 @@ impl Style {
         }
     }
 
-    /// The theme for this style in the requested appearance.
+    /// The theme for this style in the requested appearance, with its text
+    /// at the default size.
     pub fn theme(self, dark: bool) -> Rc<dyn Theme> {
+        self.theme_sized(dark, DEFAULT_FONT_SIZE)
+    }
+
+    /// The theme for this style in the requested appearance, with its text
+    /// at `font_size` pixels (see [`Theme::font_size`]).
+    pub fn theme_sized(self, dark: bool, font_size: f32) -> Rc<dyn Theme> {
         match self {
             Style::Windows11 => {
                 if dark {
-                    Rc::new(windows11::Windows11Theme::dark())
+                    Rc::new(windows11::Windows11Theme::dark().with_font_size(font_size))
                 } else {
-                    Rc::new(windows11::Windows11Theme::light())
+                    Rc::new(windows11::Windows11Theme::light().with_font_size(font_size))
                 }
             }
             Style::Windows95 => {
                 if dark {
-                    Rc::new(windows95::Windows95Theme::dark())
+                    Rc::new(windows95::Windows95Theme::dark().with_font_size(font_size))
                 } else {
-                    Rc::new(windows95::Windows95Theme::light())
+                    Rc::new(windows95::Windows95Theme::light().with_font_size(font_size))
                 }
             }
             Style::Plasma => {
                 if dark {
-                    Rc::new(plasma::PlasmaTheme::dark())
+                    Rc::new(plasma::PlasmaTheme::dark().with_font_size(font_size))
                 } else {
-                    Rc::new(plasma::PlasmaTheme::light())
+                    Rc::new(plasma::PlasmaTheme::light().with_font_size(font_size))
                 }
             }
             Style::Gnome => {
                 if dark {
-                    Rc::new(gnome::GnomeTheme::dark())
+                    Rc::new(gnome::GnomeTheme::dark().with_font_size(font_size))
                 } else {
-                    Rc::new(gnome::GnomeTheme::light())
+                    Rc::new(gnome::GnomeTheme::light().with_font_size(font_size))
                 }
             }
             Style::MacOS => {
                 if dark {
-                    Rc::new(macos::MacOSTheme::dark())
+                    Rc::new(macos::MacOSTheme::dark().with_font_size(font_size))
                 } else {
-                    Rc::new(macos::MacOSTheme::light())
+                    Rc::new(macos::MacOSTheme::light().with_font_size(font_size))
                 }
             }
             Style::Material => {
                 if dark {
-                    Rc::new(material::MaterialTheme::dark())
+                    Rc::new(material::MaterialTheme::dark().with_font_size(font_size))
                 } else {
-                    Rc::new(material::MaterialTheme::light())
+                    Rc::new(material::MaterialTheme::light().with_font_size(font_size))
                 }
             }
         }
     }
 }
+
+/// The text size of the themes, in pixels, when none is given.
+pub const DEFAULT_FONT_SIZE: f32 = 16.0;
 
 /// The theme used when none is requested: Plasma, light.
 pub fn default_theme() -> Rc<dyn Theme> {

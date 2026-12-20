@@ -8,5 +8,5 @@
 mod font;
 mod rasterizer;
 
-pub use font::{FontdueTextEngine, load_default_font};
+pub use font::{FaceCache, FontdueTextEngine, load_default_font, load_face, load_font_family};
 pub use rasterizer::SoftRasterizer;

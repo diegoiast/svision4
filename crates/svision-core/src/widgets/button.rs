@@ -58,7 +58,9 @@ pub struct Button {
     bold: bool,
     min_width: f32,
     min_height: f32,
-    padding: Insets,
+    /// The padding the program gave; `None` for the theme's
+    /// ([`Theme::button_padding`](crate::Theme::button_padding)).
+    padding: Option<Insets>,
     primary: bool,
     flat: bool,
     toggle: bool,
@@ -102,7 +104,7 @@ impl Button {
             button.min_height = height;
         }
         if let Some(padding) = json.get_insets("padding") {
-            button.padding = padding;
+            button.padding = Some(padding);
         }
         if let Some(primary) = json.get_bool("primary") {
             button.primary = primary;
@@ -142,6 +144,13 @@ impl Button {
     /// says otherwise.
     pub const DEFAULT_MIN_HEIGHT: f32 = 36.0;
 
+    /// The height of a control in a row with push buttons, for text of
+    /// `text_height`: a button's height, so the controls match. Combo boxes
+    /// and line inputs use it too.
+    pub(crate) fn standard_height(text_height: f32, padding: Insets) -> f32 {
+        (text_height + padding.vertical()).max(Self::DEFAULT_MIN_HEIGHT)
+    }
+
     /// The space around a push button's text, unless
     /// [`padding`](Self::padding) says otherwise.
     pub const DEFAULT_PADDING: Insets = Insets::symmetric(18.0, 10.0);
@@ -153,7 +162,7 @@ impl Button {
             bold: false,
             min_width: 0.0,
             min_height: Self::DEFAULT_MIN_HEIGHT,
-            padding: Self::DEFAULT_PADDING,
+            padding: None,
             primary: false,
             flat: false,
             toggle: false,
@@ -254,13 +263,13 @@ impl Button {
     }
 
     pub fn padding(mut self, padding: f32) -> Self {
-        self.padding = Insets::all(padding);
+        self.padding = Some(Insets::all(padding));
         self
     }
 
     /// The space around the text, on each side.
     pub fn set_padding(&mut self, padding: Insets) {
-        self.padding = padding;
+        self.padding = Some(padding);
     }
 
     /// The least height; [`DEFAULT_MIN_HEIGHT`](Self::DEFAULT_MIN_HEIGHT)
@@ -530,8 +539,8 @@ impl Button {
 }
 
 impl Widget for Button {
-    fn padding(&self, _theme: &dyn crate::Theme) -> Insets {
-        self.padding
+    fn padding(&self, theme: &dyn crate::Theme) -> Insets {
+        self.padding.unwrap_or_else(|| theme.button_padding())
     }
 
     fn to_json(&self) -> JsonObject {
@@ -543,7 +552,9 @@ impl Widget for Button {
         json.insert("bold".into(), self.bold.into());
         json.insert("min_width".into(), f32_to_json(self.min_width));
         json.insert("min_height".into(), f32_to_json(self.min_height));
-        json.insert("padding".into(), insets_to_json(self.padding));
+        if let Some(padding) = self.padding {
+            json.insert("padding".into(), insets_to_json(padding));
+        }
         json.insert("primary".into(), self.primary.into());
         json.insert("flat".into(), self.flat.into());
         json.insert("toggle".into(), self.toggle.into());
@@ -582,9 +593,10 @@ impl Widget for Button {
         } else {
             0.0
         };
+        let padding = self.padding.unwrap_or_else(|| theme.button_padding());
         Size::new(
-            (text.width + self.padding.horizontal() + indicator).max(self.min_width),
-            (text.height + self.padding.vertical()).max(self.min_height),
+            (text.width + padding.horizontal() + indicator).max(self.min_width),
+            (text.height + padding.vertical()).max(self.min_height),
         )
     }
 

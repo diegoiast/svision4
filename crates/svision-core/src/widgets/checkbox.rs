@@ -172,8 +172,8 @@ impl Widget for Checkbox {
     }
 
     fn measure(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
-        // Square side: smaller than full height, min 24px.
-        let gap = 4.0;
+        // The box and the gap the theme draws them with: the label never
+        // starts past the room reserved for the box.
         let theme = ctx.theme();
         let font = FontSpec::new(theme.font_size());
         let text_size = if self.label.is_empty() {
@@ -181,8 +181,13 @@ impl Widget for Checkbox {
         } else {
             ctx.measure_text(&self.shown_label().0, &font)
         };
-        let side = (text_size.height * 0.6).max(24.0);
         self.measured = text_size;
+        let side = theme.checkbox_side();
+        let gap = if self.label.is_empty() {
+            0.0
+        } else {
+            theme.checkbox_gap()
+        };
         Size::new(side + gap + text_size.width, side.max(text_size.height))
     }
 

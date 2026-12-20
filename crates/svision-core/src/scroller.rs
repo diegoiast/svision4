@@ -23,6 +23,8 @@ use crate::{
 
 /// How far one notch of the wheel scrolls, by default.
 const LINE_STEP: f32 = 40.0;
+/// The thickness before the theme's is set, in `arrange`.
+const INITIAL_THICKNESS: f32 = 16.0;
 
 /// The scroll position and scroll bars of a widget's content.
 pub struct Scroller {
@@ -64,7 +66,7 @@ impl Scroller {
             held: None,
             hovered: None,
             line_step: LINE_STEP,
-            thickness: crate::theme::SCROLLBAR_THICKNESS,
+            thickness: INITIAL_THICKNESS,
         }
     }
 

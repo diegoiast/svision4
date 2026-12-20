@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{
-    Color, FontSpec, Point, Rect, Size,
-    button_state::ButtonState,
+    Color, FontSpec, Insets, Point, Rect, Size,
     painter::Painter,
     text::TextRasterizer,
     theme::{
@@ -60,6 +59,16 @@ pub const DARK_PALETTE: Palette = Palette {
 
 pub const RADIUS: f32 = 6.0;
 
+/// The corner radius of Breeze's push buttons, combo boxes and their frames:
+/// one value for all of them.
+/// A push button's padding left and right, in pixels; tool buttons use it too.
+const BUTTON_SIDE_PADDING: f32 = 26.0;
+
+const CONTROL_RADIUS: f32 = 14.0;
+
+/// The corner radius of Breeze's checkboxes.
+const CHECKBOX_RADIUS: f32 = 8.0;
+
 /// KDE Plasma 6-like theme.
 #[derive(Clone, Copy, Debug)]
 pub struct PlasmaTheme {
@@ -82,6 +91,12 @@ impl PlasmaTheme {
             base: BaseTheme::new(palette, RADIUS),
         }
     }
+    /// The same theme with its text at `size` pixels.
+    pub const fn with_font_size(self, size: f32) -> Self {
+        Self {
+            base: self.base.with_font_size(size),
+        }
+    }
     pub const fn base(&self) -> &BaseTheme {
         &self.base
     }
@@ -96,6 +111,10 @@ const MENU_ITEM_MARGIN: Size = Size::new(3.0, 2.0);
 const MENU_RADIUS: f32 = 6.0;
 
 impl Theme for PlasmaTheme {
+    fn font_size(&self) -> f32 {
+        self.base().font_size
+    }
+
     /// Breeze: the highlighted item's text is the pressed text colour, dark
     /// on the light palette, rather than the accent's white.
     fn menu_highlight_text(&self) -> Color {
@@ -115,15 +134,27 @@ impl Theme for PlasmaTheme {
     /// opaque, so the corners are filled with the window's background, the
     /// colour a menu sits on.
     fn draw_menu_frame(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        // The outline is centred on the edge of its inside, so it stays within
+        // the rectangle; the fill stops at the outline's middle, so none of it
+        // shows outside the outline.
+        let width = self.frame_width();
+        let outline = rect.inset_all(width / 2.0);
         rasterizer.fill_rect(rect, self.background());
-        rasterizer.fill_round_rect(rect, MENU_RADIUS, self.menu_background());
-        let outline = Rect::new(
-            rect.x + 0.5,
-            rect.y + 0.5,
-            rect.width - 1.0,
-            rect.height - 1.0,
-        );
-        rasterizer.stroke_round_rect(outline, MENU_RADIUS, self.menu_border(), 1.0);
+        rasterizer.fill_round_rect(outline, MENU_RADIUS, self.menu_background());
+        rasterizer.stroke_round_rect(outline, MENU_RADIUS, self.menu_border(), width);
+    }
+
+    /// Breeze: a combo box's list has its items at its edge: no gap between
+    /// the frame and the highlights, and the text close to the highlight's
+    /// start.
+    fn list_metrics(&self) -> MenuMetrics {
+        let width = self.frame_width();
+        MenuMetrics {
+            padding: Size::new(width, width),
+            item_margin: Size::ZERO,
+            item_padding: Size::new(8.0, 5.0),
+            ..self.menu_metrics()
+        }
     }
 
     /// Breeze: a title's highlight is rounded like a menu item's, with more
@@ -133,7 +164,7 @@ impl Theme for PlasmaTheme {
         let base = MenuBarMetrics::default();
         MenuBarMetrics {
             padding: base.padding,
-            item_padding: Size::new(12.0, 12.0),
+            item_padding: Size::new(12.0, 11.0),
             item_radius: MENU_ITEM_RADIUS,
             ..base
         }
@@ -182,15 +213,20 @@ impl Theme for PlasmaTheme {
     /// Breeze's (`breezemetrics.h`): tool buttons 6 px around their text
     /// (`ToolButton_MarginWidth`) and the space Qt adds on either side, as
     /// tall as push buttons; the bar 6 px around its items
-    /// (`ToolBar_ItemMargin`) with none between them
-    /// (`ToolBar_ItemSpacing`); separators 8 px wide
+    /// (`ToolBar_ItemMargin`), and 2 px between them as svision3's toolbar
+    /// has (Breeze has none: `ToolBar_ItemSpacing`); separators 8 px wide
     /// (`ToolBar_SeparatorWidth`).
     fn toolbar_metrics(&self) -> ToolBarMetrics {
         ToolBarMetrics {
-            padding: Size::new(6.0, 6.0),
-            spacing: 0.0,
+            padding: Size::new(6.0, 0.0),
+            // svision3's toolbar: 2 px between items.
+            spacing: 2.0,
             // Breeze's 6 px across; as tall as push buttons.
-            button_padding: Size::new(6.0, crate::Button::DEFAULT_PADDING.top),
+            // The same sides as a push button's, so the two line up.
+            button_padding: Size::new(
+                BUTTON_SIDE_PADDING,
+                crate::Button::DEFAULT_PADDING.top + 1.0,
+            ),
             button_text_spaces: true,
             button_min_height: crate::Button::DEFAULT_MIN_HEIGHT,
             separator_width: 8.0,
@@ -229,13 +265,55 @@ impl Theme for PlasmaTheme {
         crate::theme::draw_button(self, rasterizer, rect, &push);
     }
 
-    fn draw_frame(&self, painter: &mut dyn Painter, rect: Rect, _kind: FrameKind, focused: bool) {
+    // Breeze draws the menu bar and the toolbar without lines: no edge line
+    // under them, and no separator lines between toolbar items.
+    fn draw_menubar(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        rasterizer.fill_rect(rect, self.background());
+    }
+
+    fn draw_toolbar(&self, _rasterizer: &mut dyn TextRasterizer, _rect: Rect) {}
+
+    /// Breeze's checkboxes have the frame's corners, not the square ones of
+    /// the default.
+    fn checkbox_radius(&self) -> f32 {
+        CHECKBOX_RADIUS
+    }
+
+    /// A checked box is filled with the accent colour.
+    fn checkbox_checked_fill(&self) -> Option<Color> {
+        Some(self.accent())
+    }
+
+    /// Breeze's frames and outlines are two pixels wide.
+    fn frame_width(&self) -> f32 {
+        2.0
+    }
+
+    /// Breeze's push buttons are rounder than its frames.
+    fn button_radius(&self) -> f32 {
+        CONTROL_RADIUS
+    }
+
+    /// Breeze's push buttons are wider at the sides than the default.
+    fn button_padding(&self) -> Insets {
+        Insets::symmetric(BUTTON_SIDE_PADDING, 10.0)
+    }
+
+    fn draw_toolbar_separator(&self, _rasterizer: &mut dyn TextRasterizer, _rect: Rect) {}
+
+    fn draw_frame(&self, painter: &mut dyn Painter, rect: Rect, kind: FrameKind, focused: bool) {
         let color = if focused {
             self.focus()
         } else {
             self.palette().frame
         };
-        painter.stroke_round_rect(rect, self.radius(), color, 1.0);
+        let radius = match kind {
+            FrameKind::Default => CONTROL_RADIUS,
+            FrameKind::Normal => self.radius(),
+        };
+        // A focused frame is drawn thinner: its colour already marks it.
+        let width = if focused { 1.0 } else { self.frame_width() };
+        painter.stroke_round_rect(rect, radius, color, width);
     }
 
     fn tab_indicator_weight(&self) -> Option<f32> {
@@ -258,54 +336,43 @@ impl Theme for PlasmaTheme {
             label_size,
             checked,
             enabled,
-            interaction,
             focused,
+            ..
         } = *spec;
         let gap = 8.0;
         let side = rect.height.min(rect.width).min(24.0);
         let outer = Rect::new(rect.x, rect.y + (rect.height - side) / 2.0, side, side);
-        let pad = side * 0.30;
-        let inner = Rect::new(
-            rect.x + pad,
-            rect.y + (rect.height - side) / 2.0 + pad,
-            side - pad * 2.0,
-            side - pad * 2.0,
-        );
 
-        let outer_color = if !enabled {
-            self.border()
-        } else if checked
-            || matches!(
-                interaction,
-                ButtonState::Hovered | ButtonState::ClickedInside
-            )
-        {
+        // A silver ring like a button's border, a white centre, and a black dot
+        // in the centre when selected.
+        rasterizer.fill_ellipse(outer, self.border());
+        let width = self.frame_width();
+        let centre = outer.inset_all(width);
+        // A selected radio's centre is the blue of a checked checkbox.
+        let centre_color = if checked && enabled {
             self.accent()
+        } else if enabled {
+            Color::rgb(255, 255, 255)
         } else {
-            self.border()
-        };
-        rasterizer.fill_ellipse(outer, outer_color);
-        let inner_bg = if !enabled {
             self.surface()
-        } else if checked {
-            match interaction {
-                ButtonState::ClickedInside => self.accent_pressed(),
-                ButtonState::Hovered => self.accent_hover(),
-                _ => self.accent(),
-            }
-        } else {
-            match interaction {
-                ButtonState::ClickedInside => self.surface_pressed(),
-                ButtonState::Hovered => self.surface_hover(),
-                _ => self.surface(),
-            }
         };
-        rasterizer.fill_ellipse(inner, inner_bg);
+        rasterizer.fill_ellipse(centre, centre_color);
+        if checked {
+            let dot = side * 0.40;
+            let dot_rect = Rect::new(
+                outer.x + (side - dot) / 2.0,
+                outer.y + (side - dot) / 2.0,
+                dot,
+                dot,
+            );
+            rasterizer.fill_ellipse(dot_rect, Color::rgb(0, 0, 0));
+        }
 
         if !label.is_empty() {
             let font = FontSpec::new(self.font_size());
             let text_x = rect.x + side + gap;
-            let text_y = rect.y + (rect.height - label_size.height) / 2.0;
+            let text_y =
+                crate::theme::cap_centred_top(rasterizer, rect.y + rect.height / 2.0, &font);
             let color = if enabled {
                 self.text()
             } else {

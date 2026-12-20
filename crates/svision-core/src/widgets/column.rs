@@ -334,10 +334,6 @@ impl Widget for Column {
             ctx.theme
                 .draw_container_background(&mut *ctx.rasterizer, ctx.bounds, color);
         }
-        if self.debug && ctx.state.layout_debug {
-            ctx.theme
-                .draw_layout_debug(&mut *ctx.rasterizer, ctx.bounds);
-        }
     }
 
     impl_widget_any!();

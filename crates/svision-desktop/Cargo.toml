@@ -1,0 +1,10 @@
+[package]
+name = "svision-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Reads the desktop's look (theme, light or dark, fonts) for svision4 apps"
+
+[dependencies]
+svision-core.workspace = true

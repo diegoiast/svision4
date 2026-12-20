@@ -10,6 +10,7 @@ svision-core.workspace = true
 svision-raster-soft.workspace = true
 svision-winit.workspace = true
 svision-backend-softbuffer.workspace = true
+svision-desktop.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 svision-image = { workspace = true, features = ["png", "jpeg"] }

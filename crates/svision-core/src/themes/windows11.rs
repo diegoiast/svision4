@@ -90,6 +90,12 @@ impl Windows11Theme {
     }
 
     /// Shared theme infrastructure (palette + base metrics).
+    /// The same theme with its text at `size` pixels.
+    pub const fn with_font_size(self, size: f32) -> Self {
+        Self {
+            base: self.base.with_font_size(size),
+        }
+    }
     pub const fn base(&self) -> &BaseTheme {
         &self.base
     }
@@ -110,6 +116,10 @@ impl Windows11Theme {
 }
 
 impl Theme for Windows11Theme {
+    fn font_size(&self) -> f32 {
+        self.base().font_size
+    }
+
     // Menus as WinUI's MenuFlyout: items 32px tall, 4px and 2px of margin,
     // 11px at the sides, 4px corners, hovered by black at 3.5% (white at 6%
     // in the dark) with the text keeping its colour; shortcuts right
@@ -347,7 +357,8 @@ impl Theme for Windows11Theme {
         if !label.is_empty() {
             let font = FontSpec::new(self.font_size());
             let text_x = rect.x + side + gap;
-            let text_y = rect.y + (rect.height - label_size.height) / 2.0;
+            let text_y =
+                crate::theme::cap_centred_top(rasterizer, rect.y + rect.height / 2.0, &font);
             let color = if enabled {
                 self.text()
             } else {

@@ -1,6 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use super::button::Button;
 use crate::json::{JsonName, JsonObject, JsonRead, WidgetLoader, f32_to_json};
 use std::{borrow::Cow, ops::Range, time::Duration};
 
@@ -1452,10 +1453,11 @@ impl Widget for Input {
         let font = self.font(theme.font_size());
         let size = ctx.measure_text(&self.display_text(theme.as_ref()), &font);
         let reserve = self.buttons_reserve(theme.as_ref());
-        let height = (size.height + 8.0)
-            .max(36.0)
-            .max(theme.input_button_size() + 8.0);
-        Size::new((size.width + 8.0 + reserve).max(120.0 + reserve), height)
+        let padding = theme.button_padding();
+        let height =
+            Button::standard_height(size.height, padding).max(theme.input_button_size() + 8.0);
+        let side = 2.0 * theme.field_text_inset();
+        Size::new((size.width + side + reserve).max(120.0 + reserve), height)
     }
 
     fn paint(&self, ctx: &mut PaintCtx) {

@@ -1,6 +1,7 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
+use super::button::Button;
 use crate::json::{JsonObject, JsonRead, WidgetLoader, f32_to_json};
 use std::{cell::Cell, rc::Rc};
 
@@ -12,7 +13,6 @@ use crate::{
 };
 
 // FIXME: hardcoded values, should move to the theme
-const HEADER_HEIGHT: f32 = 36.0;
 
 type ChangeHandler = Box<dyn FnMut(usize, &mut EventCtx)>;
 
@@ -237,13 +237,17 @@ impl Widget for ComboBox {
         let text_width = items
             .chain([ctx.measure_text(placeholder, &font).width])
             .fold(0.0, f32::max);
-        let width = (text_width + 12.0 + 12.0 + 20.0).max(self.min_width);
+        // The text with the field's padding on each side, and the arrow.
+        let padding = theme.button_padding();
+        let arrow = theme.combo_arrow_metrics();
+        let width = (text_width + 2.0 * padding.left + arrow.width).max(self.min_width);
+        let height = Button::standard_height(ctx.measure_text("Ag", &font).height, padding);
         let width = if available.width.is_finite() {
             width.min(available.width).max(0.0)
         } else {
             width
         };
-        Size::new(width, HEADER_HEIGHT)
+        Size::new(width, height)
     }
 
     fn paint(&self, ctx: &mut PaintCtx) {

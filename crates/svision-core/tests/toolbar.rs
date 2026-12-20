@@ -263,7 +263,7 @@ fn plasma_tool_buttons_get_a_space_either_side_as_qt_does() {
 }
 
 #[test]
-fn plasma_tool_buttons_are_as_tall_as_push_buttons() {
+fn plasma_tool_buttons_are_two_pixels_taller_than_push_buttons() {
     let ui = Ui::new();
     ui.set_theme(Style::Plasma.theme(false));
     ui.set_size(Size::new(500.0, 300.0));
@@ -275,8 +275,13 @@ fn plasma_tool_buttons_are_as_tall_as_push_buttons() {
     ui.layout();
     let tall = push.bounds().height;
     assert!(tall >= Button::DEFAULT_MIN_HEIGHT);
-    assert_eq!(ok.bounds().height, tall);
-    assert_eq!(separator.bounds().height, tall);
-    let padding = ui.theme().toolbar_metrics().padding.height;
-    assert_eq!(bar.bounds().height, tall + 2.0 * padding);
+    // A tool button is as tall as a push button, plus the difference between
+    // the toolbar's button padding and the push button's, above and below.
+    let theme = ui.theme();
+    let extra = theme.toolbar_metrics().button_padding.height - theme.button_padding().top;
+    let tool = tall + 2.0 * extra;
+    assert_eq!(ok.bounds().height, tool);
+    assert_eq!(separator.bounds().height, tool);
+    let padding = theme.toolbar_metrics().padding.height;
+    assert_eq!(bar.bounds().height, tool + 2.0 * padding);
 }

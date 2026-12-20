@@ -1377,9 +1377,17 @@ dependencies = [
  "svision-backend-gdiplus",
  "svision-backend-softbuffer",
  "svision-core",
+ "svision-desktop",
  "svision-image",
  "svision-raster-soft",
  "svision-winit",
+]
+
+[[package]]
+name = "svision-desktop"
+version = "0.0.1"
+dependencies = [
+ "svision-core",
 ]
 
 [[package]]
@@ -1417,6 +1425,7 @@ dependencies = [
  "arboard",
  "smithay-clipboard",
  "svision-core",
+ "svision-desktop",
  "winit",
 ]
 

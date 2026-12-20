@@ -8,6 +8,7 @@ use std::{
 
 use svision_backend_softbuffer::SoftbufferBackend;
 use svision_core::prelude::*;
+use svision_desktop::DesktopLook;
 use svision_winit::{WindowConfig, run};
 
 const TITLE: &str = "svision4 - legacy demo port";
@@ -35,6 +36,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// `--export file.json`: builds the window without showing it, with the
 /// fonts it would show, and writes it as JSON.
 fn export_offscreen(path: &Path) -> Result<(), Box<dyn Error>> {
+    // `run` detects the desktop; this path does not go through it.
+    svision_desktop::look();
     let ui = Ui::new();
     if let Some(engine) = svision_raster_soft::SoftRasterizer::new().text_engine() {
         ui.set_text_engine(engine);
@@ -97,11 +100,13 @@ fn add_image_codecs(ui: &Ui) {
 }
 
 fn build(ui: &Ui) -> Rc<ThemeControls> {
+    let desktop = svision_desktop::look();
     add_image_codecs(ui);
     let root = ui.set_root(Column::new().spacing(0.0).padding(0.0).margin(0.0));
 
     build_menu_bar(ui, &root);
-    let themes = ThemeControls::new(ui);
+    let themes = ThemeControls::new(ui, desktop);
+    themes.apply();
     // On the toolbar and on the main tab's auto repeat button; F4 anywhere
     // in the window, as in the legacy demo.
     let count = Action::new("Increase count", "demo.count")
@@ -186,7 +191,7 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
     let exporting = themes.clone();
     ui.add_child(
         &bottom,
-        Button::new("Export to JSON").on_click(move |ctx| {
+        Button::new("Export JSON").on_click(move |ctx| {
             let themes = exporting.clone();
             // After the click: the button is out of the tree while it runs.
             ctx.ui().defer(move |ui| {
@@ -213,6 +218,7 @@ struct ThemeControls {
     ui: Ui,
     style: Cell<Style>,
     dark: Cell<bool>,
+    font_size: Cell<f32>,
     // Plain handles: editing the control busy calling back (out of the
     // tree while it does) does nothing, where a typed handle would panic.
     combos: RefCell<Vec<WidgetHandle>>,
@@ -221,11 +227,14 @@ struct ThemeControls {
 }
 
 impl ThemeControls {
-    fn new(ui: &Ui) -> Rc<Self> {
+    /// Starts from the desktop's look; what it does not name is Material,
+    /// light, and the themes' own text size.
+    fn new(ui: &Ui, desktop: &DesktopLook) -> Rc<Self> {
         Rc::new(Self {
             ui: ui.clone(),
-            style: Cell::new(Style::Plasma),
-            dark: Cell::new(false),
+            style: Cell::new(desktop.style_or(Style::Material)),
+            dark: Cell::new(desktop.dark.unwrap_or(false)),
+            font_size: Cell::new(desktop.font_size(ui.scale_factor())),
             combos: RefCell::default(),
             light_boxes: RefCell::default(),
             schemes: RefCell::default(),
@@ -255,7 +264,8 @@ impl ThemeControls {
     /// shows it already).
     fn apply(&self) {
         let dark = self.dark.get();
-        self.ui.set_theme(self.style.get().theme(dark));
+        self.ui
+            .set_theme(self.style.get().theme_sized(dark, self.font_size.get()));
         let index = self.style_index();
         for combo in self.combos.borrow().iter() {
             combo.edit(|combo: &mut ComboBox| combo.set_selected(Some(index)));
@@ -484,10 +494,8 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, incr
             }),
     );
 
-    ui.add_child(&tab, Label::new("Theme style").muted());
     themes.add_combo(ui, &tab);
 
-    ui.add_child(&tab, Label::new("Color scheme").muted());
     let on_scheme = themes.clone();
     let scheme = ui.add_child(
         &tab,
