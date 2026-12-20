@@ -366,6 +366,11 @@ where
         ui.set_painter_name(backend.name());
         ui.set_size(size);
         ui.set_scale_factor(window.scale_factor() as f32);
+        // Icons: the application's icon folders, then the desktop's icon
+        // theme; the SVG files they are.
+        ui.image_codecs()
+            .add(std::rc::Rc::new(svision_image::SvgCodec));
+        ui.set_icon_finder(Some(std::rc::Rc::new(svision_desktop::find_icon)));
         // The desktop's style, light or dark, and font size, unless the
         // application sets its own theme in the build.
         ui.set_theme(svision_desktop::look().theme(window.scale_factor() as f32));

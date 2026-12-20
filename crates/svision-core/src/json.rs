@@ -394,6 +394,9 @@ pub fn action_to_json(action: &Action) -> Value {
     if let Some(tooltip) = action.tooltip_text() {
         json.insert("tooltip".into(), tooltip.into());
     }
+    if let Some(icon) = action.icon_name() {
+        json.insert("icon".into(), icon.into());
+    }
     let shortcuts: Vec<String> = action
         .shortcut_list()
         .iter()
@@ -564,6 +567,9 @@ impl WidgetLoader {
         let mut action = Action::new(title, id);
         if let Some(tooltip) = object.get_str("tooltip") {
             action = action.tooltip(tooltip);
+        }
+        if let Some(icon) = object.get_str("icon") {
+            action = action.icon(icon);
         }
         let mut shortcuts = Vec::new();
         for text in object.get_strings("shortcuts").unwrap_or_default() {

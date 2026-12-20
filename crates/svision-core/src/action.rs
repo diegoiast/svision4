@@ -302,6 +302,8 @@ impl Slot {
 struct State {
     title: String,
     tooltip: Option<String>,
+    /// The icon's name in the icon theme (`icons::actions`), or any name.
+    icon: Option<String>,
     shortcuts: Vec<Shortcut>,
     enabled: bool,
     /// `None`: not checkable; else whether it is checked.
@@ -357,6 +359,7 @@ impl Action {
                 callbacks: Vec::new(),
                 next_callback: 1,
                 triggers: 0,
+                icon: None,
             })),
         }
     }
@@ -484,6 +487,22 @@ impl Action {
 
     pub fn set_tooltip(&self, tooltip: impl Into<String>) {
         self.state.borrow_mut().tooltip = Some(tooltip.into());
+    }
+
+    /// Names the action's icon, in the icon theme: a name from
+    /// [`icons`](crate::icons), or any other.
+    pub fn icon(self, name: impl Into<String>) -> Self {
+        self.set_icon(name);
+        self
+    }
+
+    pub fn set_icon(&self, name: impl Into<String>) {
+        self.state.borrow_mut().icon = Some(name.into());
+    }
+
+    /// The icon's name, as given.
+    pub fn icon_name(&self) -> Option<String> {
+        self.state.borrow().icon.clone()
     }
 
     /// Adds a shortcut. The first is the one menus show.

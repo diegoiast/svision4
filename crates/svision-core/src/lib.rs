@@ -36,6 +36,7 @@ pub mod cursor;
 mod default_font;
 mod event;
 mod geometry;
+pub mod icons;
 pub mod image;
 pub mod inspector;
 pub mod json;
@@ -90,7 +91,7 @@ pub use themes::windows95::Windows95Theme;
 pub use themes::{DEFAULT_FONT_SIZE, Style};
 pub use time::{Clock, Duration, Instant, ManualClock, SystemClock};
 pub use tooltip::Tooltip;
-pub use ui::{TimerId, TypedWidgetHandle, Ui, WidgetHandle, WidgetId};
+pub use ui::{IconFinder, TimerId, TypedWidgetHandle, Ui, WidgetHandle, WidgetId};
 pub use undo::{UndoCommand, UndoStack};
 pub use widget::{
     ArrangeCtx, CursorCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget,

@@ -134,6 +134,7 @@ impl ToolButton {
             .flat(true)
             .takes_focus(false)
             .min_height(0.0)
+            .toolbar_icon(true)
             .action(action.clone());
         Self { button, action }
     }

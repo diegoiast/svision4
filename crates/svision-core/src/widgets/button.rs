@@ -58,6 +58,10 @@ pub struct Button {
     bold: bool,
     min_width: f32,
     min_height: f32,
+    /// Whether its icon is a toolbar's, the bigger size.
+    toolbar_icon: bool,
+    /// The icon's name, when it is not the action's ([`Button::icon`]).
+    icon: Option<String>,
     /// The padding the program gave; `None` for the theme's
     /// ([`Theme::button_padding`](crate::Theme::button_padding)).
     padding: Option<Insets>,
@@ -132,6 +136,9 @@ impl Button {
         }
         button.set_action(json.get("action").and_then(|action| loader.action(action)));
         button.set_menu(json.get("menu").map(|menu| loader.menu(menu)));
+        if let Some(icon) = json.get_str("icon") {
+            button.icon = Some(icon.to_string());
+        }
         button
     }
 
@@ -162,6 +169,8 @@ impl Button {
             bold: false,
             min_width: 0.0,
             min_height: Self::DEFAULT_MIN_HEIGHT,
+            toolbar_icon: false,
+            icon: None,
             padding: None,
             primary: false,
             flat: false,
@@ -272,6 +281,27 @@ impl Button {
         self.padding = Some(padding);
     }
 
+    /// Makes the icon a toolbar's, at the theme's toolbar icon size.
+    pub(crate) fn toolbar_icon(mut self, enabled: bool) -> Self {
+        self.toolbar_icon = enabled;
+        self
+    }
+
+    /// The icon of the button's action, from the icon finder of the [`Ui`],
+    /// at the size its theme gives it.
+    fn icon_image(&self, ui: &crate::Ui, theme: &dyn crate::Theme) -> Option<crate::Image> {
+        let name = self
+            .icon
+            .clone()
+            .or_else(|| self.action.as_ref()?.icon_name())?;
+        let size = if self.toolbar_icon {
+            theme.toolbar_icon_size()
+        } else {
+            theme.icon_size()
+        };
+        ui.icon(&name, size)
+    }
+
     /// The least height; [`DEFAULT_MIN_HEIGHT`](Self::DEFAULT_MIN_HEIGHT)
     /// by default.
     pub fn min_height(mut self, height: f32) -> Self {
@@ -318,6 +348,13 @@ impl Button {
 
     pub fn bound_action(&self) -> Option<&Action> {
         self.action.as_ref()
+    }
+
+    /// Names the button's icon, in the icon theme. It is shown instead of
+    /// the action's icon, if the action has one.
+    pub fn icon(mut self, name: impl Into<String>) -> Self {
+        self.icon = Some(name.into());
+        self
     }
 
     /// Attaches `menu`: the button opens it, below itself, instead of
@@ -575,6 +612,9 @@ impl Widget for Button {
         if let Some(menu) = &self.menu {
             json.insert("menu".into(), menu_to_json(menu));
         }
+        if let Some(icon) = &self.icon {
+            json.insert("icon".into(), icon.as_str().into());
+        }
         json
     }
 
@@ -593,9 +633,14 @@ impl Widget for Button {
         } else {
             0.0
         };
+        // Room for the icon, beside the text.
+        let icon = match self.icon_image(&ctx.ui, theme.as_ref()) {
+            Some(icon) => icon.width() as f32 + theme.icon_gap(),
+            None => 0.0,
+        };
         let padding = self.padding.unwrap_or_else(|| theme.button_padding());
         Size::new(
-            (text.width + padding.horizontal() + indicator).max(self.min_width),
+            (text.width + padding.horizontal() + indicator + icon).max(self.min_width),
             (text.height + padding.vertical()).max(self.min_height),
         )
     }
@@ -605,6 +650,7 @@ impl Widget for Button {
         let font = self.font(theme.font_size());
         let (text, mnemonic) = self.shown_text();
         let mnemonic = ctx.mnemonic_underline(&text, mnemonic, &font);
+        let icon = self.icon_image(ctx.ui, theme.as_ref());
         let spec = ButtonSpec {
             text: &text,
             mnemonic,
@@ -621,6 +667,7 @@ impl Widget for Button {
             primary: self.primary,
             flat: self.flat,
             menu: self.menu.is_some(),
+            icon: icon.as_ref(),
         };
         theme.draw_button(&mut *ctx.rasterizer, ctx.bounds, &spec);
     }

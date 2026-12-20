@@ -7,7 +7,7 @@ use std::{
 };
 
 use svision_backend_softbuffer::SoftbufferBackend;
-use svision_core::prelude::*;
+use svision_core::{icons, prelude::*};
 use svision_desktop::DesktopLook;
 use svision_winit::{WindowConfig, run};
 
@@ -19,6 +19,18 @@ const EXPORT_PATH: &str = "svision-demo.json";
 /// Writes the window as JSON, to the file after it, and quits.
 const EXPORT_FLAG: &str = "--export";
 
+/// The demo's icons: a Windows 11 look-alike XDG icon theme, shipped in
+/// `icons/win11`, on Windows and macOS. Linux uses the desktop's own icon
+/// theme. An application bundles its own folder the same way; it is
+/// searched before the desktop's icon theme.
+#[cfg(any(windows, target_os = "macos"))]
+fn add_demo_icons() {
+    svision_desktop::add_icon_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/win11"));
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn add_demo_icons() {}
+
 fn main() -> Result<(), Box<dyn Error>> {
     // `svision-demo [image]`, or `svision-demo --export file.json`.
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -27,6 +39,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     {
         return export_offscreen(Path::new(path));
     }
+    add_demo_icons();
     let config = WindowConfig::default().title(TITLE).size(WIDTH, HEIGHT);
     run::<SoftbufferBackend, _>(config, |ui| {
         build(ui);
@@ -36,6 +49,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 /// `--export file.json`: builds the window without showing it, with the
 /// fonts it would show, and writes it as JSON.
 fn export_offscreen(path: &Path) -> Result<(), Box<dyn Error>> {
+    add_demo_icons();
     // `run` detects the desktop; this path does not go through it.
     svision_desktop::look();
     let ui = Ui::new();
@@ -111,6 +125,7 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
     // in the window, as in the legacy demo.
     let count = Action::new("Increase count", "demo.count")
         .tooltip("Increase the counter")
+        .icon(icons::actions::LIST_ADD)
         .shortcut(Shortcut::new(Modifiers::NONE, Key::F4));
     ui.add_action(count.clone());
     build_toolbar(ui, &root, &themes, &count);
@@ -326,15 +341,27 @@ fn build_menu_bar(ui: &Ui, parent: &WidgetHandle) {
         )
         .submenu("&More", more);
     let file = PopupMenu::new()
-        .action(Action::new("&Open", "demo.file.open").on_trigger(|_| {
-            eprintln!("[demo] File > Open");
-        }))
+        .action(
+            Action::new("&Open", "demo.file.open")
+                .icon(icons::actions::DOCUMENT_OPEN)
+                .on_trigger(|_| {
+                    eprintln!("[demo] File > Open");
+                }),
+        )
         .submenu("&Recent", recent)
         .separator()
-        .action(Action::new("E&xit", "demo.file.exit").on_trigger(|ctx| ctx.ui.request_close()));
-    let help = PopupMenu::new().action(Action::new("&About", "demo.help.about").on_trigger(|_| {
-        eprintln!("[demo] Help > About");
-    }));
+        .action(
+            Action::new("E&xit", "demo.file.exit")
+                .icon(icons::actions::APPLICATION_EXIT)
+                .on_trigger(|ctx| ctx.ui.request_close()),
+        );
+    let help = PopupMenu::new().action(
+        Action::new("&About", "demo.help.about")
+            .icon(icons::actions::HELP_ABOUT)
+            .on_trigger(|_| {
+                eprintln!("[demo] Help > About");
+            }),
+    );
     ui.add_child(
         parent,
         MenuBar::new().menu("&File", file).menu("&Help", help),
@@ -345,9 +372,13 @@ fn build_menu_bar(ui: &Ui, parent: &WidgetHandle) {
 /// count, then the theme at the right end.
 fn build_toolbar(ui: &Ui, parent: &WidgetHandle, themes: &Rc<ThemeControls>, count: &Action) {
     let bar = ui.add_child(parent, ToolBar::new());
-    let ok = Action::new("OK", "demo.ok").tooltip("Trigger the OK action");
+    // "dialog-ok" is not in the constants: any icon name works.
+    let ok = Action::new("OK", "demo.ok")
+        .tooltip("Trigger the OK action")
+        .icon("dialog-ok");
     let exit = Action::new("Exit", "demo.exit")
         .tooltip("Close the application")
+        .icon(icons::actions::APPLICATION_EXIT)
         .on_trigger(|ctx| ctx.ui.request_close());
     let disabled = Action::new("Disabled", "demo.disabled")
         .tooltip("This action is disabled")
@@ -545,20 +576,33 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, incr
     // svision3's Open File asks for a file to open in the editor tab;
     // there is no file dialog yet. No icons yet either.
     let open_menu = PopupMenu::new()
-        .action(Action::new("Open File", "demo.open.file").on_trigger(|_| {
-            eprintln!("[demo] Open File: no file dialog yet");
-        }))
         .action(
-            Action::new("Open Document", "demo.open.document").on_trigger(|_| {
-                eprintln!("[demo] Open Document");
-            }),
+            Action::new("Open File", "demo.open.file")
+                .icon(icons::actions::DOCUMENT_OPEN)
+                .on_trigger(|_| {
+                    eprintln!("[demo] Open File: no file dialog yet");
+                }),
         )
         .action(
-            Action::new("Open Image", "demo.open.image").on_trigger(|_| {
-                eprintln!("[demo] Open Image");
-            }),
+            Action::new("Open Document", "demo.open.document")
+                .icon("document-open-folder")
+                .on_trigger(|_| {
+                    eprintln!("[demo] Open Document");
+                }),
+        )
+        .action(
+            Action::new("Open Image", "demo.open.image")
+                .icon("image-x-generic")
+                .on_trigger(|_| {
+                    eprintln!("[demo] Open Image");
+                }),
         );
-    ui.add_child(&buttons, Button::new("Open").menu(open_menu));
+    ui.add_child(
+        &buttons,
+        Button::new("Open")
+            .icon(icons::actions::DOCUMENT_OPEN)
+            .menu(open_menu),
+    );
 
     let toggled = Rc::new(Cell::new(false));
     ui.add_child(

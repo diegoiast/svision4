@@ -8,3 +8,9 @@ description = "Reads the desktop's look (theme, light or dark, fonts) for svisio
 
 [dependencies]
 svision-core.workspace = true
+
+# XDG icon theme lookups, on the platforms that have them. Not Windows: the
+# crate needs the Unix-only `xdg` crate there; Windows reads the theme the
+# application provides with its own XDG-layout search (see icons.rs).
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+freedesktop-icons = "0.4"

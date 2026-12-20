@@ -1392,6 +1392,7 @@ impl Widget for TabWidget {
                     primary: false,
                     flat: false,
                     menu: false,
+                    icon: None,
                 };
                 theme.draw_button(r, rect, &spec);
             };

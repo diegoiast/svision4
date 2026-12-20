@@ -1,10 +1,10 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
 // SPDX-License-Identifier: MIT
 
-use std::{cell::RefCell, collections::HashMap, fmt, marker::PhantomData, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, fmt, marker::PhantomData, path::PathBuf, rc::Rc};
 
 use crate::{
-    CursorShape, Insets, Key, Modifiers, Point, Rect, Size,
+    CursorShape, Image, Insets, Key, Modifiers, Point, Rect, Size,
     button_state::ButtonStateHandler,
     clipboard::{Clipboard, MemoryClipboard},
     event::Event,
@@ -64,6 +64,11 @@ struct Node {
     context_menu: Option<crate::PopupMenu>,
 }
 
+/// Finds the file of an icon: given its name and size in pixels, the path
+/// of the file, if the icon theme has it (`svision-desktop` finds them with
+/// XDG icon themes).
+pub type IconFinder = Rc<dyn Fn(&str, u16) -> Option<PathBuf>>;
+
 pub(crate) struct UiInner {
     widgets: HashMap<WidgetId, Box<dyn Widget>>,
     nodes: HashMap<WidgetId, Node>,
@@ -98,6 +103,10 @@ pub(crate) struct UiInner {
     clipboard: Rc<dyn Clipboard>,
     clock: Rc<dyn Clock>,
     image_codecs: Rc<ImageCodecs>,
+    /// Finds an icon's file by name and size; set by the host.
+    icon_finder: Option<IconFinder>,
+    /// The icons loaded so far, by name and size (`None`: not found).
+    icons: HashMap<(String, u16), Option<Image>>,
     tooltip: crate::tooltip::TooltipState,
     /// The program's actions ([`Ui::add_action`]).
     actions: Vec<crate::Action>,
@@ -154,6 +163,9 @@ struct MenuLayout {
     /// ([`MenuMetrics::check_width`](crate::MenuMetrics::check_width)), if
     /// an item is checkable.
     check_width: f32,
+    /// The icon column, left of the labels: the widest icon and its gap,
+    /// or 0 where no item has an icon ([`Theme::icon_size`]).
+    icon_column: f32,
 }
 
 /// The retained widget tree.
@@ -214,6 +226,8 @@ impl Ui {
                 clipboard: Rc::new(MemoryClipboard::default()),
                 clock: Rc::new(SystemClock),
                 image_codecs: Rc::new(ImageCodecs::new()),
+                icon_finder: None,
+                icons: HashMap::new(),
                 tooltip: Default::default(),
                 actions: Vec::new(),
                 menus: Vec::new(),
@@ -620,6 +634,33 @@ impl Ui {
     /// images). Empty until the program adds some, usually at startup.
     pub fn image_codecs(&self) -> Rc<ImageCodecs> {
         self.inner.borrow().image_codecs.clone()
+    }
+
+    /// Sets how icons are found by name: the host's icon theme (see
+    /// [`IconFinder`]). `None` finds no icons.
+    pub fn set_icon_finder(&self, finder: Option<IconFinder>) {
+        let mut inner = self.inner.borrow_mut();
+        inner.icon_finder = finder;
+        inner.icons.clear();
+        inner.needs_layout = true;
+    }
+
+    /// The icon called `name` (`icons::actions::DOCUMENT_OPEN`) at `size`
+    /// pixels: found by the icon finder, loaded by the image codecs, and
+    /// kept. `None` when there is no finder, or the icon is not found or
+    /// cannot be read.
+    pub fn icon(&self, name: &str, size: u16) -> Option<Image> {
+        let key = (name.to_string(), size);
+        let (finder, codecs) = {
+            let inner = self.inner.borrow();
+            if let Some(found) = inner.icons.get(&key) {
+                return found.clone();
+            }
+            (inner.icon_finder.clone()?, inner.image_codecs.clone())
+        };
+        let image = finder(name, size).and_then(|path| codecs.load(path).ok());
+        self.inner.borrow_mut().icons.insert(key, image.clone());
+        image
     }
 
     /// Replaces the image codecs, for instance to share one set between
@@ -1704,6 +1745,7 @@ impl Ui {
         let mut label_width: f32 = 0.0;
         let mut shortcut_column: f32 = 0.0;
         let mut check_width: f32 = 0.0;
+        let mut icon_column: f32 = 0.0;
         let mut submenus = false;
         for item in menu.items() {
             match item {
@@ -1711,6 +1753,12 @@ impl Ui {
                     label_width = label_width.max(self.measure_text(&action.label(), &font).width);
                     if action.is_checkable() {
                         check_width = metrics.check_width;
+                    }
+                    if let Some(icon) = action
+                        .icon_name()
+                        .and_then(|name| self.icon(&name, theme.icon_size()))
+                    {
+                        icon_column = icon_column.max(icon.width() as f32 + theme.icon_gap());
                     }
                     if let Some(text) = self.menu_shortcut(&*theme, action) {
                         let width = self.measure_text(&text, &shortcut_font).width;
@@ -1735,9 +1783,13 @@ impl Ui {
             0.0
         };
         let left = frame.width + 1.0;
-        let width =
-            (2.0 * (padding.width + margin.width) + check_width + label_width + shortcuts + arrow)
-                .ceil();
+        let width = (2.0 * (padding.width + margin.width)
+            + check_width
+            + icon_column
+            + label_width
+            + shortcuts
+            + arrow)
+            .ceil();
         let width = width.max(menu.least_width() - 2.0 * left);
         let item_height = (line_height + 2.0 * padding.height)
             .max(metrics.item_min_height)
@@ -1772,6 +1824,7 @@ impl Ui {
             shortcut_line_height,
             shortcut_column,
             check_width,
+            icon_column,
         }
     }
 
@@ -1854,6 +1907,12 @@ impl Ui {
             let shortcut_width = shortcut
                 .as_ref()
                 .map_or(0.0, |text| self.measure_text(text, &shortcut_font).width);
+            let icon = match item {
+                crate::MenuItem::Action(action) => action
+                    .icon_name()
+                    .and_then(|name| self.icon(&name, theme.icon_size())),
+                _ => None,
+            };
             let spec = crate::theme::MenuItemSpec {
                 label: &label,
                 mnemonic,
@@ -1871,6 +1930,8 @@ impl Ui {
                 submenu,
                 direction,
                 label_width,
+                icon: icon.as_ref(),
+                icon_column: layout.icon_column,
             };
             theme.draw_menu_item(rasterizer, *row, &spec);
         }

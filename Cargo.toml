@@ -33,6 +33,7 @@ smithay-clipboard = "0.7"
 softbuffer = "0.4.8"
 # Without "png-format": svision decodes images with codecs the app installs.
 tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
+resvg = { version = "0.51", default-features = false }
 fontdue = "0.9.5"
 png = "0.18.1"
 zune-jpeg = "0.5.15"

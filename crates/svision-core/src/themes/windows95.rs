@@ -735,6 +735,7 @@ impl Theme for Windows95Theme {
         } else {
             draw(Point::new(x, y), p.text);
         }
+        crate::theme::draw_button_icon(self, rasterizer, rect, spec);
         if spec.menu {
             // As the text: pushed in with it, engraved when disabled.
             let pushed = Rect::new(rect.x + 1.0, rect.y + 1.0, rect.width, rect.height);

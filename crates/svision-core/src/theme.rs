@@ -1,7 +1,9 @@
 // Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com
 // SPDX-License-Identifier: MIT
 
-use crate::{Color, FontSpec, Insets, Point, Rect, Size, TAB_HEIGHT, TextOrientation};
+use crate::{
+    Color, FontSpec, Image, ImageFilter, Insets, Point, Rect, Size, TAB_HEIGHT, TextOrientation,
+};
 
 use crate::button_state::ButtonState;
 use crate::painter::Painter;
@@ -85,6 +87,9 @@ pub struct ButtonSpec<'a> {
     /// ([`Theme::draw_menu_indicator`]), the text centered beside it
     /// ([`button_label_rect`]).
     pub menu: bool,
+    /// The button's icon, drawn before its text, centred with it
+    /// ([`button_icon_rect`]). Its size is the image's.
+    pub icon: Option<&'a Image>,
 }
 
 /// A single-line text input, as drawn by [`Theme::draw_input`].
@@ -282,6 +287,11 @@ pub struct MenuItemSpec<'a> {
     pub direction: crate::LayoutDirection,
     /// How wide the label is, to place it from the end in right-to-left.
     pub label_width: f32,
+    /// The item's icon, if it has one ([`Theme::icon_size`]).
+    pub icon: Option<&'a Image>,
+    /// The column of icons left of the labels, in the menu: the icon's
+    /// width and the gap, or 0 where no item has an icon.
+    pub icon_column: f32,
 }
 
 /// Draws a check mark (✓) filling the square `rect`.
@@ -500,6 +510,7 @@ pub fn draw_button<T: Theme + ?Sized>(
         text_color,
         spec.mnemonic,
     );
+    draw_button_icon(theme, rasterizer, rect, spec);
     if spec.menu {
         theme.draw_menu_indicator(rasterizer, rect, text_color);
     }
@@ -509,11 +520,66 @@ pub fn draw_button<T: Theme + ?Sized>(
 /// at its end that a menu's arrow takes ([`ButtonSpec::menu`],
 /// [`Theme::menu_indicator_width`]).
 pub fn button_label_rect<T: Theme + ?Sized>(theme: &T, rect: Rect, spec: &ButtonSpec<'_>) -> Rect {
+    let area = button_text_area(theme, rect, spec);
+    let Some(icon) = spec.icon else {
+        return area;
+    };
+    // The text's rectangle, beside the icon: the two are centred together.
+    let start = icon_group_start(theme, area, spec, icon);
+    let text_x = start + icon.width() as f32 + theme.icon_gap();
+    Rect::new(text_x, rect.y, spec.text_size.width, rect.height)
+}
+
+/// Where a button's text may go: all of `rect`, but for a menu's arrow.
+fn button_text_area<T: Theme + ?Sized>(theme: &T, rect: Rect, spec: &ButtonSpec<'_>) -> Rect {
     if !spec.menu {
         return rect;
     }
     let width = (rect.width - theme.menu_indicator_width()).max(0.0);
     Rect::new(rect.x, rect.y, width, rect.height)
+}
+
+/// Where the icon and the text start, from the left, so that both are
+/// centred in `area`.
+fn icon_group_start<T: Theme + ?Sized>(
+    theme: &T,
+    area: Rect,
+    spec: &ButtonSpec<'_>,
+    icon: &Image,
+) -> f32 {
+    let group = icon.width() as f32 + theme.icon_gap() + spec.text_size.width;
+    area.x + (area.width - group).max(0.0) * 0.5
+}
+
+/// Where a button's icon goes, when it has one: centred vertically, beside
+/// its text ([`button_label_rect`]).
+pub fn button_icon_rect<T: Theme + ?Sized>(
+    theme: &T,
+    rect: Rect,
+    spec: &ButtonSpec<'_>,
+) -> Option<Rect> {
+    let icon = spec.icon?;
+    let area = button_text_area(theme, rect, spec);
+    let start = icon_group_start(theme, area, spec, icon);
+    let (width, height) = (icon.width() as f32, icon.height() as f32);
+    Some(Rect::new(
+        start,
+        rect.y + (rect.height - height) * 0.5,
+        width,
+        height,
+    ))
+}
+
+/// Draws a button's icon, if it has one ([`button_icon_rect`]).
+pub fn draw_button_icon<T: Theme + ?Sized>(
+    theme: &T,
+    rasterizer: &mut dyn TextRasterizer,
+    rect: Rect,
+    spec: &ButtonSpec<'_>,
+) {
+    if let (Some(icon), Some(dest)) = (spec.icon, button_icon_rect(theme, rect, spec)) {
+        rasterizer.draw_image(icon, dest, ImageFilter::Pixelated);
+    }
 }
 
 /// Draws `text` at `origin` in `color`, and a line under its mnemonic,
@@ -583,6 +649,22 @@ pub fn draw_menu_item_text<T: Theme + ?Sized>(
         let column = Rect::new(x + offset.x, rect.y + offset.y, column_width, rect.height);
         theme.draw_menu_check(rasterizer, column, checked, color);
     }
+    // The icon column comes after the check column.
+    if let Some(icon) = spec.icon {
+        let width = icon.width() as f32;
+        let x = if rtl {
+            rect.right() - column_width - width
+        } else {
+            rect.x + column_width
+        };
+        let y = rect.y + (rect.height - icon.height() as f32) * 0.5;
+        rasterizer.draw_image(
+            icon,
+            Rect::new(x + offset.x, y + offset.y, width, icon.height() as f32),
+            ImageFilter::Pixelated,
+        );
+    }
+    let column_width = column_width + spec.icon_column;
     let left = if rtl {
         rect.right() - column_width - spec.label_width + offset.x
     } else {
@@ -2468,6 +2550,22 @@ pub trait Theme {
     /// the handle travels the whole length.
     fn scrollbar_buttons(&self) -> bool {
         true
+    }
+
+    /// The space between an icon and the text beside it, in pixels.
+    fn icon_gap(&self) -> f32 {
+        6.0
+    }
+
+    /// The size of the icons of buttons and menus, in pixels: the file
+    /// the host finds for it has this size ([`Ui::icon`](crate::Ui::icon)).
+    fn icon_size(&self) -> u16 {
+        16
+    }
+
+    /// The size of the icons of toolbar buttons, in pixels.
+    fn toolbar_icon_size(&self) -> u16 {
+        22
     }
 
     /// How thick scroll bars are: a vertical one's width, a horizontal

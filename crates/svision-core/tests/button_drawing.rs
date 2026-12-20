@@ -107,6 +107,7 @@ fn spec(state: State) -> ButtonSpec<'static> {
         primary: state.primary,
         flat: state.flat,
         menu: false,
+        icon: None,
     }
 }
 

@@ -253,6 +253,7 @@ impl Theme for PlasmaTheme {
                 color,
                 spec.mnemonic,
             );
+            crate::theme::draw_button_icon(self, rasterizer, rect, spec);
             if spec.menu {
                 self.draw_menu_indicator(rasterizer, rect, color);
             }

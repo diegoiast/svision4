@@ -272,6 +272,7 @@ impl Theme for MaterialTheme {
             content,
             spec.mnemonic,
         );
+        crate::theme::draw_button_icon(self, rasterizer, rect, spec);
         if spec.menu {
             self.draw_menu_indicator(rasterizer, rect, content);
         }

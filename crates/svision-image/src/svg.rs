@@ -1,0 +1,78 @@
+// Copyright (C) 2027 Diego Iastrubni <diegoiast@gmail.com>
+// SPDX-License-Identifier: MIT
+
+use resvg::{tiny_skia, usvg};
+use svision_core::{
+    Image, ImageCodec, ImageError,
+    image::{EncodeOptions, FormatSupport, ImageLimits, MediaType},
+};
+
+const MIME: &str = "image/svg+xml";
+
+/// Reads SVG, rendered at the size the file declares, with `resvg`. The
+/// icon themes of KDE Plasma (Breeze) and GNOME are SVG.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SvgCodec;
+
+impl ImageCodec for SvgCodec {
+    fn name(&self) -> &str {
+        "svg-resvg"
+    }
+
+    fn formats(&self) -> Vec<FormatSupport> {
+        vec![
+            FormatSupport::new(MIME)
+                .extensions(["svg"])
+                .decode()
+                .priority(crate::PRIORITY),
+        ]
+    }
+
+    fn sniff(&self, head: &[u8]) -> Option<MediaType> {
+        // An SVG file has its `<svg` element near the top, after an optional
+        // XML declaration and comments.
+        head.windows(4)
+            .any(|window| window == b"<svg")
+            .then(|| MIME.parse().ok())?
+    }
+
+    fn decode(
+        &self,
+        bytes: &[u8],
+        _mime: Option<&MediaType>,
+        limits: &ImageLimits,
+    ) -> Result<Image, ImageError> {
+        let invalid = |error: usvg::Error| ImageError::Invalid(error.to_string());
+        let tree = usvg::Tree::from_data(
+            bytes,
+            &usvg::Options::default(),
+            &usvg::Resolvers::default(),
+        )
+        .map_err(invalid)?;
+        let size = tree.size();
+        let width = size.width().ceil() as u32;
+        let height = size.height().ceil() as u32;
+        limits.check(width, height)?;
+        let mut pixmap =
+            tiny_skia::Pixmap::new(width, height).ok_or(ImageError::TooLarge { width, height })?;
+        resvg::render(&tree, tiny_skia::Transform::default(), &mut pixmap.as_mut());
+        // The pixmap is premultiplied; an Image holds straight RGBA.
+        let mut pixels = Vec::with_capacity(pixmap.pixels().len() * 4);
+        for pixel in pixmap.pixels() {
+            let color = pixel.demultiply();
+            pixels.extend([color.red(), color.green(), color.blue(), color.alpha()]);
+        }
+        Image::new(width, height, pixels)
+    }
+
+    fn encode(
+        &self,
+        _image: &Image,
+        _mime: &MediaType,
+        _options: &EncodeOptions,
+    ) -> Result<Vec<u8>, ImageError> {
+        Err(ImageError::Unsupported(
+            "SVG is read, not written".to_string(),
+        ))
+    }
+}

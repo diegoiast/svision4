@@ -8,12 +8,19 @@
 //! ([`DesktopLook::style_or`], [`Style::theme_sized`]). Whatever cannot be
 //! read is `None`: the application then picks its own default.
 //!
+//! Icons: [`find_icon`] looks in the folders the application adds with
+//! [`add_icon_dir`], then in the desktop's icon theme (Linux).
+//!
 //! - Windows: the registry (light or dark) and the message font, from
 //!   PowerShell.
 //! - macOS: `defaults` (light or dark); the system font is not named, so
 //!   only its usual size is known.
 //! - Linux and the BSDs: the desktop named by `XDG_CURRENT_DESKTOP`. KDE
 //!   Plasma: `kdeglobals`. GNOME (and Unity, Budgie): `gsettings`.
+
+mod icons;
+
+pub use icons::{add_icon_dir, find_icon};
 
 use std::{rc::Rc, sync::OnceLock};
 
@@ -41,6 +48,9 @@ pub struct DesktopLook {
     pub dark: Option<bool>,
     /// The UI font.
     pub font: Option<DesktopFont>,
+    /// The icon theme's name (`"breeze"`, `"Yaru"`), as XDG icon lookups
+    /// use it.
+    pub icon_theme: Option<String>,
 }
 
 impl DesktopLook {
@@ -49,6 +59,7 @@ impl DesktopLook {
         style: None,
         dark: None,
         font: None,
+        icon_theme: None,
     };
 
     /// The style to use: the desktop's, or `fallback` when it is not known.
@@ -70,6 +81,27 @@ impl DesktopLook {
     pub fn font_size(&self, scale: f32) -> f32 {
         self.font_size_px()
             .map_or(DEFAULT_FONT_SIZE, |px| px * scale)
+    }
+
+    /// The file of the icon called `name` (`"document-open"`), at `size`
+    /// pixels, from the desktop's icon theme and the ones it inherits, as
+    /// the XDG icon theme specification finds it. `None` when no theme has
+    /// it, or on a platform without XDG icon themes (Windows, macOS).
+    pub fn find_icon(&self, name: &str, size: u16) -> Option<std::path::PathBuf> {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            let theme = self.icon_theme.as_deref().unwrap_or("hicolor");
+            freedesktop_icons::lookup(name)
+                .with_size(size)
+                .with_theme(theme)
+                .with_cache()
+                .find()
+        }
+        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        {
+            let _ = (name, size);
+            None
+        }
     }
 
     /// The theme this desktop calls for: its style, its light or dark
@@ -251,22 +283,27 @@ mod linux {
         let desktops = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
         let style = style_for_desktops(&desktops);
         let kde = desktops.to_ascii_uppercase().contains("KDE");
-        let (dark, font) = if kde {
+        let (dark, font, icon_theme) = if kde {
             kde_look()
         } else if style == Some(Style::Gnome) {
             gnome_look()
         } else {
-            (None, None)
+            (None, None, None)
         };
-        DesktopLook { style, dark, font }
+        DesktopLook {
+            style,
+            dark,
+            font,
+            icon_theme,
+        }
     }
 
-    fn kde_look() -> (Option<bool>, Option<DesktopFont>) {
+    fn kde_look() -> (Option<bool>, Option<DesktopFont>, Option<String>) {
         let Some(path) = config_dir().map(|dir| dir.join("kdeglobals")) else {
-            return (None, None);
+            return (None, None, None);
         };
         let Ok(text) = std::fs::read_to_string(path) else {
-            return (None, None);
+            return (None, None, None);
         };
         // KDE writes no ColorScheme while it uses its default, the light one.
         let dark = Some(ini_value(&text, "General", "ColorScheme").is_some_and(is_dark_name));
@@ -274,7 +311,11 @@ mod linux {
             .and_then(parse_kde_font)
             .or_else(kde_font_from_tool)
             .or_else(|| parse_kde_font(PLASMA_DEFAULT_FONT));
-        (dark, font)
+        // Plasma's icon theme while the user has not picked one.
+        let icon_theme = ini_value(&text, "Icons", "Theme")
+            .map(str::to_string)
+            .unwrap_or_else(|| "breeze".to_string());
+        (dark, font, Some(icon_theme))
     }
 
     /// Plasma's own default font, used while the user has not picked one.
@@ -296,7 +337,7 @@ mod linux {
         parse_kde_font(out.trim()).filter(|font| font.family.is_some() && font.size_pt.is_some())
     }
 
-    fn gnome_look() -> (Option<bool>, Option<DesktopFont>) {
+    fn gnome_look() -> (Option<bool>, Option<DesktopFont>, Option<String>) {
         let scheme = run(
             "gsettings",
             &["get", "org.gnome.desktop.interface", "color-scheme"],
@@ -311,7 +352,13 @@ mod linux {
             &["get", "org.gnome.desktop.interface", "font-name"],
         )
         .and_then(|value| parse_gnome_font(&value));
-        (dark, font)
+        let icon_theme = run(
+            "gsettings",
+            &["get", "org.gnome.desktop.interface", "icon-theme"],
+        )
+        .map(|value| value.trim().trim_matches('\'').to_string())
+        .filter(|name| !name.is_empty());
+        (dark, font, icon_theme)
     }
 }
 
@@ -337,6 +384,7 @@ mod macos {
                 bold: false,
                 italic: false,
             }),
+            icon_theme: None,
         }
     }
 }
@@ -363,6 +411,7 @@ mod windows {
             style: Some(Style::Windows11),
             dark,
             font: message_font(),
+            icon_theme: None,
         }
     }
 
@@ -395,6 +444,21 @@ mod windows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn an_icon_is_found_in_the_icon_theme() {
+        // Needs Breeze installed (Plasma's theme): skipped where it is not.
+        let look = DesktopLook {
+            icon_theme: Some("breeze".to_string()),
+            ..DesktopLook::UNKNOWN
+        };
+        let Some(path) = look.find_icon("document-open", 16) else {
+            return;
+        };
+        assert!(path.exists(), "{path:?}");
+        assert!(path.to_string_lossy().contains("breeze"), "{path:?}");
+    }
 
     #[test]
     fn kde_font_is_family_then_size() {
@@ -488,6 +552,7 @@ mod tests {
                 bold: false,
                 italic: false,
             }),
+            icon_theme: None,
         };
         assert_eq!(look.font_size_px(), Some(12.0));
     }

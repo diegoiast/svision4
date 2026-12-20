@@ -29,11 +29,13 @@
 mod jpeg;
 #[cfg(feature = "png")]
 mod png;
+mod svg;
 
 #[cfg(feature = "jpeg")]
 pub use jpeg::JpegCodec;
 #[cfg(feature = "png")]
 pub use png::PngCodec;
+pub use svg::SvgCodec;
 
 /// The priority these codecs suggest for their formats: above the
 /// platform's general-purpose codecs (0).

@@ -1,0 +1,14 @@
+[Icon Theme]
+Name=Windows 11 look-alike
+Comment=Line icons in the style of Windows 11, for svision4 demos
+Directories=16/actions,22/actions
+
+[16/actions]
+Size=16
+Context=Actions
+Type=Fixed
+
+[22/actions]
+Size=22
+Context=Actions
+Type=Fixed

@@ -9,6 +9,7 @@ repository.workspace = true
 arboard.workspace = true
 svision-core.workspace = true
 svision-desktop.workspace = true
+svision-image.workspace = true
 winit.workspace = true
 
 # Wayland's clipboard, over the window's own connection.
