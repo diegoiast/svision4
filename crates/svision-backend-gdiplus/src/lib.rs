@@ -25,18 +25,19 @@ use windows::{
             GdiPlus::{
                 CombineModeIntersect, FillModeAlternate, FontStyleRegular, GdipAddPathArc,
                 GdipAddPathLine, GdipClosePathFigure, GdipCreateFont, GdipCreateFontFamilyFromName,
-                GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill,
-                GdipCreateStringFormat, GdipDeleteBrush, GdipDeleteFont, GdipDeleteFontFamily,
-                GdipDeleteMatrix, GdipDeletePath, GdipDeletePen, GdipDeleteStringFormat,
-                GdipDrawLine, GdipDrawPath, GdipDrawRectangle, GdipDrawString, GdipFillEllipse,
-                GdipFillPath, GdipFillRectangle, GdipGetWorldTransform, GdipGraphicsClear,
-                GdipRestoreGraphics, GdipRotateWorldTransform, GdipSaveGraphics, GdipSetClipRectI,
-                GdipSetSmoothingMode, GdipSetStringFormatFlags, GdipSetTextRenderingHint,
-                GdipSetWorldTransform, GdipTranslateWorldTransform, GdiplusStartup,
-                GdiplusStartupInput, GpBrush, GpFont, GpFontFamily, GpGraphics, GpPath, GpPen,
-                GpSolidFill, GpStringFormat, Matrix, MatrixOrderAppend, Ok as GdipOk, RectF,
-                SmoothingModeAntiAlias, StringAlignmentNear, StringFormatFlagsNoWrap,
-                TextRenderingHintAntiAliasGridFit, UnitPixel,
+                GdipCreateFromHDC, GdipCreateMatrix, GdipCreatePath, GdipCreatePen1,
+                GdipCreateSolidFill, GdipCreateStringFormat, GdipDeleteBrush, GdipDeleteFont,
+                GdipDeleteFontFamily, GdipDeleteMatrix, GdipDeletePath, GdipDeletePen,
+                GdipDeleteStringFormat, GdipDrawLine, GdipDrawPath, GdipDrawRectangle,
+                GdipDrawString, GdipFillEllipse, GdipFillPath, GdipFillRectangle,
+                GdipGetWorldTransform, GdipGraphicsClear, GdipRestoreGraphics,
+                GdipRotateWorldTransform, GdipSaveGraphics, GdipSetClipRectI, GdipSetSmoothingMode,
+                GdipSetStringFormatFlags, GdipSetTextRenderingHint, GdipSetWorldTransform,
+                GdipTranslateWorldTransform, GdiplusStartup, GdiplusStartupInput, GpBrush, GpFont,
+                GpFontFamily, GpGraphics, GpPath, GpPen, GpSolidFill, GpStringFormat, Matrix,
+                MatrixOrderAppend, Ok as GdipOk, RectF, SmoothingModeAntiAlias,
+                StringAlignmentNear, StringFormatFlagsNoWrap, TextRenderingHintAntiAliasGridFit,
+                UnitPixel,
             },
         },
     },
@@ -443,8 +444,13 @@ impl TextRasterizer for GdiPlusRasterizer {
         };
 
         unsafe {
+            // GDI+ fills a matrix the caller creates.
             let mut previous: *mut Matrix = null_mut();
-            if GdipGetWorldTransform(graphics, &mut previous) != GdipOk {
+            if GdipCreateMatrix(&mut previous) != GdipOk {
+                return;
+            }
+            if GdipGetWorldTransform(graphics, previous) != GdipOk {
+                let _ = GdipDeleteMatrix(previous);
                 return;
             }
 
