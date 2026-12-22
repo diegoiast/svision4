@@ -5,6 +5,10 @@ use super::button::Button;
 use crate::json::{JsonName, JsonObject, JsonRead, WidgetLoader, f32_to_json};
 use std::{borrow::Cow, ops::Range, time::Duration};
 
+/// How long the caret stays on, and then off, while the field has focus:
+/// Qt's blink.
+const CARET_BLINK: Duration = Duration::from_millis(500);
+
 use crate::{
     CursorShape, Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
     Theme, TimerId,
@@ -194,6 +198,10 @@ pub struct Input {
     revealed: bool,
     reveal_held: bool,
     peek: Option<TimerId>,
+    /// The caret's blink timer, while focused, and whether the caret is in
+    /// its on phase.
+    blink: Option<TimerId>,
+    caret_on: bool,
     /// Counts peeks: a peek's timer ends only its own.
     peek_serial: u64,
     peek_duration: Duration,
@@ -299,6 +307,8 @@ impl Input {
             revealed: false,
             reveal_held: false,
             peek: None,
+            blink: None,
+            caret_on: true,
             peek_serial: 0,
             peek_duration: Duration::from_millis(1300),
             reveal_sticky: false,
@@ -452,6 +462,33 @@ impl Input {
         });
         self.peek = Some(timer);
         ctx.invalidate();
+    }
+
+    /// Starts the caret's blink from its on phase, while the field has
+    /// focus; without focus, there is none.
+    fn restart_blink(&mut self, ctx: &mut EventCtx) {
+        self.stop_blink(ctx.ui());
+        self.caret_on = true;
+        if ctx.state.focused {
+            let id = ctx.id();
+            let timer = ctx.ui().start_timer(CARET_BLINK, true, move |ui| {
+                ui.with_widget(id, |widget, ctx| {
+                    if let Some(input) = widget.find_mut::<Input>() {
+                        input.caret_on = !input.caret_on;
+                        ctx.invalidate();
+                    }
+                });
+            });
+            self.blink = Some(timer);
+        }
+        ctx.invalidate();
+    }
+
+    /// Stops the caret's blink, when the field loses focus.
+    fn stop_blink(&mut self, ui: &crate::Ui) {
+        if let Some(timer) = self.blink.take() {
+            ui.stop_timer(timer);
+        }
     }
 
     /// Masks a password shown by a peek or a held button: the focus or
@@ -1518,6 +1555,7 @@ impl Widget for Input {
             selection,
             enabled: ctx.state.enabled,
             focused: is_focused,
+            caret_visible: self.caret_on,
             readonly: self.readonly,
             invalid: self.validation_mode == ValidationMode::Notify && !self.is_valid(),
             buttons: &buttons,
@@ -1533,6 +1571,14 @@ impl Widget for Input {
         if handled {
             // Keep the cursor in view after edits, moves, clicks and drags.
             self.scroll_to_cursor(ctx);
+            // Typing and clicking show the caret at once, and start its blink
+            // over.
+            if matches!(
+                event,
+                Event::KeyDown { .. } | Event::TextInput(_) | Event::MouseDown { .. }
+            ) {
+                self.restart_blink(ctx);
+            }
         }
         handled
     }
@@ -1736,16 +1782,22 @@ impl Input {
                 ctx.invalidate();
                 true
             }
+            Event::FocusIn => {
+                self.restart_blink(ctx);
+                false
+            }
             Event::FocusGained => {
-                ctx.invalidate();
+                self.restart_blink(ctx);
                 true
             }
             Event::FocusLost => {
+                self.stop_blink(ctx.ui());
                 self.end_peek(ctx);
                 ctx.invalidate();
                 true
             }
             Event::FocusOut => {
+                self.stop_blink(ctx.ui());
                 self.end_peek(ctx);
                 ctx.invalidate();
                 false

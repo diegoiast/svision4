@@ -6,10 +6,6 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 
 ## next
 
-7. Menu
-8. Desktop integration (fonts, default light/dark, mouse clicks?) 
-9. XDG icon loading
-10. Set icons on buttons, and actions
 
 ## Core Architecture
 
@@ -26,28 +22,31 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 11. [x] GDI+ backend (`svision-backend-gdiplus`).
 12. [ ] Clipboard.
 13. [x] Undo/redo framework.
-14. [ ] Command/action abstraction (menus/toolbars/shortcuts).
+14. [x] Command/action abstraction (menus/toolbars/shortcuts).
 15. [ ] Declarative UI / builder ergonomics parity.
 16. [ ] Accessibility.
 17. [ ] Drag and drop.
 18. [ ] Multi-window support.
-19. [ ] Image loading / image abstraction.
+19. [x] Image loading / image abstraction.
 20. [ ] Text shaping/BiDi support.
-21. [ ] Export to JSON
-22. [ ] Preview JSON
-23. [ ] Debug UI using JSON data
+21. [x] Export to JSON
+22. [x] Preview JSON
+23. [x] Debug UI using JSON data
 24. [x] Image loader support
-25. [ ] XDG icon support
-26. [ ] OS support: use theme matching the OS.
+25. [x] XDG icon support
+26. [x] OS support: use theme matching the OS.
 27. [ ] OS support: use colors (dark, light) matching the OS.
-28. [ ] OS supprot: use fonts family+size matching the OS.
+28. [x] OS supprot: use fonts family+size matching the OS.
 29. [ ] CSD
 30. [ ] Focus widget ring (? needed?)
 31. [ ] i18n
 32. [ ] Rich text support - label
 32. [ ] Rich text support - tooltips
+33. [x] HighDPI and scaling support
+34. [ ] Plarform integration - mouse clicks: - double click timeout, reverse buttons 
+34. [ ] Plarform integration - blink rate for input lines/text edit 
 
-## intenazionalization
+## internationalization
 1. [ ] load catalog
 2. [ ] create catalogs command line
 2. [ ] merge catalogs command line
@@ -99,7 +98,7 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 19. [ ] `Splitter`.
 20. [ ] `DockArea`.
 21. [x] `ToolBar`.
-22. [ ] `MenuBar` / `Menu` / `ContextMenu`.
+22. [x] `MenuBar` / `Menu` / `ContextMenu`.
 23. [x] `StatusBar`.
 24. [ ] `WindowTitleBar` / CSD widgets.
 25. [ ] `TableView`.
@@ -113,7 +112,7 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 
 ### Button
 
-1. [ ] Icon support.
+1. [x] Icon support.
 2. [x] Mnemonic/accelerator support.
 3. [x] Command/action binding.
 4. [x] Attached menu.
@@ -144,7 +143,7 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 9. [ ] BiDi/text direction support.
 10. [x] Submit callback.
 11. [x] Horizontal scroll/caret visibility management for long text.
-12. [ ] Cursor blink
+12. [x] Cursor blink
 
 ### Label
 

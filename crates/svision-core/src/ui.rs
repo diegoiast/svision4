@@ -566,21 +566,35 @@ impl Ui {
             inner.dirty = true;
             std::mem::replace(&mut inner.focus, focus)
         };
-        let Some(previous) = previous else {
-            return;
-        };
-        let busy = {
-            let inner = self.inner.borrow();
-            inner.nodes.contains_key(&previous) && !inner.widgets.contains_key(&previous)
-        };
-        if busy {
-            // It is handling an event right now (and gave the focus away
-            // from there): tell it once that is over.
-            self.defer(move |ui| {
-                ui.deliver(previous, &Event::FocusOut);
-            });
-        } else {
-            self.deliver(previous, &Event::FocusOut);
+        if let Some(previous) = previous {
+            let busy = {
+                let inner = self.inner.borrow();
+                inner.nodes.contains_key(&previous) && !inner.widgets.contains_key(&previous)
+            };
+            if busy {
+                // It is handling an event right now (and gave the focus away
+                // from there): tell it once that is over.
+                self.defer(move |ui| {
+                    ui.deliver(previous, &Event::FocusOut);
+                });
+            } else {
+                self.deliver(previous, &Event::FocusOut);
+            }
+        }
+        if let Some(next) = focus {
+            // The widget may be handling an event right now (a click gave it
+            // the focus): tell it once that is over.
+            let busy = {
+                let inner = self.inner.borrow();
+                inner.nodes.contains_key(&next) && !inner.widgets.contains_key(&next)
+            };
+            if busy {
+                self.defer(move |ui| {
+                    ui.deliver(next, &Event::FocusIn);
+                });
+            } else {
+                self.deliver(next, &Event::FocusIn);
+            }
         }
     }
 
@@ -2411,7 +2425,7 @@ impl Ui {
                 }
             }
             // Only ever sent to a widget, by set_focus.
-            Event::FocusOut => {}
+            Event::FocusOut | Event::FocusIn => {}
         }
     }
 

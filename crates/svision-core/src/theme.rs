@@ -108,6 +108,8 @@ pub struct InputSpec<'a> {
     pub selection: Option<(f32, f32)>,
     pub enabled: bool,
     pub focused: bool,
+    /// Whether the caret is drawn now: false in the off phase of its blink.
+    pub caret_visible: bool,
     /// The text cannot be edited.
     pub readonly: bool,
     /// The text fails validation (in notify mode): mark the field.
@@ -2022,7 +2024,7 @@ pub trait Theme {
         }
 
         let cx = text_x + spec.cursor_x;
-        if spec.focused && cx >= area.x - 1.0 && cx <= area.right() + 1.0 {
+        if spec.focused && spec.caret_visible && cx >= area.x - 1.0 && cx <= area.right() + 1.0 {
             let caret = if spec.readonly {
                 self.text_muted()
             } else {

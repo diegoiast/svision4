@@ -189,6 +189,9 @@ pub enum Event {
     /// widget, or to none). Not about the window: see
     /// [`FocusLost`](Self::FocusLost).
     FocusOut,
+    /// Sent to a widget that just gained the keyboard focus. Not about the
+    /// window: see [`FocusGained`](Self::FocusGained).
+    FocusIn,
 }
 
 impl Event {
