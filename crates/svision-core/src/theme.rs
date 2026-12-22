@@ -2115,12 +2115,18 @@ pub trait Theme {
     /// and its caret is muted. Invalid text (notify validation) tints the
     /// field and outlines it in the error color. Selected text sits on the
     /// accent color while focused, on a muted background otherwise.
-    fn draw_input(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &InputSpec<'_>) {
-        let background = if spec.readonly {
+    /// The background of an input's field, or of its buttons: read-only and
+    /// disabled inputs may differ from editable ones.
+    fn input_background(&self, readonly: bool, _enabled: bool) -> Color {
+        if readonly {
             self.background()
         } else {
             self.surface()
-        };
+        }
+    }
+
+    fn draw_input(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &InputSpec<'_>) {
+        let background = self.input_background(spec.readonly, spec.enabled);
         // Invalid text tints the field towards the error color.
         let background = if spec.invalid {
             Color::lerp(background, self.error(), 0.15)
@@ -2328,11 +2334,7 @@ pub trait Theme {
 
     fn draw_input_button(&self, rasterizer: &mut dyn TextRasterizer, button: &InputButton) {
         let rect = button.rect;
-        let mut background = if button.readonly {
-            self.background()
-        } else {
-            self.surface()
-        };
+        let mut background = self.input_background(button.readonly, button.enabled);
         if button.enabled && (button.hovered || button.pressed) {
             background = if button.pressed {
                 self.surface_pressed()

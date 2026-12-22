@@ -226,6 +226,16 @@ fn thin_edge(rasterizer: &mut dyn TextRasterizer, rect: Rect, light: Color, dark
 }
 
 impl Theme for Windows95Theme {
+    // A disabled field takes the background; a read-only one the surface, as
+    // an editable one.
+    fn input_background(&self, _readonly: bool, enabled: bool) -> Color {
+        if enabled {
+            self.surface()
+        } else {
+            self.background()
+        }
+    }
+
     fn list_item_height(&self) -> f32 {
         20.0
     }

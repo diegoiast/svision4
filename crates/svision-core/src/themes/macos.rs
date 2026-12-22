@@ -97,6 +97,16 @@ impl MacOSTheme {
 }
 
 impl Theme for MacOSTheme {
+    // A disabled field takes the background; a read-only one the surface, as
+    // an editable one.
+    fn input_background(&self, _readonly: bool, enabled: bool) -> Color {
+        if enabled {
+            self.surface()
+        } else {
+            self.background()
+        }
+    }
+
     fn draw_tree_expander(
         &self,
         rasterizer: &mut dyn TextRasterizer,

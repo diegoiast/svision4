@@ -193,6 +193,8 @@ pub struct Input {
     /// the direction once.
     ctrl_shift: bool,
     readonly: bool,
+    /// Whether the field is enabled when it is added: see [`Input::enabled`].
+    starts_enabled: bool,
     on_change: Option<InputHandler>,
     on_submit: Option<InputHandler>,
     password: bool,
@@ -308,6 +310,7 @@ impl Input {
             direction: crate::TextDirection::Auto,
             ctrl_shift: false,
             readonly: false,
+            starts_enabled: true,
             on_change: None,
             on_submit: None,
             password: false,
@@ -1102,6 +1105,13 @@ impl Input {
     /// takes focus and the cursor still moves, by mouse and keys. The theme
     /// draws it differently ([`Theme::draw_input`]).
     /// [`set_text`](Self::set_text) still works.
+    /// Whether the field starts enabled (`false` greys it out and it takes
+    /// no input). Once in the tree, [`WidgetHandle::set_enabled`] changes it.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.starts_enabled = enabled;
+        self
+    }
+
     pub fn readonly(mut self, readonly: bool) -> Self {
         self.set_readonly(readonly);
         self
@@ -1633,6 +1643,10 @@ use unicode_segmentation::GraphemeCursor;
 type Edit = fn(&mut Input, &crate::Ui) -> bool;
 
 impl Widget for Input {
+    fn starts_enabled(&self) -> bool {
+        self.starts_enabled
+    }
+
     fn context_menu(&self) -> Option<PopupMenu> {
         Some(Input::context_menu(self))
     }

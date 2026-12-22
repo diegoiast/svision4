@@ -979,9 +979,37 @@ impl Ui {
             self.update_interaction(next, |handler| handler.on_mouse_enter());
         }
 
-        let mut inner = self.inner.borrow_mut();
-        inner.hovered = hovered;
-        inner.dirty = true;
+        {
+            let mut inner = self.inner.borrow_mut();
+            inner.hovered = hovered;
+            inner.dirty = true;
+        }
+        // The widgets the pointer has left hear of it, as a pointer that left
+        // the window would tell them: a widget with hover state of its own
+        // (a tab bar's tab) clears it, even when the pointer went into a
+        // sibling and never moved over the widget again.
+        if let Some(previous) = previous {
+            self.pointer_left(previous, hovered);
+        }
+    }
+
+    /// Sends `CursorLeft` to `previous` and to its ancestors up to the first
+    /// one that also holds the pointer now, `hovered` and its ancestors.
+    fn pointer_left(&self, previous: WidgetId, hovered: Option<WidgetId>) {
+        let mut holds = Vec::new();
+        let mut current = hovered;
+        while let Some(id) = current {
+            holds.push(id);
+            current = self.parent_of(id);
+        }
+        let mut current = Some(previous);
+        while let Some(id) = current {
+            if holds.contains(&id) {
+                break;
+            }
+            self.deliver(id, &Event::CursorLeft);
+            current = self.parent_of(id);
+        }
     }
 
     fn update_interaction(
@@ -2894,6 +2922,7 @@ fn clear_if_removed(slot: &mut Option<WidgetId>, removed: &[WidgetId]) {
 fn alloc_node(inner: &mut UiInner, widget: Box<dyn Widget>, parent: Option<WidgetId>) -> WidgetId {
     let id = WidgetId(inner.next_id);
     inner.next_id += 1;
+    let enabled = widget.starts_enabled();
     inner.nodes.insert(
         id,
         Node {
@@ -2901,7 +2930,7 @@ fn alloc_node(inner: &mut UiInner, widget: Box<dyn Widget>, parent: Option<Widge
             children: Vec::new(),
             rect: Rect::ZERO,
             visible: true,
-            enabled: true,
+            enabled,
             interaction: ButtonStateHandler::new(),
             cursor: None,
             tooltip: None,

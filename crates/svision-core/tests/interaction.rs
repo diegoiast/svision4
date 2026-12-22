@@ -3790,7 +3790,7 @@ fn readonly_password_can_still_be_revealed() {
 }
 
 #[test]
-fn readonly_input_is_drawn_on_the_window_background() {
+fn readonly_input_is_drawn_as_the_theme_says() {
     let ui = Ui::new();
     let (input, _) = single_input(&ui, Input::with_text("x").readonly(true));
     let theme = ui.theme();
@@ -3803,7 +3803,7 @@ fn readonly_input_is_drawn_on_the_window_background() {
             .iter()
             .any(|(r, c)| *r == bounds && *c == color)
     };
-    assert!(field(theme.background()));
+    assert!(field(theme.input_background(true, true)));
 
     input.edit(|i: &mut Input| i.set_readonly(false));
     let mut recorder = FillRecorder::default();
@@ -3812,7 +3812,7 @@ fn readonly_input_is_drawn_on_the_window_background() {
         recorder
             .fills
             .iter()
-            .any(|(r, c)| *r == bounds && *c == theme.surface())
+            .any(|(r, c)| *r == bounds && *c == theme.input_background(false, true))
     );
 }
 
@@ -5790,4 +5790,21 @@ fn listview_minimum_covers_its_scroll_bar_and_width() {
     );
     assert!(min.height >= theme.list_item_height());
     assert!(min.width >= 160.0, "the list's floor is its minimum width");
+}
+
+#[test]
+fn an_input_built_disabled_starts_disabled_and_can_be_enabled() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("x").enabled(false));
+    let handle = input.handle();
+    assert!(!handle.is_enabled());
+    handle.set_enabled(true);
+    assert!(handle.is_enabled());
+}
+
+#[test]
+fn an_input_is_enabled_unless_built_disabled() {
+    let ui = Ui::new();
+    let (input, _) = single_input(&ui, Input::with_text("x"));
+    assert!(input.handle().is_enabled());
 }

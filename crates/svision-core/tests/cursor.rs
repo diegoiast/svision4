@@ -82,6 +82,26 @@ fn spin_boxes_show_an_i_beam_over_the_field_only() {
 }
 
 #[test]
+fn a_pressed_spin_button_keeps_the_arrow() {
+    let form = form();
+    let (_, up, _) = form.ui.theme().spinbox_rects(form.spin.bounds());
+    move_to(&form.ui, up.center());
+    form.ui.dispatch(Event::MouseDown {
+        position: up.center(),
+        button: MouseButton::Left,
+    });
+    assert_eq!(
+        form.ui.cursor_shape(),
+        CursorShape::Default,
+        "held on the button"
+    );
+    form.ui.dispatch(Event::MouseUp {
+        position: up.center(),
+        button: MouseButton::Left,
+    });
+}
+
+#[test]
 fn a_shape_set_on_a_widget_wins_over_its_own() {
     let form = form();
     form.input.set_cursor_shape(Some(CursorShape::NotAllowed));

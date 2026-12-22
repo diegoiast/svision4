@@ -478,8 +478,10 @@ impl Widget for SpinBox {
     /// buttons.
     fn cursor_shape(&self, ctx: &CursorCtx) -> Option<CursorShape> {
         let (field, _, _) = ctx.theme.spinbox_rects(ctx.bounds);
-        let over_buttons = ctx.bounds.contains(ctx.position) && !field.contains(ctx.position);
-        if over_buttons && self.pressed.is_none() {
+        // Outside the field (the buttons, or past the widget during a press)
+        // the arrow: the field's editor would answer an I-beam for a point it
+        // does not hold.
+        if !field.contains(ctx.position) {
             return Some(CursorShape::Default);
         }
         let field_ctx = CursorCtx {

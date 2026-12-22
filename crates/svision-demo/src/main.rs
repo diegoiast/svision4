@@ -736,13 +736,37 @@ fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
             .align(Align::Center),
     );
     let username_label = ui.add_child(&username_row, Label::new("&Username"));
+    // The callback runs later, so it owns a handle to the UI rather than a borrow.
+    let greeting_ui = ui.clone();
     let username = add_input(
         ui,
         &username_row,
         Input::new()
             .placeholder("Enter username")
-            .on_submit(|input, _ctx| eprintln!("[demo] username: {}", input.text())),
+            .on_submit(move |input, _ctx| {
+                eprintln!("[demo] username: {}", input.text());
+                MessageBox::new("Your name", format!("Hello {}", input.text()))
+                    .icon(MessageIcon::Information)
+                    .on_result(|_, result| eprintln!("[demo] About: {result:?}"))
+                    .show(&greeting_ui);
+            }),
     );
+    add_input(
+        ui,
+        &tab,
+        Input::new()
+            .placeholder("This text cannot be changed")
+            .caps_lock_icon(false)
+            .readonly(true),
+    );
+    add_input(
+        ui,
+        &tab,
+        Input::new()
+            .placeholder("This text is disabled")
+            .enabled(false),
+    );
+
     username_label.edit(|label: &mut Label| label.set_buddy(Some(username.id())));
     let password = Input::new().password(true).placeholder("Password");
     let password = add_input(ui, &tab, password)
@@ -796,7 +820,6 @@ fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
             .validator(|text| text.chars().all(|c| c.is_ascii_digit()))
             .validation_mode(ValidationMode::Block),
     );
-
     let email_row = ui.add_child(&tab, Row::new().spacing(10.0).padding(0.0).margin(0.0));
     let email_status = Label::new("Empty").bold().color(ui.theme().warning());
     let status = add_input(
@@ -830,7 +853,6 @@ fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
         });
     });
 
-    placeholder(ui, &tab, "TextEdit (multiline)");
     ui.add_child(
         &tab,
         SpinBox::new()
@@ -843,11 +865,6 @@ fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
 
 fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
-
-    ui.add_child(&tab, Label::new("ComboBox").muted());
-    ui.add_child(&tab, ComboBox::new(["One", "Two", "Three"]).selected(0));
-
-    // svision3's Songs tab: the same songs, filtered as the text is typed.
     ui.add_child(&tab, Label::new("Filterable ListView").muted());
     let filter = add_input(ui, &tab, Input::new().placeholder("Filter songs..."));
     filter.set_tooltip("Type to filter the song list");

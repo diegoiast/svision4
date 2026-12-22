@@ -1446,12 +1446,15 @@ impl Widget for TabWidget {
         let tabs_area = self.tabs_area(strip);
         let pos = event_position(event);
 
-        // The pointer moves on to the page: the bar hears of nothing, so it
-        // lets go of its hovered tab here (the event goes on to the page).
-        if let Event::CursorMoved { position } = event
-            && !tabs_area.contains(*position)
-            && self.tab_bar.clear_hover()
-        {
+        // The pointer moves on to the page, or leaves the widget: the bar
+        // hears of nothing, so it lets go of its hovered tab here (the event
+        // goes on to the page).
+        let left = match event {
+            Event::CursorMoved { position } => !tabs_area.contains(*position),
+            Event::CursorLeft => true,
+            _ => false,
+        };
+        if left && self.tab_bar.clear_hover() {
             ctx.invalidate();
         }
 

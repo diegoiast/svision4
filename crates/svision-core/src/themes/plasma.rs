@@ -111,6 +111,15 @@ const MENU_ITEM_MARGIN: Size = Size::new(1.5, 1.0);
 const MENU_RADIUS: f32 = 3.0;
 
 impl Theme for PlasmaTheme {
+    // A read-only field stays white like an editable one; a disabled one is grey.
+    fn input_background(&self, _readonly: bool, enabled: bool) -> Color {
+        if enabled {
+            self.surface()
+        } else {
+            self.background()
+        }
+    }
+
     fn list_item_height(&self) -> f32 {
         28.0
     }

@@ -40,19 +40,19 @@ pub const DARK_PALETTE: Palette = Palette {
     background: Color::hex(0x2E3436),
     surface: Color::hex(0x3B3B3B),
     surface_hover: Color::hex(0x565656),
-    surface_pressed: Color::hex(0x484848),
+    surface_pressed: Color::hex(0x4A4A4A),
     border: Color::hex(0x555555),
     frame: Color::hex(0x555555),
-    frame_highlight: Color::hex(0x6A6A6A),
-    frame_shadow: Color::hex(0x1A1A1A),
+    frame_highlight: Color::hex_alpha(0x66000000),
+    frame_shadow: Color::hex_alpha(0x66000000),
     text: Color::hex(0xECECEC),
     text_muted: Color::hex(0x888A85),
     text_pressed: Color::hex(0xFFFFFF),
-    accent: Color::hex(0x3584E4),
+    accent: Color::hex(0x3465A4),
     accent_hover: Color::hex(0x4A90EA),
     accent_pressed: Color::hex(0x2A6FC2),
     accent_text: Color::hex(0xFFFFFF),
-    focus: Color::hex(0x3584E4),
+    focus: Color::hex(0x3465A4),
     focused: Color::hex(0xFFFFFF),
     tab_background: Color::hex(0x2E3436),
     tab_selected_background: Color::hex(0x3B3B3B),
@@ -94,6 +94,11 @@ impl GnomeTheme {
 }
 
 impl Theme for GnomeTheme {
+    // A read-only field has the same background as an editable one.
+    fn input_background(&self, _readonly: bool, _enabled: bool) -> Color {
+        self.surface()
+    }
+
     fn draw_tree_expander(
         &self,
         rasterizer: &mut dyn TextRasterizer,
@@ -166,6 +171,20 @@ impl Theme for GnomeTheme {
         self.menu_background().lerp(self.menu_text(), 0.55)
     }
 
+    // GNOME draws no rule under the menu bar or the toolbar: the menu bar
+    // keeps the window's colour, and the toolbar is drawn over the window.
+    fn draw_menubar(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        rasterizer.fill_rect(rect, self.background());
+    }
+
+    fn draw_toolbar(&self, _rasterizer: &mut dyn TextRasterizer, _rect: Rect) {}
+
+    // GNOME draws no separator lines in menus or toolbars: the space each one
+    // takes stays, the line does not.
+    fn draw_menu_separator(&self, _rasterizer: &mut dyn TextRasterizer, _rect: Rect) {}
+
+    fn draw_toolbar_separator(&self, _rasterizer: &mut dyn TextRasterizer, _rect: Rect) {}
+
     fn menu_separator(&self) -> Color {
         self.menu_background().lerp(self.menu_text(), 0.15)
     }
@@ -194,6 +213,10 @@ impl Theme for GnomeTheme {
     /// (`RGB(0 0 6 / 80%)`), here over the window's background, since the
     /// tooltip's window is opaque. Nearly black in the dark style.
     fn tooltip_background(&self) -> Color {
+        // svision3's dark tooltip is the surface colour.
+        if crate::theme::is_dark(self.background()) {
+            return self.surface();
+        }
         self.background().lerp(Color::rgb(0, 0, 6), 0.8)
     }
 
@@ -348,8 +371,9 @@ impl Theme for GnomeTheme {
         } = *spec;
         let checked = state.is_checked();
         let partial = matches!(state, crate::CheckState::PartiallyChecked);
-        let gap = 8.0;
-        let side = rect.height.min(rect.width).min(20.0).max(16.0);
+        // The sizes the checkbox measures itself with, so its label fits.
+        let gap = self.checkbox_gap();
+        let side = self.checkbox_side();
         let box_rect = Rect::new(rect.x, rect.y + (rect.height - side) / 2.0, side, side);
         let radius = 5.0;
 

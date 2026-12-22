@@ -310,6 +310,12 @@ pub trait Widget: Any {
         false
     }
 
+    /// Whether the widget is enabled when it is added to the tree (a
+    /// builder's `enabled(false)` says otherwise).
+    fn starts_enabled(&self) -> bool {
+        true
+    }
+
     /// The cursor shape at `ctx.position`, which may depend on the part
     /// under the pointer (a text field's side buttons). `None`: no opinion,
     /// the parent decides. A shape the program set on the widget
@@ -525,6 +531,10 @@ pub trait WidgetWrapper: Any {
         self.inner().focusable()
     }
 
+    fn starts_enabled(&self) -> bool {
+        self.inner().starts_enabled()
+    }
+
     fn cursor_shape(&self, ctx: &CursorCtx) -> Option<CursorShape> {
         self.inner().cursor_shape(ctx)
     }
@@ -612,6 +622,10 @@ impl<T: WidgetWrapper> Widget for T {
 
     fn focusable(&self) -> bool {
         WidgetWrapper::focusable(self)
+    }
+
+    fn starts_enabled(&self) -> bool {
+        WidgetWrapper::starts_enabled(self)
     }
 
     fn cursor_shape(&self, ctx: &CursorCtx) -> Option<CursorShape> {
