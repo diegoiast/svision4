@@ -835,7 +835,7 @@ impl Theme for Windows95Theme {
         if spec.focused && spec.thumb.width > 6.0 && spec.thumb.height > 6.0 {
             // A very light grey, so the dots barely mark the handle.
             let dots = p.background.lerp(p.frame_highlight, 0.6);
-            crate::theme::draw_dotted_rect(rasterizer, spec.thumb.inset_all(3.0), dots, 1.0);
+            dotted_rect(rasterizer, spec.thumb.inset_all(3.0), dots);
         }
     }
 
