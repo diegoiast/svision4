@@ -341,6 +341,8 @@ json_names!(TextAlign {
     Left => "left",
     Center => "center",
     Right => "right",
+    Start => "start",
+    End => "end",
 });
 
 json_names!(Orientation {

@@ -4,45 +4,51 @@
 //! GDI+ presentation backend for Windows.
 //!
 //! This backend draws directly into the window's device context with GDI+.
-//! Text measurement is delegated to the fontdue-based engine shipped with
-//! `svision-raster-soft` so that layout matches the software backend.
+//! Text is laid out by DirectWrite and its glyphs are drawn by GDI+ (see
+//! [`DirectWriteEngine`]), so the caret and the drawn text agree.
 
 #![cfg(windows)]
+
+mod directwrite;
+#[cfg(feature = "cosmic-text")]
+mod masks;
+
+pub use directwrite::DirectWriteEngine;
+
+/// How the rasterizer draws text: GDI+ draws DirectWrite's glyphs, or, with
+/// the `cosmic-text` feature, cosmic-text's glyph masks are drawn as images.
+enum TextDrawer {
+    #[cfg(not(feature = "cosmic-text"))]
+    DirectWrite(Rc<DirectWriteEngine>),
+    #[cfg(feature = "cosmic-text")]
+    Masks(Rc<std::cell::RefCell<dyn svision_raster_soft::TextSystem>>),
+}
 
 use std::{error::Error, ffi::c_void, ptr::null_mut, rc::Rc, sync::Arc, sync::OnceLock};
 
 use svision_core::{
-    ApproxTextEngine, Color, FontSpec, GraphicsBackend, Painter, Point, Rect, Size, TextEngine,
-    TextOrientation, TextRasterizer,
+    Color, FontSpec, GraphicsBackend, Painter, Point, Rect, Size, TextEngine, TextOrientation,
+    TextRasterizer,
 };
-use svision_raster_soft::FontdueTextEngine;
 use svision_winit::WinitBackend;
-use windows::{
-    Win32::{
-        Foundation::HWND,
-        Graphics::{
-            Gdi::{GetDC, HDC, ReleaseDC},
-            GdiPlus::{
-                CombineModeIntersect, FillModeAlternate, FontStyleRegular, GdipAddPathArc,
-                GdipAddPathLine, GdipClosePathFigure, GdipCreateFont, GdipCreateFontFamilyFromName,
-                GdipCreateFromHDC, GdipCreateMatrix, GdipCreatePath, GdipCreatePen1,
-                GdipCreateSolidFill, GdipCreateStringFormat, GdipDeleteBrush, GdipDeleteFont,
-                GdipDeleteFontFamily, GdipDeleteMatrix, GdipDeletePath, GdipDeletePen,
-                GdipDeleteStringFormat, GdipDrawLine, GdipDrawPath, GdipDrawRectangle,
-                GdipDrawString, GdipFillEllipse, GdipFillPath, GdipFillRectangle,
-                GdipGetWorldTransform, GdipGraphicsClear, GdipRestoreGraphics,
-                GdipRotateWorldTransform, GdipSaveGraphics, GdipScaleWorldTransform,
-                GdipSetClipRectI, GdipSetSmoothingMode, GdipSetStringFormatFlags,
-                GdipSetTextRenderingHint, GdipSetWorldTransform, GdipTranslateWorldTransform,
-                GdiplusStartup, GdiplusStartupInput, GpBrush, GpFont, GpFontFamily, GpGraphics,
-                GpPath, GpPen, GpSolidFill, GpStringFormat, Matrix, MatrixOrderAppend,
-                MatrixOrderPrepend, Ok as GdipOk, RectF, SmoothingModeAntiAlias,
-                StringAlignmentNear, StringFormatFlagsNoWrap, TextRenderingHintAntiAliasGridFit,
-                UnitPixel,
-            },
+use windows::Win32::{
+    Foundation::HWND,
+    Graphics::{
+        Gdi::{GetDC, HDC, ReleaseDC},
+        GdiPlus::{
+            CombineModeIntersect, FillModeAlternate, GdipAddPathArc, GdipAddPathLine,
+            GdipClosePathFigure, GdipCreateFromHDC, GdipCreateMatrix, GdipCreatePath,
+            GdipCreatePen1, GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteMatrix, GdipDeletePath,
+            GdipDeletePen, GdipDrawLine, GdipDrawPath, GdipDrawRectangle, GdipFillEllipse,
+            GdipFillPath, GdipFillRectangle, GdipGetWorldTransform, GdipGraphicsClear,
+            GdipRestoreGraphics, GdipRotateWorldTransform, GdipSaveGraphics,
+            GdipScaleWorldTransform, GdipSetClipRectI, GdipSetSmoothingMode,
+            GdipSetTextRenderingHint, GdipSetWorldTransform, GdipTranslateWorldTransform,
+            GdiplusStartup, GdiplusStartupInput, GpBrush, GpGraphics, GpPath, GpPen, GpSolidFill,
+            Matrix, MatrixOrderAppend, MatrixOrderPrepend, Ok as GdipOk, SmoothingModeAntiAlias,
+            TextRenderingHintAntiAliasGridFit, UnitPixel,
         },
     },
-    core::HSTRING,
 };
 use winit::{
     raw_window_handle::{HasWindowHandle, RawWindowHandle},
@@ -78,17 +84,6 @@ fn argb(color: Color) -> u32 {
         | u32::from(color.b)
 }
 
-fn font_style(font: &FontSpec) -> i32 {
-    let mut style = FontStyleRegular.0;
-    if font.bold {
-        style |= 1;
-    }
-    if font.italic {
-        style |= 2;
-    }
-    style
-}
-
 pub struct GdiPlusRasterizer {
     hwnd: HWND,
     hdc: Option<HDC>,
@@ -97,11 +92,40 @@ pub struct GdiPlusRasterizer {
     /// Device pixels per logical pixel ([`Painter::set_scale`]).
     scale: f32,
     clip_states: Vec<Option<u32>>,
-    text_engine: Option<Rc<FontdueTextEngine>>,
+    text_engine: Option<Rc<dyn TextEngine>>,
+    text_drawer: Option<TextDrawer>,
+}
+
+/// The text engine (for layout) and the drawer (for glyphs) of this build:
+/// DirectWrite with GDI+ glyphs, or cosmic-text with the `cosmic-text`
+/// feature.
+fn text_backends() -> (Option<Rc<dyn TextEngine>>, Option<TextDrawer>) {
+    #[cfg(feature = "cosmic-text")]
+    {
+        let system: Rc<std::cell::RefCell<dyn svision_raster_soft::TextSystem>> = Rc::new(
+            std::cell::RefCell::new(svision_raster_soft::CosmicText::new()),
+        );
+        let engine = Rc::new(svision_raster_soft::TextSystemEngine::new(system.clone()));
+        (
+            Some(engine as Rc<dyn TextEngine>),
+            Some(TextDrawer::Masks(system)),
+        )
+    }
+    #[cfg(not(feature = "cosmic-text"))]
+    {
+        match DirectWriteEngine::new().map(Rc::new) {
+            Some(engine) => (
+                Some(engine.clone() as Rc<dyn TextEngine>),
+                Some(TextDrawer::DirectWrite(engine)),
+            ),
+            None => (None, None),
+        }
+    }
 }
 
 impl GdiPlusRasterizer {
     fn new(hwnd: HWND) -> Self {
+        let (text_engine, text_drawer) = text_backends();
         Self {
             hwnd,
             hdc: None,
@@ -109,7 +133,8 @@ impl GdiPlusRasterizer {
             size: Size::ZERO,
             scale: 1.0,
             clip_states: Vec::new(),
-            text_engine: FontdueTextEngine::new().map(Rc::new),
+            text_engine,
+            text_drawer,
         }
     }
 
@@ -211,96 +236,31 @@ impl GdiPlusRasterizer {
     }
 
     fn draw_text_inner(&mut self, text: &str, origin: Point, font: &FontSpec, color: Color) {
-        let Some(graphics) = self.graphics else {
+        let (Some(graphics), Some(drawer)) = (self.graphics, self.text_drawer.as_ref()) else {
             return;
         };
         if text.is_empty() {
             return;
         }
-
-        let mut family: *mut GpFontFamily = null_mut();
-        let mut family_name = if let Some(family) = &font.family {
-            HSTRING::from(family.as_str())
-        } else {
-            HSTRING::from("Segoe UI")
-        };
-        let mut status =
-            unsafe { GdipCreateFontFamilyFromName(&family_name, null_mut(), &mut family) };
-        if status != GdipOk {
-            family_name = HSTRING::from("Arial");
-            status = unsafe { GdipCreateFontFamilyFromName(&family_name, null_mut(), &mut family) };
-        }
-        if status != GdipOk {
-            return;
-        }
-
-        let mut gp_font: *mut GpFont = null_mut();
-        status = unsafe {
-            GdipCreateFont(
-                family,
-                font.size.max(1.0),
-                font_style(font),
-                UnitPixel,
-                &mut gp_font,
-            )
-        };
-        if status != GdipOk {
-            unsafe {
-                GdipDeleteFontFamily(family);
+        match drawer {
+            #[cfg(not(feature = "cosmic-text"))]
+            TextDrawer::DirectWrite(engine) => {
+                let Some(hdc) = self.hdc else {
+                    return;
+                };
+                let mut brush: *mut GpSolidFill = null_mut();
+                if unsafe { GdipCreateSolidFill(argb(color), &mut brush) } != GdipOk {
+                    return;
+                }
+                engine.draw(hdc, graphics, brush as *mut GpBrush, text, origin, font);
+                unsafe {
+                    GdipDeleteBrush(brush as *mut GpBrush);
+                }
             }
-            return;
-        }
-
-        let mut format: *mut GpStringFormat = null_mut();
-        status = unsafe { GdipCreateStringFormat(0, 0, &mut format) };
-        if status != GdipOk {
-            unsafe {
-                GdipDeleteFont(gp_font);
-                GdipDeleteFontFamily(family);
+            #[cfg(feature = "cosmic-text")]
+            TextDrawer::Masks(system) => {
+                masks::draw(system, graphics, text, origin, font, color);
             }
-            return;
-        }
-        unsafe {
-            let _ = GdipSetStringFormatFlags(format, StringFormatFlagsNoWrap.0);
-            let _ = windows::Win32::Graphics::GdiPlus::GdipSetStringFormatAlign(
-                format,
-                StringAlignmentNear,
-            );
-        }
-
-        let measured = match &self.text_engine {
-            Some(engine) => engine.measure(text, font),
-            None => ApproxTextEngine.measure(text, font),
-        };
-        let layout = RectF {
-            X: origin.x,
-            Y: origin.y,
-            Width: measured.width.max(1.0) + 4.0,
-            Height: measured.height.max(font.size) + 4.0,
-        };
-        let text_wide = HSTRING::from(text);
-        let length = text_wide.len() as i32;
-        let mut brush: *mut GpSolidFill = null_mut();
-        status = unsafe { GdipCreateSolidFill(argb(color), &mut brush) };
-        if status == GdipOk {
-            unsafe {
-                GdipDrawString(
-                    graphics,
-                    &text_wide,
-                    length,
-                    gp_font,
-                    &layout,
-                    format,
-                    brush as *mut GpBrush,
-                );
-                GdipDeleteBrush(brush as *mut GpBrush);
-            }
-        }
-
-        unsafe {
-            GdipDeleteStringFormat(format);
-            GdipDeleteFont(gp_font);
-            GdipDeleteFontFamily(family);
         }
     }
 }
@@ -442,6 +402,16 @@ impl TextRasterizer for GdiPlusRasterizer {
         self.draw_text_inner(text, origin, font, color);
     }
 
+    fn ascent(&self, font: &FontSpec) -> f32 {
+        match &self.text_drawer {
+            #[cfg(not(feature = "cosmic-text"))]
+            Some(TextDrawer::DirectWrite(engine)) => engine.ascent("", font),
+            #[cfg(feature = "cosmic-text")]
+            Some(TextDrawer::Masks(system)) => system.borrow_mut().ascent(font),
+            None => font.size * 0.8,
+        }
+    }
+
     fn draw_text_oriented(
         &mut self,
         text: &str,
@@ -481,7 +451,7 @@ impl TextRasterizer for GdiPlusRasterizer {
 
             // Match Cairo/GDI+ rasterized text placement: the supplied point is
             // the rotated baseline, and the bitmap starts one ascent above it.
-            let ascent = font.size.max(1.0) * 0.8;
+            let ascent = TextRasterizer::ascent(self, font);
             self.draw_text_inner(text, Point::new(0.0, -ascent), font, color);
 
             let _ = GdipSetWorldTransform(graphics, previous);
@@ -489,10 +459,8 @@ impl TextRasterizer for GdiPlusRasterizer {
         }
     }
 
-    fn text_engine(&self) -> Option<Rc<dyn svision_core::TextEngine>> {
-        self.text_engine
-            .clone()
-            .map(|engine| engine as Rc<dyn svision_core::TextEngine>)
+    fn text_engine(&self) -> Option<Rc<dyn TextEngine>> {
+        self.text_engine.clone()
     }
 }
 

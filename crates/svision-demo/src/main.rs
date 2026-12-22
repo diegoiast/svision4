@@ -52,7 +52,7 @@ fn export_offscreen(path: &Path) -> Result<(), Box<dyn Error>> {
     // `run` detects the desktop; this path does not go through it.
     svision_desktop::look();
     let ui = Ui::new();
-    if let Some(engine) = svision_raster_soft::SoftRasterizer::new().text_engine() {
+    if let Some(engine) = svision_backend_softbuffer::default_rasterizer().text_engine() {
         ui.set_text_engine(engine);
     }
     ui.set_size(Size::new(WIDTH, HEIGHT));

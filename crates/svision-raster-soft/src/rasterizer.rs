@@ -1,9 +1,9 @@
 use std::{
+    cell::RefCell,
     collections::{HashMap, hash_map::Entry},
     rc::Rc,
 };
 
-use fontdue::Font;
 use svision_core::{
     Color, FontSpec, Image, ImageFilter, Painter, Point, Rect, Size, TextEngine, TextOrientation,
     TextRasterizer, image::ImageId,
@@ -13,13 +13,14 @@ use tiny_skia::{
     Pattern, Pixmap, SpreadMode, Stroke, Transform,
 };
 
-use crate::font::{FaceCache, FontdueTextEngine};
+use crate::text::{TextSystem, TextSystemEngine};
 
-/// tiny-skia + fontdue CPU rasterizer.
+/// tiny-skia CPU rasterizer. Text comes from a [`TextSystem`]: cosmic-text by
+/// default, or the platform's (see [`SoftRasterizer::with_text_system`]).
 pub struct SoftRasterizer {
     pixmap: Pixmap,
-    faces: Option<Rc<FaceCache>>,
-    engine: Option<Rc<FontdueTextEngine>>,
+    text: Rc<RefCell<dyn TextSystem>>,
+    engine: Rc<TextSystemEngine>,
     /// The clips pushed, each already cut to the one before.
     clip_stack: Vec<Clip>,
     /// The innermost clip as a mask, for shapes that cross its edge. It is
@@ -219,31 +220,19 @@ fn image_pixmap(image: &Image) -> Option<Pixmap> {
 
 impl SoftRasterizer {
     pub fn new() -> Self {
-        let faces = FaceCache::new().map(Rc::new);
-        let engine = faces
-            .as_ref()
-            .map(|faces| Rc::new(FontdueTextEngine::from_faces(faces.clone())));
-        Self {
-            pixmap: Pixmap::new(1, 1).expect("1x1 pixmap"),
-            faces,
-            engine,
-            clip_stack: Vec::new(),
-            clip_mask: None,
-            clip_mask_stale: false,
-            size: Size::ZERO,
-            scale: 1.0,
-            images: HashMap::new(),
-            frame: 0,
-        }
+        let text: Rc<RefCell<dyn TextSystem>> =
+            Rc::new(RefCell::new(crate::text::CosmicText::new()));
+        Self::with_text_system(text)
     }
 
-    pub fn with_font(font: Rc<Font>) -> Self {
-        let faces = Rc::new(FaceCache::with_base(font));
-        let engine = Rc::new(FontdueTextEngine::from_faces(faces.clone()));
+    /// A rasterizer whose text comes from `system`: its layout, its clusters
+    /// and its glyph masks.
+    pub fn with_text_system(system: Rc<RefCell<dyn TextSystem>>) -> Self {
+        let engine = Rc::new(TextSystemEngine::new(system.clone()));
         Self {
             pixmap: Pixmap::new(1, 1).expect("1x1 pixmap"),
-            faces: Some(faces),
-            engine: Some(engine),
+            text: system,
+            engine,
             clip_stack: Vec::new(),
             clip_mask: None,
             clip_mask_stale: false,
@@ -256,16 +245,6 @@ impl SoftRasterizer {
 
     pub fn pixmap(&self) -> &Pixmap {
         &self.pixmap
-    }
-
-    /// The default face.
-    pub fn font(&self) -> Option<&Font> {
-        self.faces.as_deref().map(FaceCache::base)
-    }
-
-    /// The face `font` asks for (see [`FaceCache::face`]).
-    fn face_for(&self, font: &FontSpec) -> Option<Rc<Font>> {
-        self.faces.as_ref().map(|faces| faces.face(font))
     }
 
     /// Where `bounds` (what a shape may touch) stands against the clip;
@@ -858,54 +837,28 @@ fn ensure_scaled(
 impl TextRasterizer for SoftRasterizer {
     fn ascent(&self, font: &FontSpec) -> f32 {
         // Measured in device pixels, returned in logical ones.
-        let px = (font.size * self.scale).max(1.0);
-        let device = self
-            .face_for(font)
-            .and_then(|face| face.horizontal_line_metrics(px))
-            .map(|metrics| metrics.ascent)
-            .unwrap_or(px * 0.8);
-        device / self.scale
+        self.text.borrow_mut().ascent(&font.scaled(self.scale)) / self.scale
     }
 
     fn draw_text(&mut self, text: &str, origin: Point, font: &FontSpec, color: Color) {
-        let Some(face) = self.face_for(font) else {
-            return;
-        };
         let origin = self.device_point(origin);
-        let px = (font.size * self.scale).max(1.0);
-        let metrics = face.horizontal_line_metrics(px);
-        let ascent = metrics
-            .as_ref()
-            .map(|metrics| metrics.ascent)
-            .unwrap_or(px * 0.8);
-        let line_height = metrics
-            .as_ref()
-            .map(|metrics| metrics.new_line_size)
-            .unwrap_or(px * 1.25)
-            .max(px * 0.5);
+        let glyphs = self
+            .text
+            .borrow_mut()
+            .glyphs(text, &font.scaled(self.scale));
         let clip = self.clip_stack.last().cloned();
-
-        let mut baseline = origin.y + ascent;
-        for line in text.lines() {
-            let mut pen_x = origin.x;
-            for character in line.chars() {
-                let (glyph, bitmap) = face.rasterize(character, px);
-                if glyph.width > 0 && glyph.height > 0 {
-                    let x = pen_x + glyph.xmin as f32;
-                    let y = baseline - glyph.ymin as f32 - glyph.height as f32;
-                    self.blend_glyph(
-                        (x.round() as i32, y.round() as i32),
-                        glyph.width,
-                        glyph.height,
-                        &bitmap,
-                        color,
-                        clip.as_ref(),
-                        TextOrientation::Horizontal,
-                    );
-                }
-                pen_x += glyph.advance_width;
-            }
-            baseline += line_height;
+        for glyph in glyphs {
+            let x = (origin.x + (glyph.pen_x + glyph.left) as f32).round() as i32;
+            let y = (origin.y + (glyph.baseline - glyph.top) as f32).round() as i32;
+            self.blend_glyph(
+                (x, y),
+                glyph.width as usize,
+                glyph.height as usize,
+                &glyph.alpha,
+                color,
+                clip.as_ref(),
+                TextOrientation::Horizontal,
+            );
         }
     }
 
@@ -918,68 +871,55 @@ impl TextRasterizer for SoftRasterizer {
         orientation: TextOrientation,
     ) {
         if orientation == TextOrientation::Horizontal {
-            self.draw_text(
-                text,
-                Point::new(baseline.x, baseline.y - font.size * 0.8),
-                font,
-                color,
-            );
+            let top = Point::new(baseline.x, baseline.y - self.ascent(font));
+            self.draw_text(text, top, font, color);
             return;
         }
 
-        let Some(face) = self.face_for(font) else {
-            return;
-        };
+        // Vertical text is one line, rotated around the baseline point. The
+        // glyph masks are laid out horizontally and then turned.
         let baseline = self.device_point(baseline);
-        let px = (font.size * self.scale).max(1.0);
+        let glyphs = self
+            .text
+            .borrow_mut()
+            .glyphs(text, &font.scaled(self.scale));
         let clip = self.clip_stack.last().cloned();
-
-        let mut pen = match orientation {
-            TextOrientation::VerticalCCW => baseline.y,
-            TextOrientation::VerticalCW => baseline.y,
-            TextOrientation::Horizontal => unreachable!(),
-        };
-
-        for character in text.chars() {
-            let (glyph, bitmap) = face.rasterize(character, px);
-            if glyph.width > 0 && glyph.height > 0 {
-                // Glyph bitmaps are rasterized for horizontal text. Rotate them
-                // around the baseline point used by the tab renderer.
-                let glyph_x = glyph.xmin as f32;
-                let glyph_y = -glyph.ymin as f32 - glyph.height as f32;
-                let (origin_x, origin_y) = match orientation {
-                    TextOrientation::VerticalCCW => (
-                        (baseline.x + glyph_y).round() as i32,
-                        (pen - glyph_x).round() as i32,
-                    ),
-                    TextOrientation::VerticalCW => (
-                        (baseline.x - glyph_y).round() as i32,
-                        (pen + glyph_x).round() as i32,
-                    ),
-                    TextOrientation::Horizontal => unreachable!(),
-                };
-                self.blend_glyph(
-                    (origin_x, origin_y),
-                    glyph.width,
-                    glyph.height,
-                    &bitmap,
-                    color,
-                    clip.as_ref(),
-                    orientation,
-                );
-            }
-            pen += match orientation {
-                TextOrientation::VerticalCCW => -glyph.advance_width,
-                TextOrientation::VerticalCW => glyph.advance_width,
+        for glyph in glyphs {
+            // Along the baseline, the pen moves up (counter-clockwise) or down.
+            let pen = match orientation {
+                TextOrientation::VerticalCCW => baseline.y - glyph.pen_x as f32,
+                TextOrientation::VerticalCW => baseline.y + glyph.pen_x as f32,
                 TextOrientation::Horizontal => unreachable!(),
             };
+            // The glyph's top left corner, relative to the baseline point in
+            // the horizontal frame (y down).
+            let glyph_x = glyph.left as f32;
+            let glyph_y = -(glyph.top as f32);
+            let (origin_x, origin_y) = match orientation {
+                TextOrientation::VerticalCCW => (
+                    (baseline.x + glyph_y).round() as i32,
+                    (pen - glyph_x).round() as i32,
+                ),
+                TextOrientation::VerticalCW => (
+                    (baseline.x - glyph_y).round() as i32,
+                    (pen + glyph_x).round() as i32,
+                ),
+                TextOrientation::Horizontal => unreachable!(),
+            };
+            self.blend_glyph(
+                (origin_x, origin_y),
+                glyph.width as usize,
+                glyph.height as usize,
+                &glyph.alpha,
+                color,
+                clip.as_ref(),
+                orientation,
+            );
         }
     }
 
     fn text_engine(&self) -> Option<Rc<dyn TextEngine>> {
-        self.engine
-            .clone()
-            .map(|engine| engine as Rc<dyn TextEngine>)
+        Some(self.engine.clone() as Rc<dyn TextEngine>)
     }
 }
 

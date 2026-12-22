@@ -70,9 +70,22 @@ impl WinitBackend for SoftbufferBackend {
         Ok(Self {
             _context: context,
             surface,
-            rasterizer: SoftRasterizer::new(),
+            rasterizer: default_rasterizer(),
             size,
         })
+    }
+}
+
+/// The rasterizer for this platform's text: CoreText on macOS, cosmic-text
+/// elsewhere.
+pub fn default_rasterizer() -> SoftRasterizer {
+    #[cfg(target_os = "macos")]
+    {
+        SoftRasterizer::with_text_system(svision_coretext::text_system())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        SoftRasterizer::new()
     }
 }
 

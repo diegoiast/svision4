@@ -56,13 +56,17 @@ pub enum Orientation {
     Vertical,
 }
 
-/// Horizontal text alignment.
+/// Horizontal text alignment. `Start` and `End` follow the paragraph's
+/// direction: start is the left for left-to-right text, the right for
+/// right-to-left text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextAlign {
-    #[default]
     Left,
     Center,
     Right,
+    #[default]
+    Start,
+    End,
 }
 
 /// A push button, as drawn by [`Theme::draw_button`].
@@ -104,8 +108,12 @@ pub struct InputSpec<'a> {
     pub cursor_x: f32,
     /// How far the text is scrolled left (the cursor stays in view).
     pub scroll: f32,
-    /// The selected part, as x positions from the start of the text.
-    pub selection: Option<(f32, f32)>,
+    /// How far the text is moved right to sit at the right edge (right-to-left
+    /// text in a field wider than it).
+    pub align_offset: f32,
+    /// The selection's visual spans (left, right), one per run of text
+    /// that is drawn together; several for mixed-direction text.
+    pub selection: Vec<(f32, f32)>,
     pub enabled: bool,
     pub focused: bool,
     /// Whether the caret is drawn now: false in the off phase of its blink.
@@ -2008,35 +2016,42 @@ pub trait Theme {
 
         let buttons: Vec<Rect> = spec.buttons.iter().map(|button| button.rect).collect();
         let area = self.input_text_rect(rect, &buttons);
-        let text_x = area.x - spec.scroll;
+        let text_x = area.x + spec.align_offset - spec.scroll;
         let text_y = area.y + (area.height - spec.text_size.height) * 0.5;
         // The selection: accent behind the text, its text redrawn in the
         // accent's text color. Without focus it stays, muted.
-        let highlight = spec.selection.and_then(|(from, to)| {
-            let left = (text_x + from).max(area.x);
-            let right = (text_x + to).min(area.right());
-            (right > left).then(|| Rect::new(left, inner.y + 3.0, right - left, inner.height - 6.0))
-        });
-        if let Some(highlight) = highlight {
-            let color = if spec.focused {
-                self.accent()
-            } else {
-                self.surface_pressed()
-            };
-            rasterizer.fill_rect(highlight, color);
+        let highlights: Vec<Rect> = spec
+            .selection
+            .iter()
+            .filter_map(|&(from, to)| {
+                let left = (text_x + from).max(area.x);
+                let right = (text_x + to).min(area.right());
+                (right > left)
+                    .then(|| Rect::new(left, inner.y + 3.0, right - left, inner.height - 6.0))
+            })
+            .collect();
+        let color = if spec.focused {
+            self.accent()
+        } else {
+            self.surface_pressed()
+        };
+        for highlight in &highlights {
+            rasterizer.fill_rect(*highlight, color);
         }
         rasterizer.push_clip(area);
         rasterizer.draw_text(shown, Point::new(text_x, text_y), &spec.font, shown_color);
         rasterizer.pop_clip();
-        if let (Some(highlight), true) = (highlight, spec.focused) {
-            rasterizer.push_clip(highlight);
-            rasterizer.draw_text(
-                shown,
-                Point::new(text_x, text_y),
-                &spec.font,
-                self.palette().accent_text,
-            );
-            rasterizer.pop_clip();
+        if spec.focused {
+            for highlight in &highlights {
+                rasterizer.push_clip(*highlight);
+                rasterizer.draw_text(
+                    shown,
+                    Point::new(text_x, text_y),
+                    &spec.font,
+                    self.palette().accent_text,
+                );
+                rasterizer.pop_clip();
+            }
         }
         for button in spec.buttons {
             self.draw_input_button(rasterizer, button);
@@ -2331,10 +2346,11 @@ pub trait Theme {
 
     /// Draws a text label.
     fn draw_label(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect, spec: &LabelSpec<'_>) {
+        // Labels resolve Start and End to Left or Right before drawing.
         let x = match spec.align {
-            TextAlign::Left => rect.x,
+            TextAlign::Left | TextAlign::Start => rect.x,
             TextAlign::Center => rect.x + (rect.width - spec.text_size.width) * 0.5,
-            TextAlign::Right => rect.right() - spec.text_size.width,
+            TextAlign::Right | TextAlign::End => rect.right() - spec.text_size.width,
         };
         let y = rect.y + (rect.height - spec.text_size.height) * 0.5;
         let color = spec.color.unwrap_or(if spec.muted {

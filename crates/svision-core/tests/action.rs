@@ -48,6 +48,7 @@ const CTRL_SHIFT: Modifiers = Modifiers {
     shift: true,
     alt: false,
     meta: false,
+    ..Modifiers::NONE
 };
 
 #[test]

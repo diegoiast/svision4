@@ -123,19 +123,24 @@ fn only_password_fields_offer_it() {
         !w.menu_ids()
             .contains(&StandardAction::SHOW_PASSWORD.to_string())
     );
+    // Select All comes before a separator and the two submenus (text
+    // direction, Unicode).
     assert_eq!(
-        w.menu_ids().last(),
+        w.menu_ids().iter().rev().nth(3),
         Some(&StandardAction::SELECT_ALL.to_string())
     );
 
     let w = window(password());
     w.open_menu();
+    // A password field has no Unicode submenu; the direction one is last.
     assert_eq!(
-        w.menu_ids()[w.menu_ids().len() - 3..],
+        w.menu_ids()[w.menu_ids().len() - 5..],
         [
             StandardAction::SELECT_ALL,
             "-",
-            StandardAction::SHOW_PASSWORD
+            StandardAction::SHOW_PASSWORD,
+            "-",
+            "submenu"
         ]
     );
 

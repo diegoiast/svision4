@@ -30,6 +30,7 @@
 pub mod action;
 mod backend;
 mod button_state;
+mod caret;
 mod clipboard;
 mod color;
 pub mod cursor;
@@ -60,11 +61,12 @@ mod widgets;
 pub use action::{Action, ActionCtx, ActionOwner, CallbackId, Shortcut, StandardAction};
 pub use backend::GraphicsBackend;
 pub use button_state::{ButtonState, ButtonStateHandler};
+pub use caret::{Direction, caret_x, index_at, move_visual, selection_spans};
 pub use clipboard::{Clipboard, MemoryClipboard};
 pub use color::Color;
 pub use cursor::CursorShape;
 pub use default_font::{DefaultFace, default_face, set_default_face};
-pub use event::{DRAG_THRESHOLD, Event, Key, Modifiers, MouseButton};
+pub use event::{DRAG_THRESHOLD, Event, Key, Modifiers, MouseButton, ShiftSide};
 pub use geometry::{Insets, LayoutDirection, Point, Rect, Size};
 pub use image::{Image, ImageCodec, ImageCodecs, ImageError, ImageFilter};
 pub use item_model::{Item, ItemModel, Selection, StandardItemModel};
@@ -76,7 +78,10 @@ pub use message_box::{MessageBox, MessageButtons, MessageIcon, MessageResult};
 pub use painter::Painter;
 pub use scroller::Scroller;
 pub use stats::FrameStatistics;
-pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextOrientation, TextRasterizer};
+pub use text::{
+    ApproxTextEngine, FontSpec, TextCluster, TextDirection, TextEngine, TextOrientation,
+    TextRasterizer, first_strong_is_rtl,
+};
 pub use theme::{
     BaseTheme, ButtonSpec, CheckState, CheckboxSpec, ComboArrowMetrics, FrameKind, GridItemState,
     ImageViewSpec, InputButton, InputButtonKind, MenuBarItemSpec, MenuBarMetrics, MenuItemSpec,

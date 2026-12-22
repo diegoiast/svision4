@@ -545,6 +545,62 @@ impl Ui {
     }
 
     /// Measures `text` with the current text engine.
+    /// The clusters of one line of `text` at `font`, in logical pixels (see
+    /// [`TextCluster`](crate::TextCluster)).
+    pub fn text_clusters(&self, text: &str, font: &FontSpec) -> Vec<crate::TextCluster> {
+        let (engine, scale) = {
+            let inner = self.inner.borrow();
+            (inner.text_engine.clone(), inner.scale_factor)
+        };
+        let mut clusters = engine.clusters(text, &font.scaled(scale));
+        for cluster in &mut clusters {
+            cluster.left /= scale;
+            cluster.right /= scale;
+        }
+        clusters
+    }
+
+    /// The clusters of one line of `text` laid out in `direction`, in logical
+    /// pixels, with positions and byte indices of `text` itself (the
+    /// direction's mark is not counted). See [`TextDirection`].
+    pub fn text_clusters_in(
+        &self,
+        text: &str,
+        font: &FontSpec,
+        direction: crate::TextDirection,
+    ) -> Vec<crate::TextCluster> {
+        let mark = direction.mark();
+        if mark.is_empty() || text.is_empty() {
+            return self.text_clusters(text, font);
+        }
+        let marked = format!("{mark}{text}");
+        let clusters = self.text_clusters(&marked, font);
+        // The mark's own clusters come first; they have no width of their own,
+        // but count it anyway so the text starts where the mark ends.
+        // The mark has no width, but in right-to-left text it sits at the
+        // right edge, so the text is moved to start at zero instead.
+        let mark_end = mark.len();
+        let text_clusters: Vec<crate::TextCluster> =
+            clusters.into_iter().filter(|c| c.end > mark_end).collect();
+        let offset = text_clusters
+            .iter()
+            .map(|c| c.left.min(c.right))
+            .fold(f32::MAX, f32::min);
+        if text_clusters.is_empty() {
+            return text_clusters;
+        }
+        text_clusters
+            .into_iter()
+            .map(|c| crate::TextCluster {
+                start: c.start - mark_end,
+                end: c.end - mark_end,
+                left: c.left - offset,
+                right: c.right - offset,
+                rtl: c.rtl,
+            })
+            .collect()
+    }
+
     pub fn measure_text(&self, text: &str, font: &FontSpec) -> Size {
         let (engine, scale) = {
             let inner = self.inner.borrow();
@@ -2410,12 +2466,19 @@ impl Ui {
                 }
             }
             Event::ModifiersChanged(modifiers) => {
-                let mut inner = self.inner.borrow_mut();
-                // Mnemonics shown while Alt is held.
-                if inner.modifiers.alt != modifiers.alt {
-                    inner.dirty = true;
+                {
+                    let mut inner = self.inner.borrow_mut();
+                    // Mnemonics shown while Alt is held.
+                    if inner.modifiers.alt != modifiers.alt {
+                        inner.dirty = true;
+                    }
+                    inner.modifiers = *modifiers;
                 }
-                inner.modifiers = *modifiers;
+                // And to the focused widget: an input field switches its
+                // direction on Ctrl+Shift.
+                if let Some(focus) = self.focused() {
+                    self.deliver(focus, event);
+                }
             }
             Event::FocusGained | Event::FocusLost => {
                 self.set_window_active(matches!(event, Event::FocusGained));

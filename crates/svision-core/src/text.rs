@@ -53,10 +53,45 @@ impl FontSpec {
 /// Pluggable text measurement used during layout.
 ///
 /// A graphics backend can provide a real implementation (see
-/// `svision-raster-soft::FontdueTextEngine`) through
+/// `svision-raster-soft::CosmicTextEngine`) through
 /// [`TextRasterizer::text_engine`](crate::TextRasterizer::text_engine).
 pub trait TextEngine {
     fn measure(&self, text: &str, font: &FontSpec) -> Size;
+
+    /// The clusters of one line of `text` at `font`, in logical order, with
+    /// their visual edges (see [`TextCluster`]). Engines that shape text
+    /// report the real positions; the default lays characters out one after
+    /// another from the left, using `measure`.
+    fn clusters(&self, text: &str, font: &FontSpec) -> Vec<TextCluster> {
+        let mut clusters = Vec::new();
+        let mut boundaries: Vec<usize> = text.char_indices().map(|(byte, _)| byte).collect();
+        boundaries.push(text.len());
+        for pair in boundaries.windows(2) {
+            let (start, end) = (pair[0], pair[1]);
+            let left = self.measure(&text[..start], font).width;
+            let right = self.measure(&text[..end], font).width;
+            clusters.push(TextCluster {
+                start,
+                end,
+                left,
+                right,
+                rtl: false,
+            });
+        }
+        clusters
+    }
+}
+
+/// One cluster of a line of text: the bytes `start..end`, drawn between the
+/// visual edges `left` and `right` (in logical pixels, from the line's left
+/// edge). `rtl` is set when the cluster runs right to left.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextCluster {
+    pub start: usize,
+    pub end: usize,
+    pub left: f32,
+    pub right: f32,
+    pub rtl: bool,
 }
 
 /// Dependency-free approximation, used until a backend supplies a real engine.
@@ -149,5 +184,91 @@ pub trait TextRasterizer: Painter {
     /// Optional real text metrics implementation for layout.
     fn text_engine(&self) -> Option<Rc<dyn TextEngine>> {
         None
+    }
+}
+
+/// The direction of a paragraph of text.
+///
+/// `Auto` follows the text: a paragraph runs right to left when its first
+/// strong character (a letter of a right-to-left script) is one. The other
+/// two force the direction, as Windows does when the keyboard's direction
+/// changes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextDirection {
+    #[default]
+    Auto,
+    LeftToRight,
+    RightToLeft,
+}
+
+impl TextDirection {
+    /// Whether a paragraph of `text` runs right to left in this direction.
+    pub fn is_rtl(self, text: &str) -> bool {
+        match self {
+            TextDirection::Auto => first_strong_is_rtl(text),
+            TextDirection::LeftToRight => false,
+            TextDirection::RightToLeft => true,
+        }
+    }
+
+    /// The invisible mark that sets this direction for a text engine: a
+    /// strong character at the start of the text decides the paragraph's
+    /// direction. Empty for `Auto`, which the engine detects itself.
+    pub fn mark(self) -> &'static str {
+        match self {
+            TextDirection::Auto => "",
+            TextDirection::LeftToRight => "\u{200E}",
+            TextDirection::RightToLeft => "\u{200F}",
+        }
+    }
+}
+
+/// Whether the first strong character of `text` is of a right-to-left script
+/// (Unicode's rule for paragraph direction, P2). Neutral characters (spaces,
+/// digits, punctuation) are skipped.
+pub fn first_strong_is_rtl(text: &str) -> bool {
+    for character in text.chars() {
+        if is_rtl_script(character) {
+            return true;
+        }
+        if character.is_alphabetic() {
+            return false;
+        }
+    }
+    false
+}
+
+/// Characters of right-to-left scripts: Hebrew, Arabic, Syriac, Thaana, N'Ko
+/// and their presentation forms, and the Hebrew and Arabic supplements.
+fn is_rtl_script(character: char) -> bool {
+    matches!(
+        character as u32,
+        0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF | 0x10800..=0x10FFF | 0x1E800..=0x1EFFF
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_follows_the_first_strong_character() {
+        assert!(!TextDirection::Auto.is_rtl("hello שלום"));
+        assert!(TextDirection::Auto.is_rtl("  123 שלום hello"));
+        assert!(TextDirection::Auto.is_rtl("مرحبا"));
+        assert!(!TextDirection::Auto.is_rtl("123 !?"));
+    }
+
+    #[test]
+    fn a_forced_direction_ignores_the_text() {
+        assert!(TextDirection::RightToLeft.is_rtl("hello"));
+        assert!(!TextDirection::LeftToRight.is_rtl("שלום"));
+    }
+
+    #[test]
+    fn the_marks_are_strong_characters_of_their_direction() {
+        assert_eq!(TextDirection::RightToLeft.mark(), "\u{200F}");
+        assert_eq!(TextDirection::LeftToRight.mark(), "\u{200E}");
+        assert_eq!(TextDirection::Auto.mark(), "");
     }
 }

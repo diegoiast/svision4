@@ -8,4 +8,4 @@ repository.workspace = true
 [dependencies]
 svision-core.workspace = true
 tiny-skia.workspace = true
-fontdue.workspace = true
+cosmic-text.workspace = true

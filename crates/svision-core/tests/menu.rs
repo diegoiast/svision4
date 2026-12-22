@@ -98,6 +98,7 @@ const CUT: usize = 3;
 const COPY: usize = 4;
 const PASTE: usize = 5;
 const SELECT_ALL: usize = 8;
+const DIRECTION: usize = 10;
 
 #[test]
 fn a_right_click_opens_the_fields_menu() {
@@ -118,7 +119,10 @@ fn a_right_click_opens_the_fields_menu() {
             "&Paste",
             "&Delete",
             "-",
-            "Select &All"
+            "Select &All",
+            "-",
+            "Text direction",
+            "Insert Unicode control"
         ]
     );
     let size = ui.menu_size().unwrap();
@@ -215,14 +219,15 @@ fn arrows_move_over_the_enabled_items() {
     assert_eq!(ui.menu_highlighted(), Some(PASTE));
     press(&ui, Key::Down, Modifiers::NONE);
     assert_eq!(ui.menu_highlighted(), Some(SELECT_ALL));
+    // The submenus are enabled items too: Text direction comes next.
     press(&ui, Key::Down, Modifiers::NONE);
-    assert_eq!(ui.menu_highlighted(), Some(PASTE), "around");
+    assert_eq!(ui.menu_highlighted(), Some(DIRECTION), "the submenu");
     press(&ui, Key::Up, Modifiers::NONE);
     assert_eq!(ui.menu_highlighted(), Some(SELECT_ALL));
     press(&ui, Key::Home, Modifiers::NONE);
     assert_eq!(ui.menu_highlighted(), Some(PASTE));
 
-    press(&ui, Key::Up, Modifiers::NONE);
+    press(&ui, Key::Down, Modifiers::NONE);
     press(&ui, Key::Enter, Modifiers::NONE);
     assert_eq!(ui.popup(), None);
     assert_eq!(input.with(|input| input.selection()), Some(0..3));

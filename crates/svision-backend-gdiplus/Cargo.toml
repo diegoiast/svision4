@@ -5,13 +5,20 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# Lay text out with cosmic-text and draw its glyph masks, instead of DirectWrite
+# and GDI+ glyphs.
+cosmic-text = ["dep:svision-raster-soft"]
+
 [target.'cfg(windows)'.dependencies]
 svision-core.workspace = true
-svision-raster-soft.workspace = true
+svision-raster-soft = { workspace = true, optional = true }
 svision-winit.workspace = true
 winit.workspace = true
+windows-core.workspace = true
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Graphics_DirectWrite",
     "Win32_Graphics_GdiPlus",
 ] }

@@ -62,7 +62,7 @@ impl Label {
             bold: false,
             color: None,
             muted: false,
-            align: TextAlign::Left,
+            align: TextAlign::Start,
             measured: Size::ZERO,
             size_policy: SizePolicy2D::new(SizePolicy::Fixed, SizePolicy::Fixed),
             buddy: None,
@@ -195,6 +195,15 @@ impl Widget for Label {
         let font = self.font(ctx.theme.font_size());
         let (text, mnemonic) = self.shown_text();
         let mnemonic = ctx.mnemonic_underline(&text, mnemonic, &font);
+        // Start and End follow the text's direction.
+        let rtl = crate::first_strong_is_rtl(&text);
+        let align = match self.align {
+            TextAlign::Start if rtl => TextAlign::Right,
+            TextAlign::Start => TextAlign::Left,
+            TextAlign::End if rtl => TextAlign::Left,
+            TextAlign::End => TextAlign::Right,
+            other => other,
+        };
         let spec = LabelSpec {
             text: &text,
             mnemonic,
@@ -202,7 +211,7 @@ impl Widget for Label {
             text_size: self.measured,
             color: self.color,
             muted: self.muted,
-            align: self.align,
+            align,
         };
         ctx.theme
             .draw_label(&mut *ctx.rasterizer, ctx.bounds, &spec);

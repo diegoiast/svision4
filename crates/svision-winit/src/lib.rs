@@ -7,7 +7,7 @@ use std::{cell::RefCell, error::Error, rc::Rc, sync::Arc};
 
 use svision_core::{
     Clipboard, CursorShape, DialogRequest, Event, GraphicsBackend, Key, Modifiers, MouseButton,
-    Point, Popup, PopupSide, Rect, Size, Tooltip, Ui,
+    Point, Popup, PopupSide, Rect, ShiftSide, Size, Tooltip, Ui,
 };
 use winit::{
     application::ApplicationHandler,
@@ -289,6 +289,7 @@ where
         cursor: Point::ZERO,
         cursor_shape: CursorShape::Default,
         modifiers: ModifiersState::empty(),
+        shift_side: ShiftSide::Unspecified,
         repeat_deadline: None,
         tooltip: None,
         tooltip_due: None,
@@ -315,6 +316,7 @@ struct App<B, F> {
     /// The shape last shown, so the window is only told on a change.
     cursor_shape: CursorShape,
     modifiers: ModifiersState,
+    shift_side: ShiftSide,
     /// When the widgets want the next redraw for their auto-repeat and
     /// animations ([`Ui::process_auto_repeat`]). The event loop wakes for
     /// it as for timers; each redraw replaces it.
@@ -875,6 +877,7 @@ where
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
+                self.shift_side = shift_side_of(&modifiers);
                 ui.dispatch(Event::ModifiersChanged(self.svision_modifiers()));
             }
             WindowEvent::KeyboardInput { event, .. } => self.handle_key(&event),
@@ -1097,6 +1100,7 @@ where
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
+                self.shift_side = shift_side_of(&modifiers);
                 ui.dispatch(Event::ModifiersChanged(self.svision_modifiers()));
             }
             WindowEvent::KeyboardInput { event, .. } => self.handle_key(&event),
@@ -1111,6 +1115,7 @@ where
             ctrl: self.modifiers.control_key(),
             alt: self.modifiers.alt_key(),
             meta: self.modifiers.meta_key(),
+            shift_side: self.shift_side,
         }
     }
 }
@@ -1578,5 +1583,16 @@ mod tests {
             caps_lock_after(&WinitKey::Named(NamedKey::Enter), true, false),
             None
         );
+    }
+}
+
+/// Which Shift key is held, as winit reports the left and right keys.
+fn shift_side_of(modifiers: &winit::event::Modifiers) -> ShiftSide {
+    if modifiers.lshift_state() == winit::keyboard::ModifiersKeyState::Pressed {
+        ShiftSide::Left
+    } else if modifiers.rshift_state() == winit::keyboard::ModifiersKeyState::Pressed {
+        ShiftSide::Right
+    } else {
+        ShiftSide::Unspecified
     }
 }

@@ -16,4 +16,3 @@ svision-desktop.workspace = true
 svision-image = { workspace = true, features = ["png", "jpeg"] }
 
 [target.'cfg(windows)'.dependencies]
-svision-backend-gdiplus.workspace = true

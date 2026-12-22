@@ -11,3 +11,7 @@ svision-raster-soft.workspace = true
 svision-winit.workspace = true
 softbuffer.workspace = true
 winit.workspace = true
+
+# macOS draws text with CoreText; elsewhere the soft rasterizer uses cosmic-text.
+[target.'cfg(target_os = "macos")'.dependencies]
+svision-coretext.workspace = true

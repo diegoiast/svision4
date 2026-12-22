@@ -3662,10 +3662,11 @@ fn clear_button_is_always_last() {
     let clear = input_button(&ui, &input, InputButtonKind::Clear).expect("clear");
     assert!(reveal.right() <= clear.x, "clear is rightmost");
 
-    // With the field emptied the reveal button takes the last slot.
+    // With the field emptied the clear button goes, and the reveal button
+    // stays in its place: the buttons do not move.
     input.edit(|i: &mut Input| i.set_text(""));
     let alone = input_button(&ui, &input, InputButtonKind::Reveal).expect("reveal");
-    assert_eq!(alone.right(), clear.right());
+    assert_eq!(alone, reveal);
 }
 
 #[test]
@@ -4145,7 +4146,13 @@ fn input_text_stops_before_the_side_buttons() {
 }
 
 fn focused_long_input(ui: &Ui) -> TypedWidgetHandle<Input> {
-    let (input, _) = single_input(ui, Input::with_text(LONG).clear_button(false));
+    // No caps lock icon either: its reserved slot would leave a gap at the end.
+    let (input, _) = single_input(
+        ui,
+        Input::with_text(LONG)
+            .clear_button(false)
+            .caps_lock_icon(false),
+    );
     ui.set_focus(Some(input.id()));
     input
 }

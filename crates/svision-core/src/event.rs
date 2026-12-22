@@ -107,7 +107,16 @@ impl Key {
     }
 }
 
-// FIXME: left/right control+shift keys support
+/// Which Shift key is held, when the platform says (see [`Modifiers`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ShiftSide {
+    /// Shift is not held, or the platform does not say which one.
+    #[default]
+    Unspecified,
+    Left,
+    Right,
+}
+
 /// Modifier state at the time of an event.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Modifiers {
@@ -116,6 +125,9 @@ pub struct Modifiers {
     pub alt: bool,
     /// Super / Windows / Command.
     pub meta: bool,
+    /// Which Shift key is held, for Ctrl+Shift (text direction, as Windows
+    /// does: left Shift is left to right, right Shift is right to left).
+    pub shift_side: ShiftSide,
 }
 
 impl Modifiers {
@@ -124,6 +136,7 @@ impl Modifiers {
         ctrl: false,
         alt: false,
         meta: false,
+        shift_side: ShiftSide::Unspecified,
     };
     pub const SHIFT: Self = Self {
         shift: true,

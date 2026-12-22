@@ -11,7 +11,7 @@ const CARET_BLINK: Duration = Duration::from_millis(500);
 
 use crate::{
     CursorShape, Event, FontSpec, Key, MouseButton, Point, Rect, Size, SizePolicy, SizePolicy2D,
-    Theme, TimerId,
+    TextDirection, Theme, TimerId,
     action::{Action, StandardAction},
     impl_widget_any,
     keybindings::{EditAction, TextKeyBindings, WordStop, next_word_boundary, prev_word_start},
@@ -187,6 +187,11 @@ pub struct Input {
     last_press: Option<(crate::Instant, Point)>,
     placeholder: Option<String>,
     font_size: Option<f32>,
+    /// The paragraph direction, as set or as Ctrl+Shift chose it.
+    direction: crate::TextDirection,
+    /// Whether Ctrl and Shift were both held, so a new press of both switches
+    /// the direction once.
+    ctrl_shift: bool,
     readonly: bool,
     on_change: Option<InputHandler>,
     on_submit: Option<InputHandler>,
@@ -300,6 +305,8 @@ impl Input {
             last_press: None,
             placeholder: None,
             font_size: None,
+            direction: crate::TextDirection::Auto,
+            ctrl_shift: false,
             readonly: false,
             on_change: None,
             on_submit: None,
@@ -342,7 +349,7 @@ impl Input {
             let edit = standard.edit_action().expect("a move");
             standard.action(platform).on_trigger(move |ctx| {
                 ctx.with_widget(|input: &mut Input, ctx| {
-                    input.perform(edit, false);
+                    input.perform(ctx.ui(), edit, false);
                     input.scroll_to_cursor(ctx);
                     ctx.invalidate();
                 });
@@ -729,37 +736,58 @@ impl Input {
         }
     }
 
-    /// The visible side buttons and where they sit in `bounds`, rightmost
-    /// first: clear is always last in the field, then reveal, then the caps
-    /// lock indicator nearest the text. `caps_lock` is whether the field has
-    /// focus while caps lock is on.
-    pub fn button_rects(
-        &self,
-        bounds: Rect,
-        theme: &dyn Theme,
-        caps_lock: bool,
-    ) -> Vec<(InputButtonKind, Rect)> {
+    /// The side buttons the field is set up with, each in a fixed slot in
+    /// `bounds`, rightmost first: clear is always last in the field, then
+    /// reveal, then the caps lock indicator nearest the text. A slot is
+    /// reserved whether its button shows or not, so the text never moves when
+    /// a button comes or goes.
+    fn button_slots(&self, bounds: Rect, theme: &dyn Theme) -> Vec<(InputButtonKind, Rect)> {
         let size = theme.input_button_size();
         let inner = bounds.inset_all(1.0);
         let mut right = inner.right() - BUTTON_MARGIN;
-        let mut rects = Vec::new();
+        let mut slots = Vec::new();
         for kind in [
             InputButtonKind::Clear,
             InputButtonKind::Reveal,
             InputButtonKind::CapsLock,
         ] {
-            if self.is_button_visible(kind, caps_lock) {
+            if self.is_button_configured(kind) {
                 let rect = Rect::new(
                     right - size,
                     inner.y + (inner.height - size) / 2.0,
                     size,
                     size,
                 );
-                rects.push((kind, rect));
+                slots.push((kind, rect));
                 right = rect.x - BUTTON_GAP;
             }
         }
-        rects
+        slots
+    }
+
+    /// Whether the field can ever show the button (whatever the text, focus
+    /// or caps lock state).
+    fn is_button_configured(&self, kind: InputButtonKind) -> bool {
+        match kind {
+            InputButtonKind::Clear => self.clear_button && !self.readonly,
+            InputButtonKind::Reveal => self.password && self.reveal_button,
+            InputButtonKind::CapsLock => self.caps_lock_icon && !self.readonly,
+        }
+    }
+
+    /// The visible side buttons and where they sit in `bounds`, rightmost
+    /// first. `caps_lock` is whether the field has focus while caps lock is
+    /// on.
+    pub fn button_rects(
+        &self,
+        bounds: Rect,
+        theme: &dyn Theme,
+        caps_lock: bool,
+    ) -> Vec<(InputButtonKind, Rect)> {
+        self.button_slots(bounds, theme)
+            .into_iter()
+            .filter(|(kind, _)| self.is_button_visible(*kind, caps_lock))
+            .collect()
     }
 
     /// The clickable side button under `point`, if any (the caps lock
@@ -1092,6 +1120,29 @@ impl Input {
         self.readonly
     }
 
+    /// The paragraph direction: `Auto` (the text's first strong character
+    /// decides, the default), or a forced left-to-right or right-to-left.
+    /// Ctrl+Shift changes it while the field has focus, as Windows does.
+    pub fn direction(mut self, direction: crate::TextDirection) -> Self {
+        self.direction = direction;
+        self
+    }
+
+    /// Sets the paragraph direction; see [`Input::direction`].
+    pub fn set_direction(&mut self, direction: crate::TextDirection) {
+        self.direction = direction;
+    }
+
+    /// The paragraph direction, as set or as Ctrl+Shift chose it.
+    pub fn text_direction(&self) -> crate::TextDirection {
+        self.direction
+    }
+
+    /// Whether the text runs right to left in the field's direction.
+    pub fn is_right_to_left(&self) -> bool {
+        self.direction.is_rtl(&self.text)
+    }
+
     pub fn font_size(mut self, size: f32) -> Self {
         self.font_size = Some(size);
         self
@@ -1101,21 +1152,22 @@ impl Input {
         FontSpec::new(self.font_size.unwrap_or(default_size))
     }
 
-    /// Byte index of the previous character boundary from the cursor.
-    fn prev_char_boundary(&self) -> usize {
-        self.text[..self.cursor]
-            .char_indices()
-            .next_back()
-            .map(|(byte, _)| byte)
+    /// Byte index of the grapheme cluster boundary before the cursor: what
+    /// Backspace removes, so a letter with accents goes in one step.
+    fn prev_grapheme_boundary(&self) -> usize {
+        GraphemeCursor::new(self.cursor, self.text.len(), true)
+            .prev_boundary(&self.text, 0)
+            .ok()
+            .flatten()
             .unwrap_or(0)
     }
 
-    /// Byte index of the next character boundary after the cursor.
-    fn next_char_boundary(&self) -> usize {
-        self.text[self.cursor..]
-            .chars()
-            .next()
-            .map(|c| self.cursor + c.len_utf8())
+    /// Byte index of the grapheme cluster boundary after the cursor.
+    fn next_grapheme_boundary(&self) -> usize {
+        GraphemeCursor::new(self.cursor, self.text.len(), true)
+            .next_boundary(&self.text, 0)
+            .ok()
+            .flatten()
             .unwrap_or(self.text.len())
     }
 
@@ -1244,7 +1296,7 @@ impl Input {
     fn standard_context_menu(&self) -> PopupMenu {
         self.update_actions();
         let action = |standard: StandardAction| self.action(standard).expect("the field's");
-        PopupMenu::new()
+        let menu = PopupMenu::new()
             .action(action(StandardAction::Undo))
             .action(action(StandardAction::Redo))
             .separator()
@@ -1256,6 +1308,123 @@ impl Input {
             .action(action(StandardAction::SelectAll))
             .separator()
             .action(action(StandardAction::ShowPassword))
+            .separator()
+            .submenu("Text direction", self.direction_menu());
+        if self.readonly || self.is_masked() {
+            menu
+        } else {
+            menu.submenu("Insert Unicode control", Self::unicode_menu())
+        }
+    }
+
+    /// The paragraph direction's items: Auto, left to right, right to left;
+    /// the one in effect is checked.
+    fn direction_menu(&self) -> PopupMenu {
+        let item = |title: &str, id: &str, direction: TextDirection| {
+            Action::new(title, id)
+                .checkable()
+                .checked(self.direction == direction)
+                .on_trigger(move |ctx| {
+                    ctx.with_widget(|input: &mut Input, ctx| {
+                        input.set_direction(direction);
+                        ctx.invalidate();
+                    });
+                })
+        };
+        PopupMenu::new()
+            .action(item(
+                "Auto detect",
+                "input.direction.auto",
+                TextDirection::Auto,
+            ))
+            .action(item(
+                "Left to right",
+                "input.direction.ltr",
+                TextDirection::LeftToRight,
+            ))
+            .action(item(
+                "Right to left",
+                "input.direction.rtl",
+                TextDirection::RightToLeft,
+            ))
+    }
+
+    /// The Unicode control characters that set or mark the text's direction
+    /// (and a few other formatting ones), as Qt and Windows offer them.
+    fn unicode_menu() -> PopupMenu {
+        const CONTROLS: [(&str, &str, char); 15] = [
+            ("LRM: Left-to-right mark", "input.unicode.lrm", '\u{200E}'),
+            ("RLM: Right-to-left mark", "input.unicode.rlm", '\u{200F}'),
+            ("ALM: Arabic letter mark", "input.unicode.alm", '\u{061C}'),
+            ("ZWJ: Zero-width joiner", "input.unicode.zwj", '\u{200D}'),
+            (
+                "ZWNJ: Zero-width non-joiner",
+                "input.unicode.zwnj",
+                '\u{200C}',
+            ),
+            ("ZWSP: Zero-width space", "input.unicode.zwsp", '\u{200B}'),
+            (
+                "LRE: Start left-to-right embedding",
+                "input.unicode.lre",
+                '\u{202A}',
+            ),
+            (
+                "RLE: Start right-to-left embedding",
+                "input.unicode.rle",
+                '\u{202B}',
+            ),
+            (
+                "PDF: Pop directional formatting",
+                "input.unicode.pdf",
+                '\u{202C}',
+            ),
+            (
+                "LRO: Start left-to-right override",
+                "input.unicode.lro",
+                '\u{202D}',
+            ),
+            (
+                "RLO: Start right-to-left override",
+                "input.unicode.rlo",
+                '\u{202E}',
+            ),
+            (
+                "LRI: Left-to-right isolate",
+                "input.unicode.lri",
+                '\u{2066}',
+            ),
+            (
+                "RLI: Right-to-left isolate",
+                "input.unicode.rli",
+                '\u{2067}',
+            ),
+            ("FSI: First strong isolate", "input.unicode.fsi", '\u{2068}'),
+            (
+                "PDI: Pop directional isolate",
+                "input.unicode.pdi",
+                '\u{2069}',
+            ),
+        ];
+        CONTROLS
+            .iter()
+            .fold(PopupMenu::new(), |menu, &(title, id, control)| {
+                menu.action(Action::new(title, id).on_trigger(move |ctx| {
+                    ctx.with_widget(|input: &mut Input, ctx| input.insert_control(ctx, control));
+                }))
+            })
+    }
+
+    /// Inserts a Unicode control character at the cursor, replacing the
+    /// selection.
+    fn insert_control(&mut self, ctx: &mut EventCtx, control: char) {
+        if self.readonly {
+            return;
+        }
+        if self.replace(self.edit_range(), &control.to_string(), EditKind::Other) {
+            self.notify_change(ctx);
+        }
+        self.scroll_to_cursor(ctx);
+        ctx.invalidate();
     }
 
     /// The cursor position nearest `position`, a point of the window.
@@ -1266,7 +1435,9 @@ impl Input {
         let caps_lock = Self::caps_lock_shown(focused, ctx.ui());
         let text_area = self.text_rect(ctx.bounds, theme.as_ref(), caps_lock);
         let scroll = self.visible_scroll(ctx.ui(), &font, text_area);
-        self.cursor_at_position(&font, &ctx.ui, position.x - text_area.x + scroll)
+        let display = self.display_text(theme.as_ref());
+        let offset = self.align_offset(ctx.ui(), &display, &font, text_area.width);
+        self.cursor_at_position(&font, &ctx.ui, position.x - text_area.x + scroll - offset)
     }
 
     /// Runs `edit` for one of the field's actions, then tells of the change
@@ -1294,12 +1465,13 @@ impl Input {
 
     /// Runs an editing action; `extend` (Shift) makes moves extend the
     /// selection. Returns whether the text changed.
-    fn perform(&mut self, action: EditAction, extend: bool) -> bool {
+    fn perform(&mut self, ui: &crate::Ui, action: EditAction, extend: bool) -> bool {
         if action.edits() && self.readonly {
             return false;
         }
         let cursor = self.cursor;
         let selection = self.selection();
+        let font = self.font(ui.theme().font_size());
         // Deleting with a selection deletes just the selection.
         if action.deletes()
             && let Some(range) = selection.clone()
@@ -1310,11 +1482,11 @@ impl Input {
             // Without Shift, arrows first collapse a selection to its side.
             EditAction::MoveLeft => match selection {
                 Some(range) if !extend => range.start,
-                _ => self.prev_char_boundary(),
+                _ => self.visual_move(ui, &font, crate::Direction::Left),
             },
             EditAction::MoveRight => match selection {
                 Some(range) if !extend => range.end,
-                _ => self.next_char_boundary(),
+                _ => self.visual_move(ui, &font, crate::Direction::Right),
             },
             EditAction::MoveWordLeft => self.word_left(),
             EditAction::MoveWordRight => self.word_right(),
@@ -1327,10 +1499,18 @@ impl Input {
             EditAction::Undo => return self.undo(),
             EditAction::Redo => return self.redo(),
             EditAction::DeleteBackward => {
-                return self.replace(self.prev_char_boundary()..cursor, "", EditKind::Deleting);
+                return self.replace(
+                    self.prev_grapheme_boundary()..cursor,
+                    "",
+                    EditKind::Deleting,
+                );
             }
             EditAction::DeleteForward => {
-                return self.replace(cursor..self.next_char_boundary(), "", EditKind::Deleting);
+                return self.replace(
+                    cursor..self.next_grapheme_boundary(),
+                    "",
+                    EditKind::Deleting,
+                );
             }
             EditAction::DeleteWordBackward => {
                 return self.replace(self.word_left()..cursor, "", EditKind::Other);
@@ -1351,13 +1531,25 @@ impl Input {
 
     /// The area the text is drawn in, from the theme, left of the side
     /// buttons.
-    fn text_rect(&self, bounds: Rect, theme: &dyn Theme, caps_lock: bool) -> Rect {
+    fn text_rect(&self, bounds: Rect, theme: &dyn Theme, _caps_lock: bool) -> Rect {
+        // Every configured slot, shown or not: the text does not move.
         let buttons: Vec<Rect> = self
-            .button_rects(bounds, theme, caps_lock)
+            .button_slots(bounds, theme)
             .into_iter()
             .map(|(_, rect)| rect)
             .collect();
         theme.input_text_rect(bounds, &buttons)
+    }
+
+    /// How far the text is moved right so that right-to-left text sits at the
+    /// field's right edge; zero for left-to-right text, and for text as wide
+    /// as the field.
+    fn align_offset(&self, ui: &crate::Ui, display: &str, font: &FontSpec, width: f32) -> f32 {
+        if !self.direction.is_rtl(display) {
+            return 0.0;
+        }
+        let total = ui.measure_text(display, font).width;
+        (width - total).max(0.0)
     }
 
     /// The scroll that keeps the cursor in the text area, starting from the
@@ -1370,7 +1562,8 @@ impl Input {
         let theme = ui.theme();
         let display = self.display_text(theme.as_ref());
         let cursor = self.display_index(&display, self.cursor.min(self.text.len()));
-        let cursor_x = ui.measure_text(&display[..cursor], font).width;
+        let clusters = ui.text_clusters_in(&display, font, self.direction);
+        let cursor_x = crate::caret_x(&clusters, cursor);
         let total = ui.measure_text(&display, font).width;
         let width = text_area.width;
         let mut scroll = self.scroll;
@@ -1387,21 +1580,41 @@ impl Input {
     fn cursor_at_position(&self, font: &FontSpec, ui: &crate::Ui, x: f32) -> usize {
         let theme = ui.theme();
         let display = self.display_text(theme.as_ref());
-        let mut best = 0usize;
-        let mut best_dist = f32::INFINITY;
-        for (byte, _) in display.char_indices() {
-            let w = ui.measure_text(&display[..byte], font).width;
-            let dist = (w - x).abs();
-            if dist < best_dist {
-                best_dist = dist;
-                best = byte;
-            }
-        }
-        let w = ui.measure_text(&display, font).width;
-        if (w - x).abs() < best_dist {
-            best = display.len();
-        }
+        let clusters = ui.text_clusters_in(&display, font, self.direction);
+        let best = crate::index_at(&clusters, x);
         self.text_index(&display, best)
+    }
+
+    /// The caret one visual step left or right of the cursor, in the text's
+    /// display order: in right-to-left text, Right moves toward the screen's
+    /// right edge.
+    fn visual_move(&self, ui: &crate::Ui, font: &FontSpec, direction: crate::Direction) -> usize {
+        let theme = ui.theme();
+        let display = self.display_text(theme.as_ref());
+        let cursor = self.display_index(&display, self.cursor.min(self.text.len()));
+        let clusters = ui.text_clusters_in(&display, font, self.direction);
+        let moved = crate::move_visual(&clusters, cursor, display.len(), direction);
+        self.grapheme_stop(self.text_index(&display, moved), direction)
+    }
+
+    /// `index`, moved to the grapheme cluster edge in `direction` when it is
+    /// inside a cluster: the caret never stops between a letter and its
+    /// accent.
+    fn grapheme_stop(&self, index: usize, direction: crate::Direction) -> usize {
+        let len = self.text.len();
+        let index = index.min(len);
+        let is_boundary = GraphemeCursor::new(index, len, true)
+            .is_boundary(&self.text, 0)
+            .unwrap_or(true);
+        if is_boundary {
+            return index;
+        }
+        let mut cursor = GraphemeCursor::new(index, len, true);
+        let stop = match direction {
+            crate::Direction::Left => cursor.prev_boundary(&self.text, 0),
+            crate::Direction::Right => cursor.next_boundary(&self.text, 0),
+        };
+        stop.ok().flatten().unwrap_or(index)
     }
 
     /// Reports the current text to the change callback.
@@ -1413,6 +1626,8 @@ impl Input {
         }
     }
 }
+
+use unicode_segmentation::GraphemeCursor;
 
 /// What one of the field's actions does; returns whether the text changed.
 type Edit = fn(&mut Input, &crate::Ui) -> bool;
@@ -1512,18 +1727,21 @@ impl Widget for Input {
         let caps_lock = Self::caps_lock_shown(is_focused, ctx.ui);
         let text_area = self.text_rect(ctx.bounds, theme.as_ref(), caps_lock);
         let scroll = self.visible_scroll(ctx.ui, &font, text_area);
-        let x_of = |index: usize| {
-            let index = self.display_index(&display, index.min(self.text.len()));
-            ctx.ui.measure_text(&display[..index], &font).width
-        };
-        let cursor_x = if self.text.is_empty() {
-            0.0
-        } else {
-            x_of(self.cursor)
-        };
+        // Positions come from the text's clusters, so they follow its
+        // direction (see `crate::caret_x`).
+        let clusters = ctx.ui.text_clusters_in(&display, &font, self.direction);
+        let display_at = |index: usize| self.display_index(&display, index.min(self.text.len()));
+        let cursor_x = crate::caret_x(&clusters, display_at(self.cursor));
         let selection = self
             .selection()
-            .map(|range| (x_of(range.start), x_of(range.end)));
+            .map(|range| {
+                crate::selection_spans(&clusters, display_at(range.start), display_at(range.end))
+            })
+            .unwrap_or_default();
+        let align_offset = self.align_offset(ctx.ui, &display, &font, text_area.width);
+        // The mark that sets the direction goes in front of the drawn text, so
+        // the engine lays it out as the positions above assume.
+        let drawn = format!("{}{}", self.direction.mark(), display);
 
         let hovered = ctx.state.is_hovered();
         let buttons: Vec<InputButton> = self
@@ -1546,7 +1764,8 @@ impl Widget for Input {
             .collect();
 
         let spec = InputSpec {
-            text: &display,
+            text: &drawn,
+            align_offset,
             placeholder: self.placeholder.as_deref(),
             font,
             text_size,
@@ -1743,6 +1962,28 @@ impl Input {
                 ctx.invalidate();
                 true
             }
+            Event::ModifiersChanged(modifiers) => {
+                // Ctrl+Shift switches the direction, once per press of both:
+                // left Shift makes it left to right, right Shift right to left
+                // (Windows' keyboard shortcut). Without the side, it toggles.
+                let both = modifiers.ctrl && modifiers.shift;
+                let was_both = std::mem::replace(&mut self.ctrl_shift, both);
+                if both && !was_both && ctx.state.focused {
+                    self.direction = match modifiers.shift_side {
+                        crate::ShiftSide::Left => crate::TextDirection::LeftToRight,
+                        crate::ShiftSide::Right => crate::TextDirection::RightToLeft,
+                        crate::ShiftSide::Unspecified => {
+                            if self.direction.is_rtl(&self.text) {
+                                crate::TextDirection::LeftToRight
+                            } else {
+                                crate::TextDirection::RightToLeft
+                            }
+                        }
+                    };
+                    return true;
+                }
+                false
+            }
             Event::KeyDown {
                 key: Key::Enter, ..
             } => {
@@ -1755,7 +1996,7 @@ impl Input {
             }
             Event::KeyDown { key, modifiers } => {
                 let changed = if let Some(action) = self.key_bindings.action(*key, *modifiers) {
-                    self.perform(action, modifiers.shift)
+                    self.perform(ctx.ui(), action, modifiers.shift)
                 } else {
                     // Shortcuts (Ctrl+C, Cmd+V, ..) are not text; AltGr
                     // (Ctrl+Alt on Windows) still types.

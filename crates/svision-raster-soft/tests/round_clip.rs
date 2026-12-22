@@ -143,9 +143,6 @@ fn an_image_is_cut_to_the_corners() {
 #[test]
 fn text_is_cut_to_the_corners() {
     let mut painter = clipped();
-    if painter.font().is_none() {
-        return; // no font to draw with
-    }
     let font = FontSpec::new(30.0);
     for y in [0.0, 12.0] {
         painter.draw_text("MMMM", Point::new(0.0, y), &font, RED);

@@ -28,7 +28,7 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 17. [ ] Drag and drop.
 18. [ ] Multi-window support.
 19. [x] Image loading / image abstraction.
-20. [ ] Text shaping/BiDi support.
+20. [x] Text shaping/BiDi support.
 21. [x] Export to JSON
 22. [x] Preview JSON
 23. [x] Debug UI using JSON data
@@ -140,7 +140,7 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 6. [x] Read only mode.
 7. [x] Validation modes/validator.
 8. [x] Leading/trailing icons (clear/caps-lock/custom).
-9. [ ] BiDi/text direction support.
+9. [x] BiDi/text direction support.
 10. [x] Submit callback.
 11. [x] Horizontal scroll/caret visibility management for long text.
 12. [x] Cursor blink
@@ -209,3 +209,4 @@ Rust rewrite / next iteration of the svision toolkit (see `../svision3` for the 
 2. [x] Demo app (`svision-demo`).
 3. [ ] Widget/layout parity tests against svision3 behavior.
 4. [ ] Screenshot/golden tests.
+1102531
