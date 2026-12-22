@@ -115,6 +115,15 @@ impl Theme for PlasmaTheme {
         28.0
     }
 
+    /// Breeze's bars are thin, with a rounded handle and no arrow buttons.
+    fn scrollbar_thickness(&self) -> f32 {
+        12.0
+    }
+
+    fn scrollbar_buttons(&self) -> bool {
+        false
+    }
+
     fn font_size(&self) -> f32 {
         self.base().font_size
     }
@@ -417,25 +426,29 @@ impl Theme for PlasmaTheme {
         } else {
             gray
         };
-        // The same width however wide the bar is.
+        // Ten pixels wide, but never wider than the bar less a pixel a side.
         const HANDLE: f32 = 10.0;
         const ENDS: f32 = 2.0;
+        let across = match spec.orientation {
+            Orientation::Vertical => rect.width,
+            Orientation::Horizontal => rect.height,
+        };
+        let handle_width = HANDLE.min(across - 2.0).max(2.0);
         let thumb = match spec.orientation {
             Orientation::Vertical => Rect::new(
-                spec.thumb.center().x - HANDLE / 2.0,
+                spec.thumb.center().x - handle_width / 2.0,
                 spec.thumb.y + ENDS,
-                HANDLE,
+                handle_width,
                 spec.thumb.height - 2.0 * ENDS,
             ),
             Orientation::Horizontal => Rect::new(
                 spec.thumb.x + ENDS,
-                spec.thumb.center().y - HANDLE / 2.0,
+                spec.thumb.center().y - handle_width / 2.0,
                 spec.thumb.width - 2.0 * ENDS,
-                HANDLE,
+                handle_width,
             ),
         };
-        let radius = HANDLE / 2.0;
-        rasterizer.fill_round_rect(thumb, radius, handle);
+        rasterizer.fill_round_rect(thumb, handle_width / 2.0, handle);
 
         let buttons = [
             (
@@ -447,6 +460,10 @@ impl Theme for PlasmaTheme {
             (spec.end_button, spec.pressed_end, spec.hovered_end, false),
         ];
         for (button, pressed, hovered, start) in buttons {
+            // Plasma's bars have no buttons: their rects are empty.
+            if button.width <= 0.0 || button.height <= 0.0 {
+                continue;
+            }
             if pressed {
                 rasterizer.fill_round_rect(button, self.radius(), self.surface_pressed());
             } else if hovered {
@@ -470,8 +487,11 @@ fn draw_chevron(
     start: bool,
     color: Color,
 ) {
+    // Sized to the button: a third of its width each way, so the chevron
+    // stays inside a thin bar's button.
     let center = button.center();
-    let (half, depth) = (6.0, 2.0);
+    let half = (button.width.min(button.height) * 0.3).max(1.5);
+    let depth = half * 0.5;
     let tip = if start { -depth } else { depth };
     let (left, apex, right) = match orientation {
         Orientation::Vertical => (
@@ -485,6 +505,6 @@ fn draw_chevron(
             Point::new(center.x - tip, center.y + half),
         ),
     };
-    painter.draw_line(left, apex, color, 1.8);
-    painter.draw_line(apex, right, color, 1.2);
+    painter.draw_line(left, apex, color, 1.4);
+    painter.draw_line(apex, right, color, 1.4);
 }

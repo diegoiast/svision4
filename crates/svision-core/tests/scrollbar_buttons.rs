@@ -37,7 +37,8 @@ fn without_buttons_the_track_is_the_whole_bar() {
 
 #[test]
 fn with_buttons_they_take_the_ends() {
-    let theme = Rc::new(PlasmaTheme::light());
+    // Windows 11's bars have buttons (Plasma's do not).
+    let theme = Rc::new(Windows11Theme::light());
     let thickness = theme.scrollbar_thickness();
     let (ui, bar, bounds) = bar(theme);
     ui.dispatch(Event::CursorMoved {
@@ -56,7 +57,7 @@ fn with_buttons_they_take_the_ends() {
 #[test]
 fn the_theme_sets_how_thick_a_bar_is() {
     let themes: [Rc<dyn Theme>; 2] = [Rc::new(GnomeTheme::light()), Rc::new(PlasmaTheme::light())];
-    for (theme, thickness) in themes.into_iter().zip([3.0, 8.0]) {
+    for (theme, thickness) in themes.into_iter().zip([3.0, 12.0]) {
         assert_eq!(theme.scrollbar_thickness(), thickness);
         let ui = Ui::new();
         ui.set_theme(theme);
@@ -67,4 +68,26 @@ fn the_theme_sets_how_thick_a_bar_is() {
         ui.layout();
         assert_eq!(bar.bounds().width, thickness);
     }
+}
+
+#[test]
+fn the_thumb_is_at_least_twice_the_bar_thick() {
+    // 20% of a 100-pixel bar, less its buttons, is under a Windows 95 bar's
+    // minimum: the thumb is the minimum.
+    let theme = Rc::new(Windows95Theme::light());
+    let thickness = theme.scrollbar_thickness();
+    let ui = Ui::new();
+    ui.set_theme(theme);
+    ui.set_size(Size::new(thickness, 100.0));
+    let bar = ui
+        .set_root(ScrollBar::vertical())
+        .cast::<ScrollBar>()
+        .unwrap();
+    ui.layout();
+    let bounds = Rect::new(0.0, 0.0, thickness, 100.0);
+    ui.dispatch(Event::CursorMoved {
+        position: bounds.center(),
+    });
+    let thumb = bar.with(|b| b.thumb_rect(bounds));
+    assert_eq!(thumb.height, thickness * 2.0);
 }

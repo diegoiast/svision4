@@ -2599,7 +2599,9 @@ pub trait Theme {
         8.0
     }
 
-    /// Draws a scroll bar.
+    /// Draws a scroll bar: a track, a thumb (the accent, darker while the
+    /// pointer is on it or it is dragged), and arrow buttons whose arrows fit
+    /// inside them.
     fn draw_scrollbar(
         &self,
         rasterizer: &mut dyn TextRasterizer,
@@ -2617,101 +2619,32 @@ pub trait Theme {
         };
         rasterizer.fill_round_rect(spec.thumb, self.radius(), thumb_color);
 
-        let start_bg = if spec.pressed_start {
-            self.surface_pressed()
-        } else if spec.hovered_start {
-            self.surface_hover()
-        } else {
-            self.surface_hover()
-        };
-        let end_bg = if spec.pressed_end {
-            self.surface_pressed()
-        } else if spec.hovered_end {
-            self.surface_hover()
-        } else {
-            self.surface_hover()
-        };
-        rasterizer.fill_round_rect(spec.start_button, self.radius(), start_bg);
-        rasterizer.fill_round_rect(spec.end_button, self.radius(), end_bg);
-
-        let arrow_color = self.text();
-        let horizontal = matches!(spec.orientation, Orientation::Horizontal);
-        if horizontal {
-            let cy = spec.start_button.y + spec.start_button.height * 0.5;
-            rasterizer.draw_line(
-                Point::new(spec.start_button.x + spec.start_button.width * 0.65, cy),
-                Point::new(
-                    spec.start_button.x + spec.start_button.width * 0.35,
-                    cy - 3.0,
-                ),
-                arrow_color,
-                1.5,
+        let buttons = [
+            (
+                spec.start_button,
+                spec.pressed_start,
+                spec.hovered_start,
+                true,
+            ),
+            (spec.end_button, spec.pressed_end, spec.hovered_end, false),
+        ];
+        for (button, pressed, hovered, start) in buttons {
+            let fill = if pressed {
+                self.surface_pressed()
+            } else if hovered {
+                self.surface_hover()
+            } else {
+                self.surface()
+            };
+            rasterizer.fill_round_rect(button, self.radius(), fill);
+            draw_scroll_arrow(
+                rasterizer as &mut dyn Painter,
+                button,
+                spec.orientation,
+                start,
+                3,
+                self.text(),
             );
-            rasterizer.draw_line(
-                Point::new(
-                    spec.start_button.x + spec.start_button.width * 0.35,
-                    cy - 3.0,
-                ),
-                Point::new(
-                    spec.start_button.x + spec.start_button.width * 0.35,
-                    cy + 3.0,
-                ),
-                arrow_color,
-                1.5,
-            );
-            let cy = spec.end_button.y + spec.end_button.height * 0.5;
-            rasterizer.draw_line(
-                Point::new(spec.end_button.x + spec.end_button.width * 0.35, cy),
-                Point::new(spec.end_button.x + spec.end_button.width * 0.65, cy - 3.0),
-                arrow_color,
-                1.5,
-            );
-            rasterizer.draw_line(
-                Point::new(spec.end_button.x + spec.end_button.width * 0.65, cy - 3.0),
-                Point::new(spec.end_button.x + spec.end_button.width * 0.65, cy + 3.0),
-                arrow_color,
-                1.5,
-            );
-        } else {
-            let cx = spec.start_button.x + spec.start_button.width * 0.5;
-            rasterizer.draw_line(
-                Point::new(cx, spec.start_button.y + spec.start_button.height * 0.35),
-                Point::new(
-                    cx - 3.0,
-                    spec.start_button.y + spec.start_button.height * 0.65,
-                ),
-                arrow_color,
-                1.5,
-            );
-            rasterizer.draw_line(
-                Point::new(
-                    cx - 3.0,
-                    spec.start_button.y + spec.start_button.height * 0.65,
-                ),
-                Point::new(
-                    cx + 3.0,
-                    spec.start_button.y + spec.start_button.height * 0.65,
-                ),
-                arrow_color,
-                1.5,
-            );
-            let cx = spec.end_button.x + spec.end_button.width * 0.5;
-            rasterizer.draw_line(
-                Point::new(cx, spec.end_button.y + spec.end_button.height * 0.65),
-                Point::new(cx - 3.0, spec.end_button.y + spec.end_button.height * 0.35),
-                arrow_color,
-                1.5,
-            );
-            rasterizer.draw_line(
-                Point::new(cx - 3.0, spec.end_button.y + spec.end_button.height * 0.35),
-                Point::new(cx + 3.0, spec.end_button.y + spec.end_button.height * 0.35),
-                arrow_color,
-                1.5,
-            );
-        }
-
-        if spec.focused {
-            rasterizer.stroke_round_rect(rect, self.radius(), self.focus(), 1.0);
         }
     }
 

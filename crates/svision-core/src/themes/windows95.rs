@@ -756,6 +756,12 @@ impl Theme for Windows95Theme {
 
     /// The classic scroll bar: raised buttons with black arrows, a raised
     /// handle, and a track dotted in white and the face colour.
+    /// Classic scroll bars are 16 pixels thick, with square buttons that
+    /// size.
+    fn scrollbar_thickness(&self) -> f32 {
+        16.0
+    }
+
     fn draw_scrollbar(
         &self,
         rasterizer: &mut dyn TextRasterizer,

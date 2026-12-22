@@ -14,7 +14,6 @@ pub use crate::theme::Orientation;
 const DEFAULT_LENGTH: f32 = 100.0;
 /// The thickness before the theme's is set, in `arrange`.
 const INITIAL_THICKNESS: f32 = 16.0;
-const MIN_THUMB_SIZE: f32 = 10.0;
 
 type ChangeHandler = Box<dyn FnMut(f32)>;
 
@@ -317,20 +316,23 @@ impl ScrollBar {
         }
     }
 
+    /// The shortest a thumb is, along the bar: twice the bar's thickness, so
+    /// it can be grabbed on a thin bar too.
+    fn min_thumb(&self) -> f32 {
+        self.thickness.get() * 2.0
+    }
+
     pub fn thumb_rect(&self, bounds: Rect) -> Rect {
         let track = self.track_rect(bounds);
         let normalized = self.normalized_value();
+        let min = self.min_thumb();
         if self.is_horizontal() {
-            let thumb_width = (track.width * 0.2)
-                .max(MIN_THUMB_SIZE)
-                .min(track.width.max(MIN_THUMB_SIZE));
+            let thumb_width = (track.width * 0.2).max(min).min(track.width.max(min));
             let travel = (track.width - thumb_width).max(0.0);
             let x = track.x + normalized * travel;
             Rect::new(x, track.y, thumb_width, track.height)
         } else {
-            let thumb_height = (track.height * 0.2)
-                .max(MIN_THUMB_SIZE)
-                .min(track.height.max(MIN_THUMB_SIZE));
+            let thumb_height = (track.height * 0.2).max(min).min(track.height.max(min));
             let travel = (track.height - thumb_height).max(0.0);
             let y = track.y + normalized * travel;
             Rect::new(track.x, y, track.width, thumb_height)

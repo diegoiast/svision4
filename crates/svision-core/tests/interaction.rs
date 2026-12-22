@@ -885,7 +885,9 @@ fn listview_resize_then_click_does_not_scroll_up() {
 #[test]
 fn listview_scrollbar_button_auto_repeats() {
     use std::time::{Duration, Instant};
+    // A theme with arrow buttons (Plasma's bars have none).
     let ui = Ui::new();
+    ui.set_theme(Rc::new(Windows11Theme::light()));
     ui.set_size(Size::new(200.0, 80.0));
     let root = ui.set_root(Column::new().padding(0.0).spacing(0.0));
     let list = ui
