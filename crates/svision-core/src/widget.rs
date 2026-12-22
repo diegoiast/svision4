@@ -128,6 +128,16 @@ pub struct ArrangeCtx {
 }
 
 impl ArrangeCtx {
+    /// The size `text` takes in `font` (see [`MeasureCtx::measure_text`]).
+    pub fn measure_text(&self, text: &str, font: &FontSpec) -> Size {
+        self.ui.measure_text(text, font)
+    }
+
+    /// The icon `name` at `size` logical pixels (see [`Ui::icon`]).
+    pub fn icon(&self, name: &str, size: u16) -> Option<crate::Image> {
+        self.ui.icon(name, size)
+    }
+
     pub fn id(&self) -> WidgetId {
         self.id
     }

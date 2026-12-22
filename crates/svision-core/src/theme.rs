@@ -1092,6 +1092,19 @@ impl BaseTheme {
     }
 }
 
+/// An icon grid's item, as its theme draws it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GridItemState {
+    /// The item is selected.
+    pub selected: bool,
+    /// The pointer is on the item.
+    pub hovered: bool,
+    /// The item is the keyboard cursor.
+    pub cursor: bool,
+    /// The grid has the keyboard focus (and its window is active).
+    pub focused: bool,
+}
+
 /// The look of the user interface.
 ///
 /// This is the base of the theme hierarchy. It declares how each control is
@@ -2473,6 +2486,38 @@ pub trait Theme {
     }
 
     /// Draws a single list view item.
+    /// Draws the background of an icon grid's item, for its state (see
+    /// [`GridItemState`]). The default: the accent when it is selected (inset,
+    /// outlined, as a list's), the hover surface when the pointer is on it.
+    fn draw_grid_item_background(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        state: GridItemState,
+    ) {
+        if state.selected {
+            rasterizer.fill_rect(rect.inset_all(2.0), self.accent());
+            rasterizer.stroke_rect(rect, self.accent_text(), 1.0);
+        } else if state.hovered {
+            rasterizer.fill_rect(rect, self.surface_hover());
+        }
+    }
+
+    /// Draws an icon grid's rubber band: the rectangle a drag over empty
+    /// space selects with.
+    fn draw_rubber_band(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        rasterizer.stroke_rect(rect, self.accent(), 1.0);
+    }
+
+    /// The colour of an icon grid's item's text, for its state.
+    fn grid_item_text(&self, state: GridItemState) -> Color {
+        if state.selected {
+            self.accent_text()
+        } else {
+            self.text()
+        }
+    }
+
     fn draw_list_item(
         &self,
         rasterizer: &mut dyn TextRasterizer,

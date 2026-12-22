@@ -476,6 +476,30 @@ impl Theme for PlasmaTheme {
             rasterizer.stroke_round_rect(rect, self.radius(), self.focus(), 1.0);
         }
     }
+
+    fn draw_grid_item_background(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        state: crate::theme::GridItemState,
+    ) {
+        let rect = rect.inset_all(1.0);
+        let radius = self.radius();
+        if state.selected {
+            rasterizer.fill_round_rect(rect, radius, self.accent());
+        } else if state.hovered {
+            rasterizer.fill_round_rect(rect, radius, self.surface_hover());
+        }
+        if state.cursor && state.focused {
+            rasterizer.stroke_round_rect(rect, radius, self.focus(), 1.0);
+        }
+    }
+
+    /// A translucent accent fill with an accent outline.
+    fn draw_rubber_band(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        rasterizer.fill_rect(rect, self.accent().with_alpha(48));
+        rasterizer.stroke_rect(rect, self.accent(), 1.0);
+    }
 }
 
 /// A scroll bar arrow: a chevron pointing up or left (`start`), or down

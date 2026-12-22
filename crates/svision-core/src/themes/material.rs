@@ -377,4 +377,28 @@ impl Theme for MaterialTheme {
             draw_dotted_rect(rasterizer, rect, self.focus(), 1.0);
         }
     }
+    /// Tonal: the selection is a tint of the accent over the surface, with the
+    /// text colour on it; the cursor is a focus outline.
+    fn draw_grid_item_background(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        state: crate::theme::GridItemState,
+    ) {
+        let rect = rect.inset_all(1.0);
+        let radius = self.radius();
+        if state.selected {
+            let tint = self.accent().lerp(self.surface(), 0.82);
+            rasterizer.fill_round_rect(rect, radius, tint);
+        } else if state.hovered {
+            rasterizer.fill_round_rect(rect, radius, self.surface_hover());
+        }
+        if state.cursor && state.focused {
+            rasterizer.stroke_round_rect(rect, radius, self.focus(), 1.0);
+        }
+    }
+
+    fn grid_item_text(&self, _state: crate::theme::GridItemState) -> Color {
+        self.text()
+    }
 }

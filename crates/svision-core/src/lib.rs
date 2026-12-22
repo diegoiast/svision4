@@ -39,6 +39,7 @@ mod geometry;
 pub mod icons;
 pub mod image;
 pub mod inspector;
+pub mod item_model;
 pub mod json;
 mod keybindings;
 pub mod menu;
@@ -66,6 +67,7 @@ pub use default_font::{DefaultFace, default_face, set_default_face};
 pub use event::{DRAG_THRESHOLD, Event, Key, Modifiers, MouseButton};
 pub use geometry::{Insets, LayoutDirection, Point, Rect, Size};
 pub use image::{Image, ImageCodec, ImageCodecs, ImageError, ImageFilter};
+pub use item_model::{Item, ItemModel, Selection, StandardItemModel};
 pub use keybindings::{
     EditAction, KeyPlatform, TextKeyBindings, WordStop, next_word_boundary, prev_word_start,
 };
@@ -76,13 +78,13 @@ pub use scroller::Scroller;
 pub use stats::FrameStatistics;
 pub use text::{ApproxTextEngine, FontSpec, TextEngine, TextOrientation, TextRasterizer};
 pub use theme::{
-    BaseTheme, ButtonSpec, CheckState, CheckboxSpec, ComboArrowMetrics, FrameKind, ImageViewSpec,
-    InputButton, InputButtonKind, MenuBarItemSpec, MenuBarMetrics, MenuItemSpec, MenuMetrics,
-    MnemonicDisplay, Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics, SliderSpec,
-    SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose, TabOrientation,
-    TabSpec, Theme, ToolBarMetrics, TooltipSpec, button_label_rect, draw_button, draw_check_mark,
-    draw_menu_item_text, draw_status_texts, draw_text_with_mnemonic, slider_groove_rect,
-    slider_handle_rect,
+    BaseTheme, ButtonSpec, CheckState, CheckboxSpec, ComboArrowMetrics, FrameKind, GridItemState,
+    ImageViewSpec, InputButton, InputButtonKind, MenuBarItemSpec, MenuBarMetrics, MenuItemSpec,
+    MenuMetrics, MnemonicDisplay, Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics,
+    SliderSpec, SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose,
+    TabOrientation, TabSpec, Theme, ToolBarMetrics, TooltipSpec, button_label_rect, draw_button,
+    draw_check_mark, draw_menu_item_text, draw_status_texts, draw_text_with_mnemonic,
+    slider_groove_rect, slider_handle_rect,
 };
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;
@@ -100,8 +102,8 @@ pub use widget::{
     WidgetState, WidgetWrapper,
 };
 pub use widgets::{
-    Align, AppearEffect, Button, Checkbox, Column, ComboBox, CrossAlign, HBoxLayout, ImageView,
-    Input, Label, ListView, MenuBar, Orientation, ProgressBar, PulseEffect, RadioButton,
+    Align, AppearEffect, Button, Checkbox, Column, ComboBox, CrossAlign, HBoxLayout, IconGrid,
+    ImageView, Input, Label, ListView, MenuBar, Orientation, ProgressBar, PulseEffect, RadioButton,
     RadioButtonGroup, Row, ScrollBar, Slider, Spacer, SpinBox, SpinnerEffect, Stack, StatusBar,
     StatusSection, TAB_HEIGHT, TabBar, TabWidget, TextAlign, TextEffect, ToolBar, ToolButton,
     ToolSeparator, VBoxLayout, ValidationMode, Zoom, checkbox, radiobutton,

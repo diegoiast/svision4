@@ -475,8 +475,36 @@ impl Theme for Windows95Theme {
         // Focus: a dotted outline around the whole control, as classic
         // Windows did.
         if spec.focused {
-            crate::theme::draw_dotted_rect(rasterizer, rect.inset_all(1.0), p.text, 1.0);
+            dotted_rect(rasterizer, rect.inset_all(1.0), p.text);
         }
+    }
+
+    /// An icon grid's item, as classic Explorer: a selected item is filled
+    /// with the highlight and no outline; the keyboard cursor is a dotted
+    /// rectangle inside the item, the highlight's colour when the item is
+    /// selected. Nothing shows the pointer.
+    fn draw_grid_item_background(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        state: crate::theme::GridItemState,
+    ) {
+        if state.selected {
+            rasterizer.fill_rect(rect, self.accent());
+        }
+        if state.cursor && state.focused {
+            let color = if state.selected {
+                self.accent_text()
+            } else {
+                self.text()
+            };
+            dotted_rect(rasterizer as &mut dyn Painter, rect.inset_all(2.0), color);
+        }
+    }
+
+    /// The rubber band of classic Explorer: a dotted rectangle.
+    fn draw_rubber_band(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        dotted_rect(rasterizer as &mut dyn Painter, rect, self.text());
     }
 
     /// Classic progress bar: a sunken well filled with separate blocks.
@@ -940,4 +968,9 @@ impl Theme for Windows95Theme {
         // Windows 95 does not use a dotted focus frame.
         let _ = focused;
     }
+}
+
+/// Windows 95's focus frame: one-pixel dots with one-pixel gaps (not dashes).
+fn dotted_rect(rasterizer: &mut dyn Painter, rect: Rect, color: Color) {
+    crate::theme::draw_dashed_rect(rasterizer, rect, color, 1.0, 1.0, 1.0);
 }

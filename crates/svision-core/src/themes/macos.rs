@@ -471,4 +471,36 @@ impl Theme for MacOSTheme {
             draw_dotted_rect(rasterizer, rect, self.focus(), 1.0);
         }
     }
+    /// The selection is blue while the grid has the focus, grey when it does
+    /// not; there is no hover highlight and no cursor ring.
+    fn draw_grid_item_background(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        state: crate::theme::GridItemState,
+    ) {
+        let rect = rect.inset_all(1.0);
+        if state.selected {
+            let fill = if state.focused {
+                self.accent()
+            } else {
+                self.surface_pressed()
+            };
+            rasterizer.fill_round_rect(rect, self.radius(), fill);
+        }
+    }
+
+    /// A translucent accent fill with an accent outline.
+    fn draw_rubber_band(&self, rasterizer: &mut dyn TextRasterizer, rect: Rect) {
+        rasterizer.fill_rect(rect, self.accent().with_alpha(40));
+        rasterizer.stroke_rect(rect, self.accent(), 1.0);
+    }
+
+    fn grid_item_text(&self, state: crate::theme::GridItemState) -> Color {
+        if state.selected && state.focused {
+            self.accent_text()
+        } else {
+            self.text()
+        }
+    }
 }

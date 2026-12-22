@@ -384,4 +384,22 @@ impl Theme for Windows11Theme {
             draw_dotted_rect(rasterizer, rect, self.focus(), 1.0);
         }
     }
+
+    fn draw_grid_item_background(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        state: crate::theme::GridItemState,
+    ) {
+        let rect = rect.inset_all(1.0);
+        let radius = self.radius();
+        if state.selected {
+            rasterizer.fill_round_rect(rect, radius, self.accent());
+        } else if state.hovered {
+            rasterizer.fill_round_rect(rect, radius, self.surface_hover());
+        }
+        if state.cursor && state.focused {
+            rasterizer.stroke_round_rect(rect, radius, self.focus(), 1.0);
+        }
+    }
 }

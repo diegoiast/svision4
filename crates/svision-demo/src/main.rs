@@ -7,7 +7,9 @@ use std::{
 };
 
 use svision_backend_softbuffer::SoftbufferBackend;
-use svision_core::{MessageBox, MessageButtons, MessageIcon, icons, prelude::*};
+use svision_core::{
+    IconGrid, Item, MessageBox, MessageButtons, MessageIcon, StandardItemModel, icons, prelude::*,
+};
 use svision_desktop::DesktopLook;
 use svision_winit::{WindowConfig, run};
 
@@ -141,6 +143,7 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
                 "Lists",
                 "Tab styles",
                 "Image",
+                "Icon Grid",
                 "Views (missing)",
                 "Layout (missing)",
             ])
@@ -153,8 +156,9 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
             .with_tab_tooltip(2, "Lists: combo boxes and other lists of choices.")
             .with_tab_tooltip(3, "Tab styles: tab bars on the west, east and south edges, with coloured tabs. Some of them can be added and closed.")
             .with_tab_tooltip(4, "Image: an image view of the picture named on the command line, or the demo picture. Its page is not filled with the background.")
-            .with_tab_tooltip(5, "Views: placeholders for views not built in svision4 yet: scroll area, splitter, HTML view, text editor, dock area and charts.")
-            .with_tab_tooltip(6, "Layout: placeholders for layouts and window parts not built yet: grid and form layouts, menus, toolbars, status bar, dialogs and the system tray.")
+            .with_tab_tooltip(5, "Icon Grid: the items of a model in columns, with icons and labels: select, drag a rubber band, and activate them. Svision3's grid tab.")
+            .with_tab_tooltip(6, "Views: placeholders for views not built in svision4 yet: scroll area, splitter, HTML view, text editor, dock area and charts.")
+            .with_tab_tooltip(7, "Layout: placeholders for layouts and window parts not built yet: grid and form layouts, menus, toolbars, status bar, dialogs and the system tray.")
             .trailing(CheckboxColumn::new(vec![
                 Checkbox::new("Layout debug").on_change(move |state, _ctx| {
                     let on = matches!(state, CheckState::Checked);
@@ -182,6 +186,7 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
     build_lists_tab(ui, &tabs.handle());
     build_tab_styles_tab(ui, &tabs.handle());
     build_image_tab(ui, &tabs.handle());
+    build_icon_grid_tab(ui, &tabs.handle());
     build_views_tab(ui, &tabs.handle());
     build_layout_tab(ui, &tabs.handle());
 
@@ -857,7 +862,95 @@ fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {
 
     placeholder(ui, &tab, "TableView");
     placeholder(ui, &tab, "TreeView");
-    placeholder(ui, &tab, "IconGrid");
+}
+
+/// The grid's own tab, as svision3's.
+fn build_icon_grid_tab(ui: &Ui, tabs: &WidgetHandle) {
+    let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
+    build_icon_grid(ui, &tab);
+}
+
+/// svision3's icon grid tab: the same items, the icon size, and Scale Icons.
+fn build_icon_grid(ui: &Ui, parent: &WidgetHandle) {
+    const ITEMS: [(&str, &str); 21] = [
+        ("Folder", "inode-directory"),
+        ("Document", "text-x-generic"),
+        ("Image", "image-x-generic"),
+        ("Audio", "audio-x-generic"),
+        ("Video", "video-x-generic"),
+        ("Archive", "application-x-archive"),
+        ("Executable", "application-x-executable"),
+        ("Computer", "computer"),
+        ("Harddisk", "drive-harddisk"),
+        ("Removable", "drive-removable-media"),
+        ("Keyboard", "input-keyboard"),
+        ("Mouse", "input-mouse"),
+        ("Game", "input-gaming"),
+        ("Calculator", "accessories-calculator"),
+        ("Editor", "accessories-text-editor"),
+        ("Terminal", "utilities-terminal"),
+        ("Browser", "internet-web-browser"),
+        ("System", "preferences-system"),
+        ("Error", "dialog-error"),
+        ("Warning", "dialog-warning"),
+        ("Info", "dialog-information"),
+    ];
+    let names: Vec<&str> = ITEMS.iter().map(|(text, _)| *text).collect();
+    let model =
+        Rc::new(StandardItemModel::new(ITEMS.iter().map(|(text, icon)| {
+            Item::new(*text).icon(*icon).tooltip(*text)
+        })));
+
+    // The controls come before the grid, and act on it: they find it here,
+    // once it is made.
+    let grid_slot: Rc<RefCell<Option<WidgetHandle>>> = Rc::new(RefCell::new(None));
+    let controls = ui.add_child(parent, Row::new().spacing(10.0));
+    ui.add_child(&controls, Label::new("Icon Size:"));
+    let size_label = ui
+        .add_child(&controls, Label::new("48px"))
+        .cast::<Label>()
+        .expect("label");
+    let slot = grid_slot.clone();
+    ui.add_child(
+        &controls,
+        Slider::horizontal()
+            .range(16.0, 256.0)
+            .value(48.0)
+            .on_change(move |value, _ctx| {
+                let size = value.round() as u16;
+                size_label.edit(|label: &mut Label| label.set_text(format!("{size}px")));
+                if let Some(grid) = slot.borrow().as_ref() {
+                    let grid = grid.cast::<IconGrid>().expect("an icon grid");
+                    grid.edit(|grid: &mut IconGrid| grid.set_icon_size(size));
+                }
+            }),
+    );
+    let slot = grid_slot.clone();
+    ui.add_child(
+        &controls,
+        Checkbox::new("Scale Icons").on_change(move |state, _ctx| {
+            if let Some(grid) = slot.borrow().as_ref() {
+                let grid = grid.cast::<IconGrid>().expect("an icon grid");
+                grid.edit(|grid: &mut IconGrid| grid.set_scale_icons(state == CheckState::Checked));
+            }
+        }),
+    );
+
+    let grid = ui.add_child(
+        parent,
+        IconGrid::new(model)
+            .on_selection_changed(|indices| {
+                if indices.is_empty() {
+                    eprintln!("[demo] Icon Grid selection cleared");
+                } else {
+                    eprintln!("[demo] Icon Grid selected: {} item(s)", indices.len());
+                }
+            })
+            .on_item_activated(move |index| {
+                eprintln!("[demo] Icon Grid activated: {}", names[index]);
+            }),
+    );
+    *grid_slot.borrow_mut() = Some(grid);
 }
 
 /// Page colour for the side tabs: five shades, then they repeat.
