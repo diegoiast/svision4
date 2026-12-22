@@ -13,6 +13,8 @@ use svision_core::{
 use svision_desktop::DesktopLook;
 use svision_winit::{WindowConfig, run};
 
+mod songs;
+
 const TITLE: &str = "svision4 - legacy demo port";
 const WIDTH: f32 = 1000.0;
 const HEIGHT: f32 = 700.0;
@@ -838,18 +840,23 @@ fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {
     ui.add_child(&tab, Label::new("ComboBox").muted());
     ui.add_child(&tab, ComboBox::new(["One", "Two", "Three"]).selected(0));
 
+    // svision3's Songs tab: the same songs, filtered as the text is typed.
     ui.add_child(&tab, Label::new("Filterable ListView").muted());
-    let search = add_input(ui, &tab, Input::new().placeholder("Filter..."))
-        .cast::<Input>()
-        .expect("input");
+    let filter = add_input(ui, &tab, Input::new().placeholder("Filter songs..."));
+    filter.set_tooltip("Type to filter the song list");
+    let search = filter.cast::<Input>().expect("input");
     let list = ui
         .add_child(
             &tab,
-            ListView::new([
-                "Alpha", "Beta", "Gamma", "Delta", "Epsilon", "Zeta", "Eta", "Theta",
-            ])
-            .alternating(true)
-            .min_width(260.0),
+            ListView::new(songs::SONGS.iter().copied())
+                .alternating(true)
+                .multi_select(true)
+                .min_width(260.0)
+                .on_selection_changed(|index| {
+                    if let Some(index) = index {
+                        eprintln!("[demo] Songs selected: row {index}");
+                    }
+                }),
         )
         .cast::<ListView>()
         .expect("list");
