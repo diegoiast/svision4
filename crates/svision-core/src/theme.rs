@@ -658,13 +658,19 @@ pub fn draw_menu_item_text<T: Theme + ?Sized>(
         let column = Rect::new(x + offset.x, rect.y + offset.y, column_width, rect.height);
         theme.draw_menu_check(rasterizer, column, checked, color);
     }
-    // The icon column comes after the check column.
+    // The icon sits at the start edge, with half the item's padding; after
+    // the check column, when the menu has checks.
     if let Some(icon) = spec.icon {
         let width = icon.size;
-        let x = if rtl {
-            rect.right() - column_width - width
+        let inset = if spec.check_width > 0.0 {
+            column_width
         } else {
-            rect.x + column_width
+            padding.width * 0.5
+        };
+        let x = if rtl {
+            rect.right() - inset - width
+        } else {
+            rect.x + inset
         };
         let y = rect.y + (rect.height - icon.size) * 0.5;
         rasterizer.draw_image(
@@ -2566,12 +2572,17 @@ pub trait Theme {
     /// The size of the icons of buttons and menus, in pixels: the file
     /// the host finds for it has this size ([`Ui::icon`](crate::Ui::icon)).
     fn icon_size(&self) -> u16 {
-        8
+        16
     }
 
-    /// The size of the icons of toolbar buttons, in pixels.
+    /// The size of the toolbar buttons, in pixels.
     fn toolbar_icon_size(&self) -> u16 {
-        11
+        22
+    }
+
+    /// The size of a message box's icon, in pixels: svision3's 32.
+    fn message_icon_size(&self) -> u16 {
+        32
     }
 
     /// How thick scroll bars are: a vertical one's width, a horizontal
