@@ -7,7 +7,7 @@ use std::{
 };
 
 use svision_backend_softbuffer::SoftbufferBackend;
-use svision_core::{icons, prelude::*};
+use svision_core::{MessageBox, MessageButtons, MessageIcon, icons, prelude::*};
 use svision_desktop::DesktopLook;
 use svision_winit::{WindowConfig, run};
 
@@ -20,16 +20,11 @@ const EXPORT_PATH: &str = "svision-demo.json";
 const EXPORT_FLAG: &str = "--export";
 
 /// The demo's icons: a Windows 11 look-alike XDG icon theme, shipped in
-/// `icons/win11`, on Windows and macOS. Linux uses the desktop's own icon
-/// theme. An application bundles its own folder the same way; it is
+/// `icons/win11`. An application bundles its own folder the same way; it is
 /// searched before the desktop's icon theme.
-#[cfg(any(windows, target_os = "macos"))]
 fn add_demo_icons() {
     svision_desktop::add_icon_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/win11"));
 }
-
-#[cfg(not(any(windows, target_os = "macos")))]
-fn add_demo_icons() {}
 
 fn main() -> Result<(), Box<dyn Error>> {
     // `svision-demo [image]`, or `svision-demo --export file.json`.
@@ -118,7 +113,11 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
     add_image_codecs(ui);
     let root = ui.set_root(Column::new().spacing(0.0).padding(0.0).margin(0.0));
 
-    build_menu_bar(ui, &root);
+    // Help > About and the About button: one action, so they share its state.
+    let about = Action::new("&About", "demo.help.about")
+        .icon(icons::actions::HELP_ABOUT)
+        .on_trigger(|ctx| show_about(ctx.ui));
+    build_menu_bar(ui, &root, &about);
     let themes = ThemeControls::new(ui, desktop);
     themes.apply();
     // On the toolbar and on the main tab's auto repeat button; F4 anywhere
@@ -200,8 +199,7 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
 
     // As svision3's: below the tabs (its Toast: svision4 has none yet).
     let bottom = ui.add_child(&root, Row::new().spacing(8.0).align(Align::Center));
-    ui.add_child(&bottom, Button::new("About"))
-        .set_enabled(false);
+    ui.add_child(&bottom, Button::new("About").action(about.clone()));
     ui.add_child(&bottom, Spacer::horizontal_stretch());
     let exporting = themes.clone();
     ui.add_child(
@@ -318,7 +316,7 @@ impl ThemeControls {
 
 /// The menu bar: File, with Open, a separator and Exit; Help, with About.
 /// Open and About log to the console; Exit quits.
-fn build_menu_bar(ui: &Ui, parent: &WidgetHandle) {
+fn build_menu_bar(ui: &Ui, parent: &WidgetHandle, about: &Action) {
     // A nested submenu, to test them: Recent, with a submenu in it.
     let archive = PopupMenu::new().action(
         Action::new("&Archive", "demo.file.recent.archive").on_trigger(|_| {
@@ -355,17 +353,22 @@ fn build_menu_bar(ui: &Ui, parent: &WidgetHandle) {
                 .icon(icons::actions::APPLICATION_EXIT)
                 .on_trigger(|ctx| ctx.ui.request_close()),
         );
-    let help = PopupMenu::new().action(
-        Action::new("&About", "demo.help.about")
-            .icon(icons::actions::HELP_ABOUT)
-            .on_trigger(|_| {
-                eprintln!("[demo] Help > About");
-            }),
-    );
+    let help = PopupMenu::new().action(about.clone());
     ui.add_child(
         parent,
         MenuBar::new().menu("&File", file).menu("&Help", help),
     );
+}
+
+/// Help > About: an information box.
+fn show_about(ui: &Ui) {
+    MessageBox::new(
+        "About svision4",
+        "svision4 - legacy demo port.\n\nA message box, as svision3's.",
+    )
+    .icon(MessageIcon::Information)
+    .on_result(|_, result| eprintln!("[demo] About: {result:?}"))
+    .show(ui);
 }
 
 /// The toolbar, as the legacy demo's: OK, Exit, Disabled and Increase
@@ -596,6 +599,18 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, incr
                 .on_trigger(|_| {
                     eprintln!("[demo] Open Image");
                 }),
+        )
+        .separator()
+        .action(
+            Action::new("&Yes/No/Cancel...", "demo.open.question").on_trigger(|ctx| {
+                MessageBox::new("Save changes?", "Save the changes before closing?")
+                    .icon(MessageIcon::Question)
+                    .buttons(MessageButtons::YesNoCancel)
+                    .on_result(|_, result| {
+                        eprintln!("[demo] Yes/No/Cancel: {result:?}");
+                    })
+                    .show(ctx.ui);
+            }),
         );
     ui.add_child(
         &buttons,
@@ -664,24 +679,14 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, incr
     ui.add_child(&sliders, Slider::vertical().value(30.0));
     ui.add_child(&sliders, Slider::vertical().value(80.0));
     placeholder(ui, &tab, "ImageWidget / pixmap icon");
-    let platform = ui.add_child(&tab, Label::new(platform_text(ui)));
-    // The scale changes when the window moves to another screen.
-    let label_ui = ui.clone();
-    ui.on_scale_change(move |_| {
-        // Made before `edit`: its closure must not use the Ui.
-        let text = platform_text(&label_ui);
-        platform.edit(|label: &mut Label| label.set_text(text));
-    });
-}
-
-/// The platform, painter and screen scale, as the status label shows them.
-fn platform_text(ui: &Ui) -> String {
-    format!(
-        "Platform: {} | Painter: {} | Scale: {}",
-        ui.platform_name(),
-        ui.painter_name(),
-        ui.scale_factor()
-    )
+    ui.add_child(
+        &tab,
+        Label::new(format!(
+            "Platform: {} | Painter: {}",
+            ui.platform_name(),
+            ui.painter_name()
+        )),
+    );
 }
 
 /// A loose email check, like the C++ demo's pattern

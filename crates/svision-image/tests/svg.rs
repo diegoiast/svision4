@@ -28,6 +28,28 @@ fn an_icon_theme_file_decodes_to_its_size_with_its_shape_drawn() {
 }
 
 #[test]
+fn an_icon_is_drawn_at_the_size_asked_for_not_its_declared_one() {
+    let bytes = std::fs::read(Path::new(ICON_16)).expect("the demo's icon is in the repository");
+    let declared = SvgCodec
+        .decode(&bytes, None, &ImageLimits::default())
+        .expect("the SVG decodes");
+    let wanted = SvgCodec
+        .decode_at(&bytes, None, &ImageLimits::default(), Some(32))
+        .expect("the SVG decodes at 32");
+    assert_eq!(
+        (declared.width(), declared.height()),
+        (16, 16),
+        "the file declares its size"
+    );
+    assert_eq!((wanted.width(), wanted.height()), (32, 32));
+    let drawn = wanted.pixels().chunks(4).filter(|p| p[3] > 0).count();
+    assert!(
+        drawn > 4 * 20,
+        "the shape is drawn at 32, not scaled: {drawn}"
+    );
+}
+
+#[test]
 fn an_svg_is_sniffed_from_its_head() {
     let head = b"<?xml version=\"1.0\"?>\n<!-- icon -->\n<svg width=\"16\"/>";
     assert!(SvgCodec.sniff(head).is_some());

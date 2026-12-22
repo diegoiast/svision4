@@ -39,8 +39,18 @@ impl ImageCodec for SvgCodec {
     fn decode(
         &self,
         bytes: &[u8],
+        mime: Option<&MediaType>,
+        limits: &ImageLimits,
+    ) -> Result<Image, ImageError> {
+        self.decode_at(bytes, mime, limits, None)
+    }
+
+    fn decode_at(
+        &self,
+        bytes: &[u8],
         _mime: Option<&MediaType>,
         limits: &ImageLimits,
+        longest: Option<u32>,
     ) -> Result<Image, ImageError> {
         let invalid = |error: usvg::Error| ImageError::Invalid(error.to_string());
         let tree = usvg::Tree::from_data(
@@ -50,12 +60,20 @@ impl ImageCodec for SvgCodec {
         )
         .map_err(invalid)?;
         let size = tree.size();
-        let width = size.width().ceil() as u32;
-        let height = size.height().ceil() as u32;
+        // Drawn at the wanted size, so it is not scaled up when shown.
+        let scale = match longest {
+            Some(longest) if size.width().max(size.height()) > 0.0 => {
+                longest as f32 / size.width().max(size.height())
+            }
+            _ => 1.0,
+        };
+        let width = (size.width() * scale).ceil() as u32;
+        let height = (size.height() * scale).ceil() as u32;
         limits.check(width, height)?;
         let mut pixmap =
             tiny_skia::Pixmap::new(width, height).ok_or(ImageError::TooLarge { width, height })?;
-        resvg::render(&tree, tiny_skia::Transform::default(), &mut pixmap.as_mut());
+        let transform = tiny_skia::Transform::from_scale(scale, scale);
+        resvg::render(&tree, transform, &mut pixmap.as_mut());
         // The pixmap is premultiplied; an Image holds straight RGBA.
         let mut pixels = Vec::with_capacity(pixmap.pixels().len() * 4);
         for pixel in pixmap.pixels() {

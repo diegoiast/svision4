@@ -512,6 +512,19 @@ pub trait ImageCodec {
         limits: &ImageLimits,
     ) -> Result<Image, ImageError>;
 
+    /// Reads an image wanted `longest` pixels along its longer side, for
+    /// formats that have no size of their own (vector images). The default
+    /// ignores the size: [`decode`](Self::decode).
+    fn decode_at(
+        &self,
+        bytes: &[u8],
+        mime: Option<&MediaType>,
+        limits: &ImageLimits,
+        _longest: Option<u32>,
+    ) -> Result<Image, ImageError> {
+        self.decode(bytes, mime, limits)
+    }
+
     /// Writes `image` as `mime` (one it listed as encodable).
     fn encode(
         &self,
@@ -801,6 +814,17 @@ impl ImageCodecs {
     /// are tried in order until one succeeds; if all fail, the best one's
     /// error is returned.
     pub fn decode(&self, bytes: &[u8], mime: Option<&str>) -> Result<Image, ImageError> {
+        self.decode_at(bytes, mime, None)
+    }
+
+    /// Reads an image wanted `longest` pixels along its longer side (vector
+    /// formats are drawn at that size; the others keep their own).
+    pub fn decode_at(
+        &self,
+        bytes: &[u8],
+        mime: Option<&str>,
+        longest: Option<u32>,
+    ) -> Result<Image, ImageError> {
         let format = self.identify(bytes, mime)?;
         let (codecs, limits) = {
             let inner = self.inner.borrow();
@@ -814,7 +838,7 @@ impl ImageCodecs {
         let mut first_error = None;
         for codec in codecs {
             // The registry is not borrowed here: a codec may use it.
-            match codec.decode(bytes, Some(&format), &limits) {
+            match codec.decode_at(bytes, Some(&format), &limits, longest) {
                 Ok(image) => {
                     limits.check(image.width(), image.height())?;
                     return Ok(image);
@@ -857,6 +881,16 @@ impl ImageCodecs {
     /// Reads an image file; the extension hints the format, the content
     /// decides. The image remembers the path ([`Image::source`]).
     pub fn load(&self, path: impl AsRef<Path>) -> Result<Image, ImageError> {
+        self.load_at(path, None)
+    }
+
+    /// Reads an image file wanted `longest` pixels along its longer side;
+    /// see [`decode_at`](Self::decode_at).
+    pub fn load_at(
+        &self,
+        path: impl AsRef<Path>,
+        longest: Option<u32>,
+    ) -> Result<Image, ImageError> {
         let path = path.as_ref();
         let bytes = std::fs::read(path)?;
         let hint = path
@@ -864,9 +898,11 @@ impl ImageCodecs {
             .and_then(|e| e.to_str())
             .and_then(|e| self.format_for_extension(e))
             .map(|m| m.to_string());
-        let result = match self.decode(&bytes, hint.as_deref()) {
+        let result = match self.decode_at(&bytes, hint.as_deref(), longest) {
             // A wrong extension: try the bytes alone.
-            Err(ImageError::NoCodec { .. }) if hint.is_some() => self.decode(&bytes, None),
+            Err(ImageError::NoCodec { .. }) if hint.is_some() => {
+                self.decode_at(&bytes, None, longest)
+            }
             result => result,
         };
         result.map(|image| image.with_source(path))

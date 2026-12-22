@@ -130,6 +130,10 @@ pub(crate) struct UiInner {
     menu_dirty: bool,
     /// The program asked to close the window ([`Ui::request_close`]).
     close_requested: bool,
+    /// Windows the program asked to open, for the host to make.
+    dialog_requests: Vec<DialogRequest>,
+    /// What the title bar's close button does, if not closing at once.
+    close_handler: Option<Rc<dyn Fn(&Ui)>>,
 }
 
 /// How long the pointer rests on a menu's row before its submenu opens or
@@ -168,6 +172,15 @@ struct MenuLayout {
     /// The icon column, left of the labels: the widest icon and its gap,
     /// or 0 where no item has an icon ([`Theme::icon_size`]).
     icon_column: f32,
+}
+
+/// A window the program asked the host to open ([`Ui::open_window`]).
+pub struct DialogRequest {
+    pub title: String,
+    /// The logical size; empty: the widgets' fitted size.
+    pub size: Size,
+    /// Builds the window's widgets into its own [`Ui`].
+    pub build: Box<dyn FnOnce(&Ui)>,
 }
 
 /// The retained widget tree.
@@ -241,6 +254,8 @@ impl Ui {
                 menu_serial: 0,
                 menu_dirty: false,
                 close_requested: false,
+                dialog_requests: Vec::new(),
+                close_handler: None,
             })),
         };
         let platform = crate::KeyPlatform::native();
@@ -687,7 +702,8 @@ impl Ui {
             }
             (inner.icon_finder.clone()?, inner.image_codecs.clone())
         };
-        let image = finder(name, device).and_then(|path| codecs.load(path).ok());
+        let image = finder(name, device)
+            .and_then(|path| codecs.load_at(path, Some(u32::from(device))).ok());
         self.inner.borrow_mut().icons.insert(key, image.clone());
         image
     }
@@ -1691,6 +1707,44 @@ impl Ui {
     /// ([`request_close`](Self::request_close)): the host closes it.
     pub fn take_close_request(&self) -> bool {
         std::mem::take(&mut self.inner.borrow_mut().close_requested)
+    }
+
+    /// Asks the host to open a window of its own: `build` builds its widgets
+    /// into the new [`Ui`], and `size` is its size in logical pixels (empty:
+    /// the widgets' fitted size). The window is a separate program surface:
+    /// its events go to its own Ui, and the window that opened it takes no
+    /// input until it closes ([`request_close`](Self::request_close) closes
+    /// it).
+    pub fn open_window<F>(&self, title: impl Into<String>, size: Size, build: F)
+    where
+        F: FnOnce(&Ui) + 'static,
+    {
+        self.inner.borrow_mut().dialog_requests.push(DialogRequest {
+            title: title.into(),
+            size,
+            build: Box::new(build),
+        });
+    }
+
+    /// Sets what the window's close button (or Alt+F4) does: the handler
+    /// answers the window, and closes it itself. Default: close at once.
+    pub fn set_close_handler(&self, handler: Option<Rc<dyn Fn(&Ui)>>) {
+        self.inner.borrow_mut().close_handler = handler;
+    }
+
+    /// The close button was pressed: the close handler, or closing at once.
+    pub fn user_close(&self) {
+        let handler = self.inner.borrow().close_handler.clone();
+        match handler {
+            Some(handler) => handler(self),
+            None => self.request_close(),
+        }
+    }
+
+    /// The windows asked for with [`open_window`](Self::open_window) since
+    /// the last call: the host opens them.
+    pub fn take_window_requests(&self) -> Vec<DialogRequest> {
+        std::mem::take(&mut self.inner.borrow_mut().dialog_requests)
     }
 
     /// Whether a menu changed since the last call: the host repaints its

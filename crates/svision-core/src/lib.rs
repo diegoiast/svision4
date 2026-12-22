@@ -42,6 +42,7 @@ pub mod inspector;
 pub mod json;
 mod keybindings;
 pub mod menu;
+mod message_box;
 mod painter;
 mod scroller;
 mod stats;
@@ -69,6 +70,7 @@ pub use keybindings::{
     EditAction, KeyPlatform, TextKeyBindings, WordStop, next_word_boundary, prev_word_start,
 };
 pub use menu::{MenuItem, MenuKind, Placement, Popup, PopupMenu, PopupSide, Step, Submenu};
+pub use message_box::{MessageBox, MessageButtons, MessageIcon, MessageResult};
 pub use painter::Painter;
 pub use scroller::Scroller;
 pub use stats::FrameStatistics;
@@ -91,7 +93,7 @@ pub use themes::windows95::Windows95Theme;
 pub use themes::{DEFAULT_FONT_SIZE, Style};
 pub use time::{Clock, Duration, Instant, ManualClock, SystemClock};
 pub use tooltip::Tooltip;
-pub use ui::{IconFinder, TimerId, TypedWidgetHandle, Ui, WidgetHandle, WidgetId};
+pub use ui::{DialogRequest, IconFinder, TimerId, TypedWidgetHandle, Ui, WidgetHandle, WidgetId};
 pub use undo::{UndoCommand, UndoStack};
 pub use widget::{
     ArrangeCtx, CursorCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget,

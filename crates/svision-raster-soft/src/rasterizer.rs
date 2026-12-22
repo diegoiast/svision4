@@ -119,20 +119,26 @@ fn draw_nearest(target: &mut Pixmap, source: &Pixmap, opaque: bool, dest: Rect, 
 
 /// Premultiplied `source` over `target`.
 fn source_over(source: [u8; 4], target: [u8; 4]) -> [u8; 4] {
-    let keep = 255 - u32::from(source[3]);
-    if keep == 0 {
-        return source;
+    match source[3] {
+        255 => source,
+        0 => target,
+        alpha => {
+            let keep = u32::from(255 - alpha);
+            let mix = |s: u8, t: u8| (u32::from(s) + mul_255(u32::from(t), keep)).min(255) as u8;
+            [
+                mix(source[0], target[0]),
+                mix(source[1], target[1]),
+                mix(source[2], target[2]),
+                mix(source[3], target[3]),
+            ]
+        }
     }
-    if keep == 255 {
-        return target;
-    }
-    let mix = |s: u8, t: u8| (u32::from(s) + (u32::from(t) * keep + 127) / 255).min(255) as u8;
-    [
-        mix(source[0], target[0]),
-        mix(source[1], target[1]),
-        mix(source[2], target[2]),
-        mix(source[3], target[3]),
-    ]
+}
+
+/// `x * y / 255`, rounded, without a division.
+fn mul_255(x: u32, y: u32) -> u32 {
+    let product = x * y + 128;
+    (product + (product >> 8)) >> 8
 }
 
 /// Draws `source` onto `target` through `transform`, only within `area`
@@ -730,7 +736,34 @@ impl Painter for SoftRasterizer {
             }
         };
         cached.drawn = frame;
+        let (width, height) = (dest.width.round() as u32, dest.height.round() as u32);
+        let within_cache = u64::from(width) * u64::from(height) <= MAX_SCALED_PIXELS;
+        let resample = filter == ImageFilter::Smooth
+            && (width, height) != (image.width(), image.height())
+            && within_cache;
+        // Across a rounded clip's corner: through the mask. A smooth image
+        // is drawn from its resampled copy, so the mask costs no resampling.
         if corners {
+            let mask = self.clip_mask.as_ref();
+            if resample {
+                ensure_scaled(cached, image, width, height, filter);
+                if let Some(scaled) = cached
+                    .scaled
+                    .as_ref()
+                    .filter(|s| (s.width, s.height) == (width, height))
+                {
+                    let placed = Transform::from_translate(dest.x.round(), dest.y.round());
+                    draw_pixmap_masked(
+                        &mut self.pixmap,
+                        &scaled.pixmap,
+                        placed,
+                        ImageFilter::Pixelated,
+                        area,
+                        mask,
+                    );
+                    return;
+                }
+            }
             let transform = Transform::from_row(
                 dest.width / image.width() as f32,
                 0.0,
@@ -739,7 +772,6 @@ impl Painter for SoftRasterizer {
                 dest.x,
                 dest.y,
             );
-            let mask = self.clip_mask.as_ref();
             let source = &cached.pixmap;
             draw_pixmap_masked(&mut self.pixmap, source, transform, filter, area, mask);
             return;
@@ -751,17 +783,15 @@ impl Painter for SoftRasterizer {
             area.right().round() - x0,
             area.bottom().round() - y0,
         );
-        let (width, height) = (dest.width.round() as u32, dest.height.round() as u32);
-        let same_size = (width, height) == (image.width(), image.height());
 
         // Pixelated at any size, or one to one: straight from the image.
-        if filter == ImageFilter::Pixelated || same_size {
+        if filter == ImageFilter::Pixelated || (width, height) == (image.width(), image.height()) {
             draw_nearest(&mut self.pixmap, &cached.pixmap, cached.opaque, dest, area);
             return;
         }
         // Smooth, too large to keep resampled: resampled each frame, only
         // where it shows.
-        if u64::from(width) * u64::from(height) > MAX_SCALED_PIXELS {
+        if !within_cache {
             let transform = Transform::from_row(
                 dest.width / image.width() as f32,
                 0.0,
@@ -774,28 +804,12 @@ impl Painter for SoftRasterizer {
             return;
         }
         // Smooth: resampled once per size, then copied.
-        let current = cached
+        ensure_scaled(cached, image, width, height, filter);
+        if let Some(scaled) = cached
             .scaled
             .as_ref()
-            .is_some_and(|s| (s.width, s.height, s.filter) == (width, height, filter));
-        if !current {
-            let Some(mut pixmap) = Pixmap::new(width, height) else {
-                return;
-            };
-            let scale = Transform::from_scale(
-                width as f32 / image.width() as f32,
-                height as f32 / image.height() as f32,
-            );
-            let whole = Rect::new(0.0, 0.0, width as f32, height as f32);
-            draw_pixmap_in(&mut pixmap, &cached.pixmap, scale, filter, whole);
-            cached.scaled = Some(ScaledImage {
-                width,
-                height,
-                filter,
-                pixmap,
-            });
-        }
-        if let Some(scaled) = &cached.scaled {
+            .filter(|s| (s.width, s.height, s.filter) == (width, height, filter))
+        {
             let placed = Rect::new(dest.x.round(), dest.y.round(), width as f32, height as f32);
             draw_nearest(
                 &mut self.pixmap,
@@ -806,6 +820,39 @@ impl Painter for SoftRasterizer {
             );
         }
     }
+}
+
+/// Resamples `cached` to `width` by `height`, unless its copy at that size
+/// is current.
+fn ensure_scaled(
+    cached: &mut CachedImage,
+    image: &Image,
+    width: u32,
+    height: u32,
+    filter: ImageFilter,
+) {
+    let current = cached
+        .scaled
+        .as_ref()
+        .is_some_and(|s| (s.width, s.height, s.filter) == (width, height, filter));
+    if current {
+        return;
+    }
+    let Some(mut pixmap) = Pixmap::new(width, height) else {
+        return;
+    };
+    let scale = Transform::from_scale(
+        width as f32 / image.width() as f32,
+        height as f32 / image.height() as f32,
+    );
+    let whole = Rect::new(0.0, 0.0, width as f32, height as f32);
+    draw_pixmap_in(&mut pixmap, &cached.pixmap, scale, filter, whole);
+    cached.scaled = Some(ScaledImage {
+        width,
+        height,
+        filter,
+        pixmap,
+    });
 }
 
 impl TextRasterizer for SoftRasterizer {

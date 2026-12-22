@@ -60,6 +60,8 @@ pub struct Button {
     min_height: f32,
     /// Whether its icon is a toolbar's, the bigger size.
     toolbar_icon: bool,
+    /// Whether its icon is a message box's, the largest size.
+    message_icon: bool,
     /// The icon's name, when it is not the action's ([`Button::icon`]).
     icon: Option<String>,
     /// The padding the program gave; `None` for the theme's
@@ -170,6 +172,7 @@ impl Button {
             min_width: 0.0,
             min_height: Self::DEFAULT_MIN_HEIGHT,
             toolbar_icon: false,
+            message_icon: false,
             icon: None,
             padding: None,
             primary: false,
@@ -287,14 +290,27 @@ impl Button {
         self
     }
 
-    /// The logical size of the button's icon: the theme's, for a toolbar's
-    /// or another button's.
-    fn icon_size(&self, theme: &dyn crate::Theme) -> f32 {
-        f32::from(if self.toolbar_icon {
+    /// Makes the icon a message box's, at the theme's message icon size.
+    pub(crate) fn message_icon(mut self, enabled: bool) -> Self {
+        self.message_icon = enabled;
+        self
+    }
+
+    /// The icon's size in logical pixels: the message box's, the toolbar's,
+    /// or the theme's for other buttons.
+    fn icon_px(&self, theme: &dyn crate::Theme) -> u16 {
+        if self.message_icon {
+            theme.message_icon_size()
+        } else if self.toolbar_icon {
             theme.toolbar_icon_size()
         } else {
             theme.icon_size()
-        })
+        }
+    }
+
+    /// The logical size of the button's icon.
+    fn icon_size(&self, theme: &dyn crate::Theme) -> f32 {
+        f32::from(self.icon_px(theme))
     }
 
     /// The icon of the button's action (or the button's own), from the icon
@@ -304,12 +320,7 @@ impl Button {
             .icon
             .clone()
             .or_else(|| self.action.as_ref()?.icon_name())?;
-        let size = if self.toolbar_icon {
-            theme.toolbar_icon_size()
-        } else {
-            theme.icon_size()
-        };
-        ui.icon(&name, size)
+        ui.icon(&name, self.icon_px(theme))
     }
 
     /// The least height; [`DEFAULT_MIN_HEIGHT`](Self::DEFAULT_MIN_HEIGHT)

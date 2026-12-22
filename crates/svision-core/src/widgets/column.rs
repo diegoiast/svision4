@@ -7,9 +7,12 @@ use crate::json::{
     JsonName, JsonObject, JsonRead, WidgetLoader, color_to_json, f32_to_json, insets_to_json,
 };
 use crate::{
-    Align, Color, Insets, Rect, Size, Theme, impl_widget_any,
-    widget::{ArrangeCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget},
+    Align, Color, Event, Insets, Key, Modifiers, Rect, Size, Theme, impl_widget_any,
+    widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget},
 };
+
+/// Answers a key the children did not use: true if it was used.
+type KeyHandler = Box<dyn Fn(&mut EventCtx, Key, Modifiers) -> bool>;
 
 pub struct Column {
     padding: Option<Insets>,
@@ -18,6 +21,7 @@ pub struct Column {
     background: Option<Color>,
     align: Align,
     debug: bool,
+    on_key: Option<KeyHandler>,
 }
 
 impl Column {
@@ -53,7 +57,18 @@ impl Column {
             background: None,
             align: Align::Stretch,
             debug: true,
+            on_key: None,
         }
+    }
+
+    /// Gets the keys the children (a focused widget, then the ones above
+    /// it) did not use. Returns whether it used the key.
+    pub fn on_key<F>(mut self, handler: F) -> Self
+    where
+        F: Fn(&mut EventCtx, Key, Modifiers) -> bool + 'static,
+    {
+        self.on_key = Some(Box::new(handler));
+        self
     }
 
     pub fn padding(mut self, padding: f32) -> Self {
@@ -150,6 +165,13 @@ impl Default for Column {
 }
 
 impl Widget for Column {
+    fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {
+        match (&self.on_key, event) {
+            (Some(handler), Event::KeyDown { key, modifiers }) => handler(ctx, *key, *modifiers),
+            _ => false,
+        }
+    }
+
     fn to_json(&self) -> JsonObject {
         let mut json = JsonObject::new();
         if let Some(padding) = self.padding {

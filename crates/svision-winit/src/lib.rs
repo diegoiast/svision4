@@ -6,8 +6,8 @@
 use std::{cell::RefCell, error::Error, rc::Rc, sync::Arc};
 
 use svision_core::{
-    Clipboard, CursorShape, Event, GraphicsBackend, Key, Modifiers, MouseButton, Point, Popup,
-    PopupSide, Rect, Size, Tooltip, Ui,
+    Clipboard, CursorShape, DialogRequest, Event, GraphicsBackend, Key, Modifiers, MouseButton,
+    Point, Popup, PopupSide, Rect, Size, Tooltip, Ui,
 };
 use winit::{
     application::ApplicationHandler,
@@ -294,6 +294,8 @@ where
         tooltip_due: None,
         tooltips_unsupported: false,
         menus: Vec::new(),
+        dialogs: Vec::new(),
+        in_dialog: false,
     };
     event_loop.run_app(Box::new(app))?;
     Ok(())
@@ -326,6 +328,57 @@ struct App<B, F> {
     /// The popup menus showing, each in its own window: the menu first, then
     /// each submenu after the menu that opened it.
     menus: Vec<MenuWindow<B>>,
+    /// The windows the program opened for dialogs, in the order opened.
+    dialogs: Vec<Surface<B>>,
+    /// Whether the handlers work on a dialog ([`App::with_dialog`]).
+    in_dialog: bool,
+}
+
+/// One window's state: its window, backend and Ui, and the input and popups
+/// of it. The host keeps one per window, and the [`App`] works on one at a
+/// time by swapping it in ([`App::with_dialog`]).
+struct Surface<B> {
+    window: Option<Arc<dyn Window>>,
+    backend: Option<B>,
+    ui: Option<Ui>,
+    min_size: Size,
+    cursor: Point,
+    cursor_shape: CursorShape,
+    modifiers: ModifiersState,
+    repeat_deadline: Option<std::time::Instant>,
+    tooltip: Option<TooltipWindow<B>>,
+    tooltip_due: Option<std::time::Instant>,
+    tooltips_unsupported: bool,
+    menus: Vec<MenuWindow<B>>,
+}
+
+impl<B> Surface<B> {
+    fn new() -> Self {
+        Self {
+            window: None,
+            backend: None,
+            ui: None,
+            min_size: Size::ZERO,
+            cursor: Point::ZERO,
+            cursor_shape: CursorShape::Default,
+            modifiers: ModifiersState::empty(),
+            repeat_deadline: None,
+            tooltip: None,
+            tooltip_due: None,
+            tooltips_unsupported: false,
+            menus: Vec::new(),
+        }
+    }
+
+    /// Whether `id` is this window, or one of its popups.
+    fn owns(&self, id: WindowId) -> bool {
+        self.window.as_ref().is_some_and(|window| window.id() == id)
+            || self
+                .tooltip
+                .as_ref()
+                .is_some_and(|tooltip| tooltip.window.id() == id)
+            || self.menus.iter().any(|menu| menu.window.id() == id)
+    }
 }
 
 /// A popup menu's window, and which menu it shows.
@@ -358,11 +411,31 @@ where
 
         let window: Arc<dyn Window> = Arc::from(event_loop.create_window(attributes)?);
         let mut backend = B::create(window.clone())?;
-        let scale = scale_of(window.as_ref());
+        let build = self.build.take();
+        let ui = self.new_ui(window.as_ref(), &mut backend, build);
+
+        self.min_size = ui.min_size();
+        set_min_size(window.as_ref(), self.min_size);
+
+        self.window = Some(window.clone());
+        self.backend = Some(backend);
+        self.ui = Some(ui);
+        window.request_redraw();
+        Ok(())
+    }
+
+    /// A Ui for `window`, set up the way the host sets up every window: the
+    /// clipboard, the icons, the desktop's look, and the widgets `build`
+    /// adds.
+    fn new_ui<G>(&self, window: &dyn Window, backend: &mut B, build: Option<G>) -> Ui
+    where
+        G: FnOnce(&Ui),
+    {
+        let scale = scale_of(window);
         backend.rasterizer().set_scale(scale);
 
         let ui = Ui::new();
-        ui.set_clipboard(Rc::new(SystemClipboard::for_window(window.as_ref())));
+        ui.set_clipboard(Rc::new(SystemClipboard::for_window(window)));
         ui.set_platform_name(self.platform_name);
         ui.set_painter_name(backend.name());
         ui.set_size(logical_size(window.surface_size(), scale));
@@ -378,18 +451,135 @@ where
         if let Some(engine) = backend.rasterizer().text_engine() {
             ui.set_text_engine(engine);
         }
-        if let Some(build) = self.build.take() {
+        if let Some(build) = build {
             build(&ui);
         }
+        ui
+    }
 
-        self.min_size = ui.min_size();
-        set_min_size(window.as_ref(), self.min_size);
-
-        self.window = Some(window.clone());
-        self.backend = Some(backend);
-        self.ui = Some(ui);
+    /// Opens a window the Ui asked for ([`Ui::open_window`]): its own Ui and
+    /// backend. Without a size, the window is as large as its widgets need.
+    fn open_dialog(
+        &self,
+        event_loop: &dyn ActiveEventLoop,
+        request: DialogRequest,
+    ) -> Result<Surface<B>, Box<dyn Error>> {
+        let fitted = request.size.is_empty();
+        let size = if fitted {
+            Size::new(320.0, 120.0)
+        } else {
+            request.size
+        };
+        let attributes = WindowAttributes::default()
+            .with_title(request.title)
+            .with_surface_size(LogicalSize::new(size.width as f64, size.height as f64))
+            // Resizable even when fitted: winit pins a window that is not
+            // resizable to its creation size, and a larger minimum then fails.
+            .with_resizable(true);
+        let window: Arc<dyn Window> = Arc::from(event_loop.create_window(attributes)?);
+        let mut backend = B::create(window.clone())?;
+        let ui = self.new_ui(window.as_ref(), &mut backend, Some(request.build));
+        if fitted {
+            let needed = ui.min_size();
+            let _ = window.request_surface_size(
+                LogicalSize::new(needed.width as f64, needed.height as f64).into(),
+            );
+            ui.set_size(needed);
+        }
+        let min_size = ui.min_size();
+        set_min_size(window.as_ref(), min_size);
         window.request_redraw();
-        Ok(())
+
+        let mut surface = Surface::new();
+        surface.window = Some(window);
+        surface.backend = Some(backend);
+        surface.ui = Some(ui);
+        surface.min_size = min_size;
+        Ok(surface)
+    }
+
+    /// Makes the surface the one the handlers work on, and puts the previous
+    /// one in its place: swapping twice restores both.
+    fn swap_surface(&mut self, surface: &mut Surface<B>) {
+        std::mem::swap(&mut self.window, &mut surface.window);
+        std::mem::swap(&mut self.backend, &mut surface.backend);
+        std::mem::swap(&mut self.ui, &mut surface.ui);
+        std::mem::swap(&mut self.min_size, &mut surface.min_size);
+        std::mem::swap(&mut self.cursor, &mut surface.cursor);
+        std::mem::swap(&mut self.cursor_shape, &mut surface.cursor_shape);
+        std::mem::swap(&mut self.modifiers, &mut surface.modifiers);
+        std::mem::swap(&mut self.repeat_deadline, &mut surface.repeat_deadline);
+        std::mem::swap(&mut self.tooltip, &mut surface.tooltip);
+        std::mem::swap(&mut self.tooltip_due, &mut surface.tooltip_due);
+        std::mem::swap(
+            &mut self.tooltips_unsupported,
+            &mut surface.tooltips_unsupported,
+        );
+        std::mem::swap(&mut self.menus, &mut surface.menus);
+    }
+
+    /// Runs `f` with dialog `index` as the window the handlers work on.
+    fn with_dialog<R>(&mut self, index: usize, f: impl FnOnce(&mut Self) -> R) -> R {
+        let mut dialog = self.dialogs.remove(index);
+        self.swap_surface(&mut dialog);
+        let outer = std::mem::replace(&mut self.in_dialog, true);
+        let result = f(self);
+        self.in_dialog = outer;
+        self.swap_surface(&mut dialog);
+        self.dialogs.insert(index, dialog);
+        result
+    }
+
+    /// The window's timers, redraws, cursor and popups, after the events.
+    /// Returns when it next needs a wake-up.
+    fn service(&mut self, event_loop: &dyn ActiveEventLoop) -> Option<std::time::Instant> {
+        let now = self.ui.as_ref()?.now();
+        let next = self.ui.as_ref()?.process_timers(now);
+        if let (Some(deadline), Some(window)) = (self.repeat_deadline, &self.window)
+            && deadline <= now
+        {
+            // The redraw processes auto-repeat, and sets the next deadline.
+            self.repeat_deadline = None;
+            window.request_redraw();
+        }
+        self.request_redraw_if_dirty();
+        self.update_cursor_shape();
+        self.sync_tooltip(event_loop);
+        self.sync_menu(event_loop);
+        [next, self.repeat_deadline, self.tooltip_due]
+            .into_iter()
+            .flatten()
+            .min()
+    }
+
+    /// Hands an event to the window it is for: its tooltip or menu, or the
+    /// window itself.
+    fn route(&mut self, event_loop: &dyn ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
+        if self
+            .tooltip
+            .as_ref()
+            .is_some_and(|shown| shown.window.id() == window_id)
+        {
+            self.handle_tooltip_event(event);
+            return;
+        }
+        if let Some(index) = self
+            .menus
+            .iter()
+            .position(|menu| menu.window.id() == window_id)
+        {
+            self.handle_menu_event(index, event);
+            return;
+        }
+        // Late events of a tooltip or menu window already closed.
+        if self
+            .window
+            .as_ref()
+            .is_some_and(|window| window.id() != window_id)
+        {
+            return;
+        }
+        self.handle_window_event(event_loop, event);
     }
 
     fn request_redraw_if_dirty(&self) {
@@ -595,7 +785,13 @@ where
         };
 
         match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::CloseRequested => {
+                if self.in_dialog {
+                    ui.user_close();
+                } else {
+                    event_loop.exit();
+                }
+            }
             WindowEvent::Moved(_) => {
                 ui.hide_tooltip();
                 ui.close_menu();
@@ -937,30 +1133,46 @@ where
     /// Runs due timers and asks for the redraw auto-repeat wants, once the
     /// pending events are handled; then sleeps until the next of them.
     fn about_to_wait(&mut self, event_loop: &dyn ActiveEventLoop) {
-        let Some(ui) = &self.ui else {
-            return;
-        };
-        if ui.take_close_request() {
+        if self.ui.as_ref().is_some_and(|ui| ui.take_close_request()) {
             event_loop.exit();
             return;
         }
-        let now = ui.now();
-        let next = ui.process_timers(now);
-        if let (Some(deadline), Some(window)) = (self.repeat_deadline, &self.window)
-            && deadline <= now
-        {
-            // The redraw processes auto-repeat, and sets the next deadline.
-            self.repeat_deadline = None;
-            window.request_redraw();
+        let mut wake = Vec::new();
+        // Each dialog: closed when its Ui asks, else serviced, and the windows
+        // its Ui asked for collected.
+        let mut requests = Vec::new();
+        let mut closed = Vec::new();
+        for index in 0..self.dialogs.len() {
+            let (done, asked, next) = self.with_dialog(index, |app| {
+                let Some(ui) = &app.ui else {
+                    return (true, Vec::new(), None);
+                };
+                if ui.take_close_request() {
+                    return (true, Vec::new(), None);
+                }
+                let asked = ui.take_window_requests();
+                (false, asked, app.service(event_loop))
+            });
+            requests.extend(asked);
+            if done {
+                closed.push(index);
+            }
+            wake.extend(next);
         }
-        self.request_redraw_if_dirty();
-        self.update_cursor_shape();
-        self.sync_tooltip(event_loop);
-        self.sync_menu(event_loop);
-        let wake = [next, self.repeat_deadline, self.tooltip_due]
-            .into_iter()
-            .flatten()
-            .min();
+        for index in closed.into_iter().rev() {
+            self.dialogs.remove(index);
+        }
+        if let Some(ui) = &self.ui {
+            requests.extend(ui.take_window_requests());
+        }
+        for request in requests {
+            match self.open_dialog(event_loop, request) {
+                Ok(dialog) => self.dialogs.push(dialog),
+                Err(error) => eprintln!("svision: cannot open a window: {error}"),
+            }
+        }
+        wake.extend(self.service(event_loop));
+        let wake = wake.into_iter().min();
         event_loop.set_control_flow(match wake {
             Some(deadline) => ControlFlow::WaitUntil(deadline),
             None => ControlFlow::Wait,
@@ -973,32 +1185,34 @@ where
         window_id: WindowId,
         event: WindowEvent,
     ) {
-        if self
-            .tooltip
-            .as_ref()
-            .is_some_and(|shown| shown.window.id() == window_id)
-        {
-            self.handle_tooltip_event(event);
-            return;
-        }
         if let Some(index) = self
-            .menus
+            .dialogs
             .iter()
-            .position(|menu| menu.window.id() == window_id)
+            .position(|dialog| dialog.owns(window_id))
         {
-            self.handle_menu_event(index, event);
+            self.with_dialog(index, |app| app.route(event_loop, window_id, event));
             return;
         }
-        // Late events of a tooltip or menu window already closed.
-        if self
-            .window
-            .as_ref()
-            .is_some_and(|window| window.id() != window_id)
-        {
+        // While a dialog is open, the main window takes no input.
+        if !self.dialogs.is_empty() && is_input(&event) {
             return;
         }
-        self.handle_window_event(event_loop, event);
+        self.route(event_loop, window_id, event);
     }
+}
+
+/// The events the user makes: a window a dialog covers takes none of them.
+fn is_input(event: &WindowEvent) -> bool {
+    matches!(
+        event,
+        WindowEvent::PointerMoved { .. }
+            | WindowEvent::PointerLeft { .. }
+            | WindowEvent::PointerButton { .. }
+            | WindowEvent::MouseWheel { .. }
+            | WindowEvent::ModifiersChanged(_)
+            | WindowEvent::KeyboardInput { .. }
+            | WindowEvent::Ime(_)
+    )
 }
 
 /// A tooltip: a popup of `parent`, placed by the system below `anchor` (in
