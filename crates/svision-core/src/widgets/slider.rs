@@ -161,6 +161,12 @@ impl Slider {
     }
 
     /// The value under `point`, for a slider laid out in `bounds`.
+    /// One step of the keys and the wheel: a twentieth of the range.
+    fn step(&self) -> f32 {
+        let span = self.max - self.min;
+        if span > 0.0 { span / 20.0 } else { 1.0 }
+    }
+
     fn value_at(&self, point: Point, bounds: Rect, ctx: &EventCtx) -> f32 {
         let handle = ctx.theme().slider_metrics().handle_length;
         let (start, length, pos) = if self.horizontal_axis() {
@@ -282,9 +288,20 @@ impl Widget for Slider {
                 ctx.invalidate();
                 true
             }
+            // The wheel, and a touchpad's two-finger scroll: up (or right)
+            // increases, one step per event, as the arrow keys do.
+            Event::MouseWheel {
+                position,
+                delta_x,
+                delta_y,
+            } if ctx.bounds.contains(*position) && (*delta_y != 0.0 || *delta_x != 0.0) => {
+                let turn = if *delta_y != 0.0 { *delta_y } else { *delta_x };
+                let value = self.value + turn.signum() * self.step();
+                self.change_to(value, ctx);
+                true
+            }
             Event::KeyDown { key, .. } if ctx.state.focused => {
-                let span = self.max - self.min;
-                let step = if span > 0.0 { span / 20.0 } else { 1.0 };
+                let step = self.step();
                 let value = match key {
                     Key::Left | Key::Down => self.value - step,
                     Key::Right | Key::Up => self.value + step,
