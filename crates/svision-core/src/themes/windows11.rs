@@ -116,6 +116,10 @@ impl Windows11Theme {
 }
 
 impl Theme for Windows11Theme {
+    fn list_item_height(&self) -> f32 {
+        32.0
+    }
+
     fn font_size(&self) -> f32 {
         self.base().font_size
     }

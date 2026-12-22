@@ -226,6 +226,10 @@ fn thin_edge(rasterizer: &mut dyn TextRasterizer, rect: Rect, light: Color, dark
 }
 
 impl Theme for Windows95Theme {
+    fn list_item_height(&self) -> f32 {
+        20.0
+    }
+
     fn font_size(&self) -> f32 {
         self.base().font_size
     }

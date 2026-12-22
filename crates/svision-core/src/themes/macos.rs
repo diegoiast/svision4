@@ -97,6 +97,10 @@ impl MacOSTheme {
 }
 
 impl Theme for MacOSTheme {
+    fn list_item_height(&self) -> f32 {
+        24.0
+    }
+
     fn font_size(&self) -> f32 {
         self.base().font_size
     }

@@ -10,9 +10,10 @@ use crate::{
     widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
 };
 
-// FIXME: hardcoded values need to be on the theme
-const ITEM_HEIGHT: f32 = 16.0;
-const DEFAULT_HEIGHT: f32 = 60.0;
+/// The rows a list asks for when it is not given a height.
+const DEFAULT_ROWS: f32 = 4.0;
+/// A row's height before the theme says (see [`Theme::list_item_height`]).
+const DEFAULT_ITEM_HEIGHT: f32 = 32.0;
 /// How far a notch of the wheel scrolls.
 const WHEEL_STEP: f32 = 24.0;
 
@@ -25,6 +26,9 @@ pub struct ListView {
     filter: String,
     visible: Vec<usize>,
     selected: Option<usize>,
+    /// The theme's [`list_item_height`](crate::Theme::list_item_height), in
+    /// `measure` and `arrange`.
+    item_height: f32,
     hovered: Option<usize>,
     min_width: f32,
     alternating: bool,
@@ -62,6 +66,7 @@ impl ListView {
             filter: String::new(),
             visible: Vec::new(),
             selected: None,
+            item_height: DEFAULT_ITEM_HEIGHT,
             hovered: None,
             min_width: 160.0,
             alternating: false,
@@ -204,17 +209,22 @@ impl ListView {
         self.scroller.auto_repeat_tick(ctx, now)
     }
 
+    /// The height of a list given none: a few rows.
+    fn default_height(&self) -> f32 {
+        self.item_height * DEFAULT_ROWS
+    }
+
     fn content_height(&self) -> f32 {
-        self.visible.len() as f32 * ITEM_HEIGHT
+        self.visible.len() as f32 * self.item_height
     }
 
     fn item_rect(&self, index: usize) -> Rect {
         let viewport = self.scroller.viewport();
         Rect::new(
             viewport.x,
-            viewport.y + index as f32 * ITEM_HEIGHT - self.scroll_offset(),
+            viewport.y + index as f32 * self.item_height - self.scroll_offset(),
             viewport.width,
-            ITEM_HEIGHT,
+            self.item_height,
         )
     }
 
@@ -224,18 +234,18 @@ impl ListView {
             return None;
         }
         let index =
-            ((position.y - viewport.y + self.scroll_offset()) / ITEM_HEIGHT).floor() as usize;
+            ((position.y - viewport.y + self.scroll_offset()) / self.item_height).floor() as usize;
         (index < self.visible.len()).then_some(index)
     }
 
     fn scroll_to(&mut self, index: usize) {
-        let item = Rect::new(0.0, index as f32 * ITEM_HEIGHT, 0.0, ITEM_HEIGHT);
+        let item = Rect::new(0.0, index as f32 * self.item_height, 0.0, self.item_height);
         self.scroller.scroll_into_view(item);
     }
 
     /// How many items a page holds.
     fn page(&self) -> usize {
-        (self.scroller.viewport().height / ITEM_HEIGHT).max(1.0) as usize
+        (self.scroller.viewport().height / self.item_height).max(1.0) as usize
     }
 
     fn select(&mut self, index: usize, ctx: &mut EventCtx) {
@@ -267,6 +277,7 @@ impl Widget for ListView {
 
     fn min_size(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         let theme = ctx.theme();
+        self.item_height = theme.list_item_height();
         let font = crate::FontSpec::new(theme.font_size());
         let mut max_text_width = 0.0f32;
         for index in &self.visible {
@@ -275,11 +286,12 @@ impl Widget for ListView {
         }
         Size::new(
             (max_text_width + 24.0 + theme.scrollbar_thickness()).max(self.min_width),
-            ITEM_HEIGHT,
+            self.item_height,
         )
     }
 
     fn arrange(&mut self, ctx: &mut ArrangeCtx, bounds: Rect) {
+        self.item_height = ctx.theme().list_item_height();
         let thickness = ctx.theme().scrollbar_thickness();
         self.scroller.set_scrollbar_thickness(thickness);
         self.scroller.arrange(bounds);
@@ -291,6 +303,7 @@ impl Widget for ListView {
 
     fn measure(&mut self, ctx: &mut MeasureCtx, available: Size) -> Size {
         let theme = ctx.theme();
+        self.item_height = theme.list_item_height();
         let font = crate::FontSpec::new(theme.font_size());
         let mut max_text_width: f32 = 0.0;
         for index in &self.visible {
@@ -301,7 +314,7 @@ impl Widget for ListView {
         let viewport_height = if available.height.is_finite() && available.height > 0.0 {
             available.height
         } else {
-            DEFAULT_HEIGHT
+            self.default_height()
         };
 
         let content_height = self.content_height();
@@ -320,7 +333,7 @@ impl Widget for ListView {
         let height = if available.height.is_finite() {
             available.height
         } else {
-            content_height.clamp(ITEM_HEIGHT, DEFAULT_HEIGHT)
+            content_height.clamp(self.item_height, self.default_height())
         };
         Size::new(width, height)
     }
@@ -340,8 +353,8 @@ impl Widget for ListView {
         let viewport = self.scroller.viewport();
         ctx.rasterizer.push_clip(viewport);
 
-        let first = (self.scroll_offset() / ITEM_HEIGHT).floor() as usize;
-        let last = (((self.scroll_offset() + viewport.height) / ITEM_HEIGHT).ceil() as usize)
+        let first = (self.scroll_offset() / self.item_height).floor() as usize;
+        let last = (((self.scroll_offset() + viewport.height) / self.item_height).ceil() as usize)
             .min(self.visible.len());
         let font = crate::FontSpec::new(theme.font_size());
         for index in first..last {

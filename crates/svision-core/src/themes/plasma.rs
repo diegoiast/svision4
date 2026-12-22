@@ -111,6 +111,10 @@ const MENU_ITEM_MARGIN: Size = Size::new(1.5, 1.0);
 const MENU_RADIUS: f32 = 3.0;
 
 impl Theme for PlasmaTheme {
+    fn list_item_height(&self) -> f32 {
+        28.0
+    }
+
     fn font_size(&self) -> f32 {
         self.base().font_size
     }

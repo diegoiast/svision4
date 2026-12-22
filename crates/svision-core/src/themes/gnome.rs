@@ -94,6 +94,10 @@ impl GnomeTheme {
 }
 
 impl Theme for GnomeTheme {
+    fn list_item_height(&self) -> f32 {
+        36.0
+    }
+
     fn font_size(&self) -> f32 {
         self.base().font_size
     }

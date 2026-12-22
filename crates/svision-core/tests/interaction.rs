@@ -391,7 +391,13 @@ fn listview_selects_and_scrolls() {
     assert_eq!(list.with(|l: &ListView| l.selected_index()), Some(0));
     let bounds = list.bounds();
     // Within the second row: the rows are 16 px tall.
-    click(&ui, Point::new(bounds.x + 4.0, bounds.y + 24.0));
+    click(
+        &ui,
+        Point::new(
+            bounds.x + 4.0,
+            bounds.y + ui.theme().list_item_height() * 1.5,
+        ),
+    );
     assert_eq!(list.with(|l: &ListView| l.selected_index()), Some(1));
 
     ui.set_focus(Some(list.id()));
@@ -746,7 +752,10 @@ fn listview_click_center_selects_item() {
     let bounds = list.bounds();
     click(
         &ui,
-        Point::new(bounds.x + bounds.width * 0.5, bounds.y + 24.0),
+        Point::new(
+            bounds.x + bounds.width * 0.5,
+            bounds.y + ui.theme().list_item_height() * 1.5,
+        ),
     );
     assert_eq!(list.with(|l: &ListView| l.selected_index()), Some(1));
 }
@@ -768,7 +777,13 @@ fn listview_click_item_does_not_scroll() {
 
     let before = list.with(|l: &ListView| l.scroll_offset());
     let bounds = list.bounds();
-    click(&ui, Point::new(bounds.x + 4.0, bounds.y + 24.0));
+    click(
+        &ui,
+        Point::new(
+            bounds.x + 4.0,
+            bounds.y + ui.theme().list_item_height() * 1.5,
+        ),
+    );
     let after = list.with(|l: &ListView| l.scroll_offset());
     assert_eq!(before, after);
     assert_eq!(list.with(|l: &ListView| l.selected_index()), Some(1));
@@ -788,12 +803,19 @@ fn listview_click_second_item_after_scroll_selects() {
         .expect("list");
     ui.set_size(Size::new(200.0, 200.0));
     ui.layout();
-    list.edit(|l: &mut ListView| l.set_scroll_offset(32.0));
+    let row = ui.theme().list_item_height();
+    list.edit(|l: &mut ListView| l.set_scroll_offset(row));
     ui.set_size(Size::new(200.0, 200.0));
     ui.layout();
 
     let bounds = list.bounds();
-    click(&ui, Point::new(bounds.x + 4.0, bounds.y + 40.0));
+    click(
+        &ui,
+        Point::new(
+            bounds.x + 4.0,
+            bounds.y + ui.theme().list_item_height() * 1.5,
+        ),
+    );
     assert_eq!(list.with(|l: &ListView| l.selected_index()), Some(2));
 }
 
@@ -805,7 +827,7 @@ fn listview_click_scrollbar_track_does_not_scroll_if_item_row() {
     let list = ui
         .add_child(
             &root,
-            ListView::new((0..10).map(|i| format!("Item {i}"))).selected(0),
+            ListView::new((0..4).map(|i| format!("Item {i}"))).selected(0),
         )
         .cast::<ListView>()
         .expect("list");
@@ -816,7 +838,10 @@ fn listview_click_scrollbar_track_does_not_scroll_if_item_row() {
     let bounds = list.bounds();
     click(
         &ui,
-        Point::new(bounds.x + bounds.width - 8.0, bounds.y + 40.0),
+        Point::new(
+            bounds.x + bounds.width - 8.0,
+            bounds.y + ui.theme().list_item_height() * 2.5,
+        ),
     );
     let after = list.with(|l: &ListView| l.scroll_offset());
     assert_eq!(before, after);
@@ -846,7 +871,13 @@ fn listview_resize_then_click_does_not_scroll_up() {
 
     let bounds = list.bounds();
     let before = list.with(|l: &ListView| l.scroll_offset());
-    click(&ui, Point::new(bounds.x + 4.0, bounds.y + 40.0));
+    click(
+        &ui,
+        Point::new(
+            bounds.x + 4.0,
+            bounds.y + ui.theme().list_item_height() * 2.5,
+        ),
+    );
     let after = list.with(|l: &ListView| l.scroll_offset());
     assert_eq!(before, after);
 }

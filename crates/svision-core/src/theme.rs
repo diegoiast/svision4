@@ -1687,6 +1687,12 @@ pub trait Theme {
         rasterizer.stroke_rect(rect, self.menu_border(), 1.0);
     }
 
+    /// A list view's row height, in logical pixels: the text's line and
+    /// the room around it.
+    fn list_item_height(&self) -> f32 {
+        32.0
+    }
+
     /// A combo box's list's background ([`MenuKind::List`](crate::MenuKind)):
     /// a menu's by default.
     fn list_background(&self) -> Color {

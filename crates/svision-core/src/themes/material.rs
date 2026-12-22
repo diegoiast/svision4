@@ -110,6 +110,10 @@ impl MaterialTheme {
 }
 
 impl Theme for MaterialTheme {
+    fn list_item_height(&self) -> f32 {
+        40.0
+    }
+
     fn font_size(&self) -> f32 {
         self.base().font_size
     }
