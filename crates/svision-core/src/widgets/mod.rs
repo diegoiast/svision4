@@ -24,6 +24,7 @@ mod tabbar;
 mod tableview;
 mod tabwidget;
 pub mod toolbar;
+mod treeview;
 
 pub use button::Button;
 pub type HBoxLayout = Row;
@@ -53,6 +54,7 @@ pub use statusbar::{
 pub use tabbar::{TAB_HEIGHT, TabBar};
 pub use tableview::{SortMode, TableView};
 pub use tabwidget::TabWidget;
+pub use treeview::TreeView;
 
 /// The built-in widgets, for Export to JSON ([`crate::json`]).
 pub(crate) fn register_json(loader: &mut crate::json::WidgetLoader) {

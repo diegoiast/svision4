@@ -54,6 +54,7 @@ mod theme;
 pub mod themes;
 pub mod time;
 pub mod tooltip;
+pub mod tree_model;
 mod ui;
 mod undo;
 mod widget;
@@ -90,8 +91,9 @@ pub use theme::{
     MenuMetrics, MnemonicDisplay, Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics,
     SliderSpec, SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose,
     TabOrientation, TabSpec, TableCellSpec, TableHeaderSpec, TableRowSpec, Theme, ToolBarMetrics,
-    TooltipSpec, button_label_rect, draw_button, draw_check_mark, draw_menu_item_text,
-    draw_status_texts, draw_text_with_mnemonic, slider_groove_rect, slider_handle_rect,
+    TooltipSpec, TreeMetrics, TreeRowSpec, button_label_rect, draw_button, draw_check_mark,
+    draw_menu_item_text, draw_status_texts, draw_text_with_mnemonic, slider_groove_rect,
+    slider_handle_rect,
 };
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;
@@ -102,6 +104,7 @@ pub use themes::windows95::Windows95Theme;
 pub use themes::{DEFAULT_FONT_SIZE, Style};
 pub use time::{Clock, Duration, Instant, ManualClock, SystemClock};
 pub use tooltip::Tooltip;
+pub use tree_model::{NodeId, StandardTreeModel, TreeModel};
 pub use ui::{DialogRequest, IconFinder, TimerId, TypedWidgetHandle, Ui, WidgetHandle, WidgetId};
 pub use undo::{UndoCommand, UndoStack};
 pub use widget::{
@@ -114,7 +117,7 @@ pub use widgets::{
     ImageView, Input, Label, ListView, MenuBar, Orientation, ProgressBar, PulseEffect, RadioButton,
     RadioButtonGroup, Row, ScrollBar, Slider, Spacer, SpinBox, SpinnerEffect, Stack, StatusBar,
     StatusSection, TAB_HEIGHT, TabBar, TabWidget, TableView, TextAlign, TextEffect, ToolBar,
-    ToolButton, ToolSeparator, VBoxLayout, ValidationMode, Zoom, checkbox, radiobutton,
+    ToolButton, ToolSeparator, TreeView, VBoxLayout, ValidationMode, Zoom, checkbox, radiobutton,
 };
 
 /// Implements the `Any` escape hatches required by [`Widget`].
@@ -150,9 +153,9 @@ pub mod prelude {
         StandardAction, StandardTableModel, StatusBar, StatusSection, Step, Style, Submenu,
         TAB_HEIGHT, TabBar, TabOrientation, TabWidget, TableModel, TableView, TextAlign,
         TextEffect, TextEngine, TextKeyBindings, TextOrientation, TextRasterizer, Theme, TimerId,
-        ToolBar, ToolButton, ToolSeparator, TypedWidgetHandle, Ui, UndoCommand, UndoStack,
-        VBoxLayout, ValidationMode, Widget, WidgetHandle, WidgetId, WidgetState, WidgetWrapper,
-        Windows11Theme, Windows95Theme, WordStop, Zoom, checkbox, impl_widget_any, radiobutton,
-        themes,
+        ToolBar, ToolButton, ToolSeparator, TreeModel, TreeView, TypedWidgetHandle, Ui,
+        UndoCommand, UndoStack, VBoxLayout, ValidationMode, Widget, WidgetHandle, WidgetId,
+        WidgetState, WidgetWrapper, Windows11Theme, Windows95Theme, WordStop, Zoom, checkbox,
+        impl_widget_any, radiobutton, themes,
     };
 }

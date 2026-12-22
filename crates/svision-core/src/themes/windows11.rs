@@ -8,7 +8,7 @@ use crate::{
     text::TextRasterizer,
     theme::{
         BaseTheme, FrameKind, Orientation, Palette, RadioButtonSpec, ScrollBarSpec, Theme,
-        draw_dotted_rect, draw_scroll_arrow,
+        draw_dotted_rect, draw_filled_expander, draw_scroll_arrow,
     },
 };
 
@@ -116,6 +116,26 @@ impl Windows11Theme {
 }
 
 impl Theme for Windows11Theme {
+    fn draw_tree_expander(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        centre: Point,
+        expanded: bool,
+        color: Color,
+    ) {
+        draw_filled_expander(
+            rasterizer,
+            centre,
+            self.tree_metrics().expander_size,
+            expanded,
+            color,
+        );
+    }
+
+    fn tree_expander_reach(&self) -> f32 {
+        self.tree_metrics().expander_size * 0.25
+    }
+
     fn list_item_height(&self) -> f32 {
         32.0
     }

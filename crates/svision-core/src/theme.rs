@@ -877,6 +877,74 @@ pub struct TabSpec<'a> {
     pub close: Option<TabClose>,
 }
 
+/// A tree view's sizes, from [`Theme::tree_metrics`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TreeMetrics {
+    /// The rows a tree is given when it is not given a height.
+    pub default_rows: f32,
+    /// From the left edge of the tree to the first level's expander.
+    pub inset: f32,
+    /// How far each level is indented; an expander fills the first part of
+    /// its level, and the text follows it.
+    pub indent: f32,
+    /// The size of an expander's chevron.
+    pub expander_size: f32,
+    /// The narrowest a tree gets.
+    pub min_width: f32,
+    /// How far a notch of the wheel scrolls.
+    pub wheel_step: f32,
+    /// The width of the connecting lines and of the frame.
+    pub line_width: f32,
+    /// The width of the chevron's strokes.
+    pub chevron_width: f32,
+    /// From a level's connector stub to the icon or text.
+    pub text_gap: f32,
+    /// The side of a row's icon.
+    pub icon_size: f32,
+    /// From a row's icon to its text.
+    pub icon_gap: f32,
+}
+
+impl Default for TreeMetrics {
+    fn default() -> Self {
+        Self {
+            default_rows: 4.0,
+            inset: 4.0,
+            indent: 16.0,
+            expander_size: 8.0,
+            min_width: 160.0,
+            wheel_step: 24.0,
+            line_width: 1.0,
+            chevron_width: 1.5,
+            text_gap: 4.0,
+            icon_size: 16.0,
+            icon_gap: 4.0,
+        }
+    }
+}
+
+/// One row of a tree view, from [`Theme::draw_tree_row`].
+#[derive(Clone, Debug)]
+pub struct TreeRowSpec<'a> {
+    pub text: &'a str,
+    pub index: usize,
+    /// How many levels the row is below the top.
+    pub depth: usize,
+    /// `None` for a leaf; for a branch, whether it is open.
+    pub expander: Option<bool>,
+    /// For each level above this row, whether a line runs down it through
+    /// this row (the level's node has a later sibling).
+    pub guides: &'a [bool],
+    /// Whether this row's own level has a later sibling below it.
+    pub sibling_below: bool,
+    /// The row's icon, if its node has one (loaded by the view at its
+    /// [`TreeMetrics::icon_size`]).
+    pub icon: Option<Icon<'a>>,
+    pub selected: bool,
+    pub alternating: bool,
+    pub font: FontSpec,
+}
+
 /// A table's sizes, from [`Theme::table_metrics`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TableMetrics {
@@ -2371,6 +2439,152 @@ pub trait Theme {
         rasterizer.fill_round_rect(Rect::new(rect.x, rect.y, width, rect.height), radius, fill);
     }
 
+    /// Draws a tree row: the lines that join the levels, its expander as a
+    /// chevron (`>` shut, `v` open), its icon, and its text.
+    fn draw_tree_row(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &TreeRowSpec<'_>,
+    ) {
+        let metrics = self.tree_metrics();
+        let line = metrics.line_width;
+        let background = if spec.selected {
+            self.accent()
+        } else if spec.alternating && spec.index % 2 == 1 {
+            self.surface_pressed()
+        } else {
+            self.surface()
+        };
+        // The whole row takes the background, so no edge of the list shows
+        // through; a selected row has no outline.
+        rasterizer.fill_rect(rect, background);
+
+        // Each level's column is centred in its indent; the connectors run
+        // through the middle of it.
+        let column = |level: usize| {
+            rect.x + metrics.inset + level as f32 * metrics.indent + metrics.indent * 0.5
+        };
+        let connector = self.border();
+        let middle = rect.y + rect.height * 0.5;
+        let mut vertical = |x: f32, from: f32, to: f32| {
+            rasterizer.draw_line(Point::new(x, from), Point::new(x, to), connector, line);
+        };
+        for (level, &continues) in spec.guides.iter().enumerate() {
+            if continues {
+                vertical(column(level), rect.y, rect.bottom());
+            }
+        }
+        // A row below its parent joins it from above, so its line starts at
+        // the top; a row with a later sibling runs the whole height.
+        let own = column(spec.depth);
+        if spec.sibling_below {
+            vertical(own, rect.y, rect.bottom());
+        } else if spec.depth > 0 {
+            vertical(own, rect.y, middle);
+        }
+
+        // The stub starts at the expander's reach, so it does not run into it.
+        let stub_start = if spec.expander.is_some() {
+            own + self.tree_expander_reach()
+        } else {
+            own
+        };
+        let stub_end = own + metrics.indent * 0.5;
+        rasterizer.draw_line(
+            Point::new(stub_start, middle),
+            Point::new(stub_end, middle),
+            connector,
+            line,
+        );
+
+        if let Some(expanded) = spec.expander {
+            let colour = if spec.selected {
+                self.accent_text()
+            } else {
+                self.text()
+            };
+            self.draw_tree_expander(rasterizer, Point::new(own, middle), expanded, colour);
+        }
+
+        // The icon, if the row has one, sits after the stub and before the text.
+        let mut text_x = stub_end + metrics.text_gap;
+        if let Some(icon) = spec.icon {
+            let size = metrics.icon_size;
+            let dest = Rect::new(text_x, rect.y + (rect.height - size) * 0.5, size, size);
+            rasterizer.draw_image(icon.image, dest, ImageFilter::Pixelated);
+            text_x += size + metrics.icon_gap;
+        }
+
+        let text_color = if spec.selected {
+            self.accent_text()
+        } else {
+            self.text()
+        };
+        let text_y = rect.y + (rect.height - spec.font.size * 1.25) * 0.5;
+        rasterizer.draw_text(
+            spec.text,
+            Point::new(text_x, text_y),
+            &spec.font,
+            text_color,
+        );
+    }
+
+    /// Draws a tree row's expander centred on `centre`: `expanded` for an
+    /// open branch, shut otherwise. The default is a chevron (`v` open, `>`
+    /// shut) with its ends on the lines above and below.
+    fn draw_tree_expander(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        centre: Point,
+        expanded: bool,
+        color: Color,
+    ) {
+        let metrics = self.tree_metrics();
+        let half = metrics.expander_size * 0.5;
+        let slope = metrics.expander_size * 0.3;
+        let width = metrics.chevron_width;
+        let (own, middle) = (centre.x, centre.y);
+        if expanded {
+            rasterizer.draw_line(
+                Point::new(own - half, middle - slope),
+                Point::new(own, middle + half),
+                color,
+                width,
+            );
+            rasterizer.draw_line(
+                Point::new(own, middle + half),
+                Point::new(own + half, middle - slope),
+                color,
+                width,
+            );
+        } else {
+            rasterizer.draw_line(
+                Point::new(own, middle - half),
+                Point::new(own + half, middle),
+                color,
+                width,
+            );
+            rasterizer.draw_line(
+                Point::new(own, middle + half),
+                Point::new(own + half, middle),
+                color,
+                width,
+            );
+        }
+    }
+
+    /// How far a tree expander reaches right of its level's centre when
+    /// shut: where the row's line stub starts.
+    fn tree_expander_reach(&self) -> f32 {
+        self.tree_metrics().expander_size * 0.5
+    }
+
+    /// A tree view's sizes ([`TreeMetrics`]).
+    fn tree_metrics(&self) -> TreeMetrics {
+        TreeMetrics::default()
+    }
+
     /// A table's sizes ([`TableMetrics`]).
     fn table_metrics(&self) -> TableMetrics {
         TableMetrics::default()
@@ -2916,6 +3130,58 @@ pub(crate) fn draw_scroll_arrow(
             Orientation::Horizontal => Rect::new(cx + along, cy - half, 1.0, 2.0 * half + 1.0),
         };
         painter.fill_rect(line, color);
+    }
+}
+
+/// Fills a filled expander, a triangle centred on `centre`: pointing down
+/// when `expanded`, else right. Used by the themes whose expanders are solid
+/// (GNOME and Windows 11).
+pub(crate) fn draw_filled_expander(
+    rasterizer: &mut dyn TextRasterizer,
+    centre: Point,
+    size: f32,
+    expanded: bool,
+    color: Color,
+) {
+    let (x, y) = (centre.x, centre.y);
+    let points = if expanded {
+        [
+            Point::new(x - size * 0.5, y - size * 0.25),
+            Point::new(x + size * 0.5, y - size * 0.25),
+            Point::new(x, y + size * 0.25),
+        ]
+    } else {
+        [
+            Point::new(x - size * 0.25, y - size * 0.5),
+            Point::new(x - size * 0.25, y + size * 0.5),
+            Point::new(x + size * 0.25, y),
+        ]
+    };
+    fill_triangle(rasterizer, points, color);
+}
+
+/// Fills the triangle `points` one whole pixel row at a time, so it stays
+/// crisp at any size.
+fn fill_triangle(rasterizer: &mut dyn TextRasterizer, points: [Point; 3], color: Color) {
+    let top = points.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
+    let bottom = points.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
+    let mut y = top.floor();
+    while y < bottom {
+        // Where the triangle's edges cross the middle of this row.
+        let sample = y + 0.5;
+        let mut crossings = Vec::with_capacity(2);
+        for i in 0..3 {
+            let (a, b) = (points[i], points[(i + 1) % 3]);
+            if (a.y <= sample && b.y > sample) || (b.y <= sample && a.y > sample) {
+                crossings.push(a.x + (sample - a.y) * (b.x - a.x) / (b.y - a.y));
+            }
+        }
+        if crossings.len() >= 2 {
+            let left = crossings.iter().copied().fold(f32::INFINITY, f32::min);
+            let right = crossings.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            rasterizer.fill_rect(Rect::new(left, y, right - left, 1.0), color);
+        }
+        y += 1.0;
     }
 }
 

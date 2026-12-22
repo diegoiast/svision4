@@ -8,7 +8,8 @@ use std::{
 
 use svision_backend_softbuffer::SoftbufferBackend;
 use svision_core::{
-    IconGrid, Item, MessageBox, MessageButtons, MessageIcon, StandardItemModel, icons, prelude::*,
+    IconGrid, Item, MessageBox, MessageButtons, MessageIcon, StandardItemModel, StandardTreeModel,
+    icons, prelude::*,
 };
 use svision_desktop::DesktopLook;
 use svision_winit::{WindowConfig, run};
@@ -144,6 +145,7 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
                 "Inputs",
                 "Lists",
                 "Table",
+                "Tree",
                 "Tab styles",
                 "Image",
                 "Icon Grid",
@@ -153,16 +155,17 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
             .orientation(TabOrientation::WestVertical)
             .movable(false)
             // The image view covers its page.
-            .draw_page_background(5, false)
+            .draw_page_background(6, false)
             .with_tab_tooltip(0, "Main: the window's own controls: buttons, a counter, and the theme and style choosers.")
             .with_tab_tooltip(1, "Inputs: text fields for a username and a password, with validation, a reveal button, and a numbers-only field.")
             .with_tab_tooltip(2, "Lists: combo boxes and other lists of choices.")
             .with_tab_tooltip(3, "Table: the songs with their album, year and duration. Click a header to sort; Enter activates a row. svision3's table.")
-            .with_tab_tooltip(4, "Tab styles: tab bars on the west, east and south edges, with coloured tabs. Some of them can be added and closed.")
-            .with_tab_tooltip(5, "Image: an image view of the picture named on the command line, or the demo picture. Its page is not filled with the background.")
-            .with_tab_tooltip(6, "Icon Grid: the items of a model in columns, with icons and labels: select, drag a rubber band, and activate them. Svision3's grid tab.")
-            .with_tab_tooltip(7, "Views: placeholders for views not built in svision4 yet: scroll area, splitter, HTML view, text editor, dock area and charts.")
-            .with_tab_tooltip(8, "Layout: placeholders for layouts and window parts not built yet: grid and form layouts, menus, toolbars, status bar, dialogs and the system tray.")
+            .with_tab_tooltip(4, "Tree: folders that open and shut, with their files. Click an arrow to open a folder; Enter activates the selected item. svision3's tree tab.")
+            .with_tab_tooltip(5, "Tab styles: tab bars on the west, east and south edges, with coloured tabs. Some of them can be added and closed.")
+            .with_tab_tooltip(6, "Image: an image view of the picture named on the command line, or the demo picture. Its page is not filled with the background.")
+            .with_tab_tooltip(7, "Icon Grid: the items of a model in columns, with icons and labels: select, drag a rubber band, and activate them. Svision3's grid tab.")
+            .with_tab_tooltip(8, "Views: placeholders for views not built in svision4 yet: scroll area, splitter, HTML view, text editor, dock area and charts.")
+            .with_tab_tooltip(9, "Layout: placeholders for layouts and window parts not built yet: grid and form layouts, menus, toolbars, status bar, dialogs and the system tray.")
             .trailing(CheckboxColumn::new(vec![
                 Checkbox::new("Layout debug").on_change(move |state, _ctx| {
                     let on = matches!(state, CheckState::Checked);
@@ -189,6 +192,7 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
     build_inputs_tab(ui, &tabs.handle());
     build_lists_tab(ui, &tabs.handle());
     build_table_tab(ui, &tabs.handle());
+    build_tree_tab(ui, &tabs.handle());
     build_tab_styles_tab(ui, &tabs.handle());
     build_image_tab(ui, &tabs.handle());
     build_icon_grid_tab(ui, &tabs.handle());
@@ -869,8 +873,6 @@ fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {
             list_for_input.edit(|lv: &mut ListView| lv.set_filter(input.text()));
         });
     });
-
-    placeholder(ui, &tab, "TreeView");
 }
 
 /// svision3's declarative demo's Table tab: the songs with their album, year
@@ -893,6 +895,54 @@ fn build_table_tab(ui: &Ui, tabs: &WidgetHandle) {
             .multi_select(true)
             .on_activate(|row| eprintln!("[demo] Table activated: row {row}"))
             .on_sort(|column, order| eprintln!("[demo] Table sorted: column {column}, {order:?}")),
+    );
+}
+
+/// svision3's declarative demo's Tree tab: the folders and files of svision3's
+/// tree model, with Documents and its Projects open. Enter reports the node.
+fn build_tree_tab(ui: &Ui, tabs: &WidgetHandle) {
+    let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
+    ui.add_child(
+        &tab,
+        Label::new("TreeView: click an arrow to open a folder, Enter to activate an item").muted(),
+    );
+    let model = Rc::new(StandardTreeModel::new());
+    let documents = model.add_root("Documents");
+    model.add_child(documents, "resume.pdf");
+    model.add_child(documents, "cover_letter.pdf");
+    let projects = model.add_child(documents, "Projects").expect("folder");
+    for name in ["svision", "toolkit", "web"] {
+        model.add_child(projects, name);
+    }
+    let music = model.add_root("Music");
+    let beatles = model.add_child(music, "Beatles").expect("folder");
+    for album in ["Abbey Road", "Revolver", "Sgt. Pepper's"] {
+        model.add_child(beatles, album);
+    }
+    model.add_child(music, "Pink Floyd");
+    model.add_child(music, "Queen");
+    let pictures = model.add_root("Pictures");
+    let y2024 = model.add_child(pictures, "2024").expect("folder");
+    model.add_child(y2024, "vacation.jpg");
+    model.add_child(y2024, "family.png");
+    for number in 1..=19 {
+        model.add_child(y2024, format!("cats {number}.png"));
+    }
+    model.add_child(pictures, "2025");
+    let downloads = model.add_root("Downloads");
+    model.add_child(downloads, "archive.tar.gz");
+    model.add_child(downloads, "installer.dmg");
+
+    let names = model.clone();
+    ui.add_child(
+        &tab,
+        TreeView::new(model)
+            .alternating(true)
+            .expanded(documents)
+            .expanded(projects)
+            .on_activate(move |node| {
+                eprintln!("[demo] Tree activated: {}", names.text(node));
+            }),
     );
 }
 

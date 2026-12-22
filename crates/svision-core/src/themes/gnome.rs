@@ -8,7 +8,7 @@ use crate::{
     text::TextRasterizer,
     theme::{
         BaseTheme, CheckboxSpec, FrameKind, Orientation, Palette, RadioButtonSpec, ScrollBarSpec,
-        SliderMetrics, TabOrientation, TabSpec, Theme, draw_dotted_rect,
+        SliderMetrics, TabOrientation, TabSpec, Theme, draw_dotted_rect, draw_filled_expander,
     },
 };
 
@@ -94,6 +94,26 @@ impl GnomeTheme {
 }
 
 impl Theme for GnomeTheme {
+    fn draw_tree_expander(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        centre: Point,
+        expanded: bool,
+        color: Color,
+    ) {
+        draw_filled_expander(
+            rasterizer,
+            centre,
+            self.tree_metrics().expander_size,
+            expanded,
+            color,
+        );
+    }
+
+    fn tree_expander_reach(&self) -> f32 {
+        self.tree_metrics().expander_size * 0.25
+    }
+
     fn list_item_height(&self) -> f32 {
         36.0
     }
