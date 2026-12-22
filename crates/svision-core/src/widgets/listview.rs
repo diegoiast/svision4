@@ -4,7 +4,7 @@
 use crate::json::{JsonObject, JsonRead, WidgetLoader, f32_to_json};
 use crate::time::Instant;
 use crate::{
-    Event, Key, MouseButton, Point, Rect, Scroller, Size, SizePolicy, SizePolicy2D,
+    Event, Key, MouseButton, Point, Rect, Scroller, Selection, Size, SizePolicy, SizePolicy2D,
     impl_widget_any,
     theme::{FrameKind, ListItemSpec},
     widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
@@ -25,7 +25,11 @@ pub struct ListView {
     items: Vec<String>,
     filter: String,
     visible: Vec<usize>,
-    selected: Option<usize>,
+    /// The selected rows, by their place among the visible ones. Its cursor
+    /// is the row the keys move and [`ListView::selected_index`] reports.
+    selection: Selection,
+    /// Whether several rows can be selected (Ctrl and Shift clicks, Ctrl+A).
+    multi: bool,
     /// The theme's [`list_item_height`](crate::Theme::list_item_height), in
     /// `measure` and `arrange`.
     item_height: f32,
@@ -65,7 +69,8 @@ impl ListView {
                 .collect(),
             filter: String::new(),
             visible: Vec::new(),
-            selected: None,
+            selection: Selection::new(),
+            multi: false,
             item_height: DEFAULT_ITEM_HEIGHT,
             hovered: None,
             min_width: 160.0,
@@ -131,20 +136,22 @@ impl ListView {
                 .map(|(index, _)| index)
                 .collect()
         };
-        if self
-            .selected
-            .is_some_and(|index| index >= self.visible.len())
-        {
-            self.selected = None;
-        }
+        self.selection.clamp(self.visible.len());
         self.scroller
             .set_content_size(Size::new(0.0, self.content_height()));
     }
 
     pub fn selected(mut self, index: usize) -> Self {
         if index < self.visible.len() {
-            self.selected = Some(index);
+            self.selection.select_only(index);
         }
+        self
+    }
+
+    /// Lets several rows be selected: Ctrl toggles a row, Shift selects the
+    /// rows from the last one chosen, and Ctrl+A selects all.
+    pub fn multi_select(mut self, enabled: bool) -> Self {
+        self.multi = enabled;
         self
     }
 
@@ -165,11 +172,20 @@ impl ListView {
         if index.is_some_and(|value| value >= self.visible.len()) {
             return;
         }
-        self.selected = index;
+        self.selection.clear();
+        if let Some(index) = index {
+            self.selection.select_only(index);
+        }
     }
 
+    /// The row the keys move: the last one chosen.
     pub fn selected_index(&self) -> Option<usize> {
-        self.selected
+        self.selection.cursor()
+    }
+
+    /// Every selected row, in order.
+    pub fn selected_indices(&self) -> Vec<usize> {
+        self.selection.indices().iter().copied().collect()
     }
 
     pub fn alternating(mut self, enabled: bool) -> Self {
@@ -270,13 +286,15 @@ impl ListView {
         (self.scroller.viewport().height / self.item_height).max(1.0) as usize
     }
 
-    fn select(&mut self, index: usize, ctx: &mut EventCtx) {
-        if index >= self.visible.len() {
+    /// Changes the selection with `change`; if it moved, reports the cursor.
+    fn change(&mut self, ctx: &mut EventCtx, change: impl FnOnce(&mut Selection)) {
+        let before = (self.selection.indices().clone(), self.selection.cursor());
+        change(&mut self.selection);
+        if before == (self.selection.indices().clone(), self.selection.cursor()) {
             return;
         }
-        self.selected = Some(index);
         if let Some(callback) = self.on_selection_changed.as_mut() {
-            callback(self.selected);
+            callback(self.selection.cursor());
         }
         ctx.invalidate();
     }
@@ -286,7 +304,7 @@ impl Widget for ListView {
     fn to_json(&self) -> JsonObject {
         let mut json = JsonObject::new();
         json.insert("items".into(), self.items.clone().into());
-        if let Some(selected) = self.selected {
+        if let Some(selected) = self.selection.cursor() {
             json.insert("selected".into(), selected.into());
         }
         if !self.filter.is_empty() {
@@ -386,7 +404,7 @@ impl Widget for ListView {
             let spec = ListItemSpec {
                 text: &self.items[self.visible[index]],
                 index,
-                selected: self.selected == Some(index),
+                selected: self.selection.contains(index),
                 hovered: self.hovered == Some(index),
                 alternating: self.alternating,
                 font: font.clone(),
@@ -431,71 +449,43 @@ impl Widget for ListView {
             } if bounds.contains(*position) => {
                 ctx.request_focus();
                 if let Some(index) = self.item_index_at(*position) {
-                    self.select(index, ctx);
+                    let modifiers = ctx.modifiers();
+                    let multi = self.multi;
+                    self.change(ctx, |selection| {
+                        if multi && modifiers.ctrl {
+                            selection.toggle(index);
+                        } else if multi && modifiers.shift {
+                            selection.extend_to(index);
+                        } else {
+                            selection.select_only(index);
+                        }
+                    });
                 }
                 true
             }
-            Event::KeyDown { key, .. } if ctx.state.focused => match key {
-                Key::Up => {
-                    if let Some(index) = self.selected {
-                        if index > 0 {
-                            self.select(index - 1, ctx);
-                            self.scroll_to(index - 1);
-                        }
-                    } else if !self.visible.is_empty() {
-                        self.select(0, ctx);
-                        self.scroll_to(0);
-                    }
-                    true
+            Event::KeyDown { key, modifiers } if ctx.state.focused => {
+                let len = self.visible.len();
+                let page = self.page();
+                let cursor = self.selection.cursor();
+                if let (Key::Character('a'), true, true) = (key, modifiers.ctrl, self.multi) {
+                    self.change(ctx, |selection| selection.select_all(len));
+                    return true;
                 }
-                Key::Down => {
-                    if let Some(index) = self.selected {
-                        if index + 1 < self.visible.len() {
-                            self.select(index + 1, ctx);
-                            self.scroll_to(index + 1);
-                        }
-                    } else if !self.visible.is_empty() {
-                        self.select(0, ctx);
-                        self.scroll_to(0);
-                    }
-                    true
-                }
-                Key::Home => {
-                    if !self.visible.is_empty() {
-                        self.select(0, ctx);
-                        self.scroll_to(0);
-                    }
-                    true
-                }
-                Key::End => {
-                    if !self.visible.is_empty() {
-                        let last = self.visible.len() - 1;
-                        self.select(last, ctx);
-                        self.scroll_to(last);
-                    }
-                    true
-                }
-                Key::PageUp => {
-                    let page = self.page();
-                    let index = self.selected.unwrap_or(0).saturating_sub(page);
-                    if !self.visible.is_empty() {
-                        self.select(index, ctx);
-                        self.scroll_to(index);
-                    }
-                    true
-                }
-                Key::PageDown => {
-                    let page = self.page();
-                    let index = (self.selected.unwrap_or(0) + page)
-                        .min(self.visible.len().saturating_sub(1));
-                    if !self.visible.is_empty() {
-                        self.select(index, ctx);
-                        self.scroll_to(index);
-                    }
-                    true
-                }
-                _ => false,
-            },
+                let target = match key {
+                    _ if len == 0 => return false,
+                    Key::Up => cursor.map_or(0, |index| index.saturating_sub(1)),
+                    Key::Down => cursor.map_or(0, |index| (index + 1).min(len - 1)),
+                    Key::Home => 0,
+                    Key::End => len - 1,
+                    Key::PageUp => cursor.unwrap_or(0).saturating_sub(page),
+                    Key::PageDown => (cursor.unwrap_or(0) + page).min(len - 1),
+                    _ => return false,
+                };
+                let extend = self.multi && modifiers.shift;
+                self.change(ctx, |selection| selection.move_cursor(target, extend));
+                self.scroll_to(target);
+                true
+            }
             _ => false,
         }
     }
@@ -511,7 +501,7 @@ impl std::fmt::Debug for ListView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ListView")
             .field("items", &self.items.len())
-            .field("selected", &self.selected)
+            .field("selected", &self.selection.cursor())
             .field("scroll_offset", &self.scroll_offset())
             .finish()
     }
