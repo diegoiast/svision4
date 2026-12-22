@@ -5738,3 +5738,49 @@ fn held_buttons_repeat_by_the_ui_clock() {
         "pressed, then one repeat after the delay"
     );
 }
+
+#[test]
+fn listview_with_every_item_visible_has_no_scroll_bar_in_a_theme_with_shorter_rows() {
+    // The rows are the theme's height, which a list only learns at layout:
+    // a list whose items all fit must not scroll, whatever the row height.
+    let ui = Ui::new();
+    ui.set_theme(Rc::new(Windows95Theme::light()));
+    let items = 5;
+    let row = ui.theme().list_item_height();
+    ui.set_size(Size::new(200.0, row * items as f32 + 4.0));
+    let root = ui.set_root(Column::new().padding(0.0).spacing(0.0));
+    let list = ui
+        .add_child(
+            &root,
+            ListView::new((0..items).map(|i| format!("Item {i}"))),
+        )
+        .cast::<ListView>()
+        .expect("list");
+    ui.layout();
+    assert!(
+        !list.with(|l: &ListView| l.scrolls()),
+        "every row fits: no bar"
+    );
+}
+
+#[test]
+fn listview_minimum_covers_its_scroll_bar_and_width() {
+    // Windows 95's bar has two buttons and a thumb of twice its thickness:
+    // the list's least height is the whole bar, and its least width is its
+    // own floor.
+    let ui = Ui::new();
+    ui.set_theme(Rc::new(Windows95Theme::light()));
+    let theme = ui.theme();
+    let thickness = theme.scrollbar_thickness();
+    let _root = ui.set_root(ListView::new((0..3).map(|i| format!("Item {i}"))));
+    ui.layout();
+    let min = ui.min_size();
+    assert!(
+        min.height >= 4.0 * thickness,
+        "the bar's two buttons and a thumb: {} >= {}",
+        min.height,
+        4.0 * thickness
+    );
+    assert!(min.height >= theme.list_item_height());
+    assert!(min.width >= 160.0, "the list's floor is its minimum width");
+}

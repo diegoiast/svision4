@@ -197,6 +197,11 @@ impl ListView {
         self.on_selection_changed(callback)
     }
 
+    /// Whether the rows do not all fit, so a vertical scroll bar shows.
+    pub fn scrolls(&self) -> bool {
+        self.scroller.scrollbar_rects().0.is_some()
+    }
+
     pub fn scroll_offset(&self) -> f32 {
         self.scroller.offset().y
     }
@@ -207,6 +212,23 @@ impl ListView {
 
     pub fn auto_repeat_tick(&mut self, ctx: &mut EventCtx, now: Instant) -> Option<Instant> {
         self.scroller.auto_repeat_tick(ctx, now)
+    }
+
+    /// The least the list can be: its width, with the text, a margin and a
+    /// bar; and its height, with a row and a whole scroll bar (both arrow
+    /// buttons where the theme has them, and a thumb of the theme's minimum).
+    fn minimum(&self, theme: &dyn crate::Theme, text_width: f32) -> Size {
+        let thickness = theme.scrollbar_thickness();
+        let buttons = if theme.scrollbar_buttons() {
+            2.0 * thickness
+        } else {
+            0.0
+        };
+        let bar = buttons + 2.0 * thickness;
+        Size::new(
+            (text_width + 24.0 + thickness).max(self.min_width),
+            self.item_height.max(bar),
+        )
     }
 
     /// The height of a list given none: a few rows.
@@ -284,16 +306,16 @@ impl Widget for ListView {
             let size = ctx.measure_text(&self.items[*index], &font);
             max_text_width = max_text_width.max(size.width);
         }
-        Size::new(
-            (max_text_width + 24.0 + theme.scrollbar_thickness()).max(self.min_width),
-            self.item_height,
-        )
+        self.minimum(theme.as_ref(), max_text_width)
     }
 
     fn arrange(&mut self, ctx: &mut ArrangeCtx, bounds: Rect) {
         self.item_height = ctx.theme().list_item_height();
         let thickness = ctx.theme().scrollbar_thickness();
         self.scroller.set_scrollbar_thickness(thickness);
+        // The rows are the theme's height now: the content is their total.
+        self.scroller
+            .set_content_size(Size::new(0.0, self.content_height()));
         self.scroller.arrange(bounds);
     }
 
@@ -330,12 +352,15 @@ impl Widget for ListView {
         } else {
             width
         };
+        // The list is never given less than its minimum.
+        let min = self.minimum(theme.as_ref(), max_text_width);
+        let width = width.max(min.width);
         let height = if available.height.is_finite() {
             available.height
         } else {
             content_height.clamp(self.item_height, self.default_height())
         };
-        Size::new(width, height)
+        Size::new(width, height.max(min.height))
     }
 
     fn paint(&self, ctx: &mut PaintCtx) {
