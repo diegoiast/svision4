@@ -143,6 +143,7 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
                 "Main",
                 "Inputs",
                 "Lists",
+                "Table",
                 "Tab styles",
                 "Image",
                 "Icon Grid",
@@ -152,15 +153,16 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
             .orientation(TabOrientation::WestVertical)
             .movable(false)
             // The image view covers its page.
-            .draw_page_background(4, false)
+            .draw_page_background(5, false)
             .with_tab_tooltip(0, "Main: the window's own controls: buttons, a counter, and the theme and style choosers.")
             .with_tab_tooltip(1, "Inputs: text fields for a username and a password, with validation, a reveal button, and a numbers-only field.")
             .with_tab_tooltip(2, "Lists: combo boxes and other lists of choices.")
-            .with_tab_tooltip(3, "Tab styles: tab bars on the west, east and south edges, with coloured tabs. Some of them can be added and closed.")
-            .with_tab_tooltip(4, "Image: an image view of the picture named on the command line, or the demo picture. Its page is not filled with the background.")
-            .with_tab_tooltip(5, "Icon Grid: the items of a model in columns, with icons and labels: select, drag a rubber band, and activate them. Svision3's grid tab.")
-            .with_tab_tooltip(6, "Views: placeholders for views not built in svision4 yet: scroll area, splitter, HTML view, text editor, dock area and charts.")
-            .with_tab_tooltip(7, "Layout: placeholders for layouts and window parts not built yet: grid and form layouts, menus, toolbars, status bar, dialogs and the system tray.")
+            .with_tab_tooltip(3, "Table: the songs with their album, year and duration. Click a header to sort; Enter activates a row. svision3's table.")
+            .with_tab_tooltip(4, "Tab styles: tab bars on the west, east and south edges, with coloured tabs. Some of them can be added and closed.")
+            .with_tab_tooltip(5, "Image: an image view of the picture named on the command line, or the demo picture. Its page is not filled with the background.")
+            .with_tab_tooltip(6, "Icon Grid: the items of a model in columns, with icons and labels: select, drag a rubber band, and activate them. Svision3's grid tab.")
+            .with_tab_tooltip(7, "Views: placeholders for views not built in svision4 yet: scroll area, splitter, HTML view, text editor, dock area and charts.")
+            .with_tab_tooltip(8, "Layout: placeholders for layouts and window parts not built yet: grid and form layouts, menus, toolbars, status bar, dialogs and the system tray.")
             .trailing(CheckboxColumn::new(vec![
                 Checkbox::new("Layout debug").on_change(move |state, _ctx| {
                     let on = matches!(state, CheckState::Checked);
@@ -186,6 +188,7 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
     build_main_tab(ui, &tabs.handle(), &themes, &count);
     build_inputs_tab(ui, &tabs.handle());
     build_lists_tab(ui, &tabs.handle());
+    build_table_tab(ui, &tabs.handle());
     build_tab_styles_tab(ui, &tabs.handle());
     build_image_tab(ui, &tabs.handle());
     build_icon_grid_tab(ui, &tabs.handle());
@@ -867,8 +870,30 @@ fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {
         });
     });
 
-    placeholder(ui, &tab, "TableView");
     placeholder(ui, &tab, "TreeView");
+}
+
+/// svision3's declarative demo's Table tab: the songs with their album, year
+/// and duration. A header click sorts (by value for numbers); Enter, or a
+/// double activation, reports the row.
+fn build_table_tab(ui: &Ui, tabs: &WidgetHandle) {
+    let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
+    ui.add_child(
+        &tab,
+        Label::new("TableView: click a header to sort, Enter to activate a row").muted(),
+    );
+    let model = Rc::new(StandardTableModel::new(
+        ["Song", "Album", "Year", "Duration"],
+        songs::ALBUM_SONGS.iter().copied(),
+    ));
+    ui.add_child(
+        &tab,
+        TableView::new(model)
+            .alternating(true)
+            .multi_select(true)
+            .on_activate(|row| eprintln!("[demo] Table activated: row {row}"))
+            .on_sort(|column, order| eprintln!("[demo] Table sorted: column {column}, {order:?}")),
+    );
 }
 
 /// The grid's own tab, as svision3's.

@@ -215,3 +215,37 @@ pub const SONGS: &[&str] = &[
     "You've Got to Hide Your Love Away",
     "Your Mother Should Know",
 ];
+
+/// The same songs with their album, year and duration (svision3's table data).
+pub const ALBUM_SONGS: &[[&str; 4]] = &[
+    ["Come Together", "Abbey Road", "1969", "4:19"],
+    ["Something", "Abbey Road", "1969", "3:02"],
+    ["Here Comes The Sun", "Abbey Road", "1969", "3:05"],
+    ["Let It Be", "Let It Be", "1970", "4:03"],
+    ["Hey Jude", "Single", "1968", "7:11"],
+    ["Yesterday", "Help!", "1965", "2:05"],
+    ["A Day in the Life", "Sgt. Pepper's", "1967", "5:33"],
+    ["Strawberry Fields Forever", "Single", "1967", "4:07"],
+    ["Eleanor Rigby", "Revolver", "1966", "2:08"],
+    ["Norwegian Wood", "Rubber Soul", "1965", "2:05"],
+    ["In My Life", "Rubber Soul", "1965", "2:27"],
+    ["Blackbird", "White Album", "1968", "2:18"],
+    [
+        "While My Guitar Gently Weeps",
+        "White Album",
+        "1968",
+        "4:45",
+    ],
+    ["Across the Universe", "Let It Be", "1970", "3:48"],
+    ["Twist And Shout", "Please Please Me", "1963", "2:33"],
+    ["I Want to Hold Your Hand", "Single", "1963", "2:26"],
+    ["Penny Lane", "Single", "1967", "3:03"],
+    [
+        "Lucy In The Sky With Diamonds",
+        "Sgt. Pepper's",
+        "1967",
+        "3:28",
+    ],
+    ["Helter Skelter", "White Album", "1968", "4:30"],
+    ["Golden Slumbers", "Abbey Road", "1969", "1:31"],
+];

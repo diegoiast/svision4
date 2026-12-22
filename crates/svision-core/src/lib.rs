@@ -48,6 +48,7 @@ mod message_box;
 mod painter;
 mod scroller;
 mod stats;
+pub mod table_model;
 mod text;
 mod theme;
 pub mod themes;
@@ -78,6 +79,7 @@ pub use message_box::{MessageBox, MessageButtons, MessageIcon, MessageResult};
 pub use painter::Painter;
 pub use scroller::Scroller;
 pub use stats::FrameStatistics;
+pub use table_model::{SortOrder, StandardTableModel, TableModel};
 pub use text::{
     ApproxTextEngine, FontSpec, TextCluster, TextDirection, TextEngine, TextOrientation,
     TextRasterizer, first_strong_is_rtl,
@@ -87,9 +89,9 @@ pub use theme::{
     ImageViewSpec, InputButton, InputButtonKind, MenuBarItemSpec, MenuBarMetrics, MenuItemSpec,
     MenuMetrics, MnemonicDisplay, Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics,
     SliderSpec, SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose,
-    TabOrientation, TabSpec, Theme, ToolBarMetrics, TooltipSpec, button_label_rect, draw_button,
-    draw_check_mark, draw_menu_item_text, draw_status_texts, draw_text_with_mnemonic,
-    slider_groove_rect, slider_handle_rect,
+    TabOrientation, TabSpec, TableCellSpec, TableHeaderSpec, TableRowSpec, Theme, ToolBarMetrics,
+    TooltipSpec, button_label_rect, draw_button, draw_check_mark, draw_menu_item_text,
+    draw_status_texts, draw_text_with_mnemonic, slider_groove_rect, slider_handle_rect,
 };
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;
@@ -106,12 +108,13 @@ pub use widget::{
     ArrangeCtx, CursorCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget,
     WidgetState, WidgetWrapper,
 };
+pub use widgets::SortMode;
 pub use widgets::{
     Align, AppearEffect, Button, Checkbox, Column, ComboBox, CrossAlign, HBoxLayout, IconGrid,
     ImageView, Input, Label, ListView, MenuBar, Orientation, ProgressBar, PulseEffect, RadioButton,
     RadioButtonGroup, Row, ScrollBar, Slider, Spacer, SpinBox, SpinnerEffect, Stack, StatusBar,
-    StatusSection, TAB_HEIGHT, TabBar, TabWidget, TextAlign, TextEffect, ToolBar, ToolButton,
-    ToolSeparator, VBoxLayout, ValidationMode, Zoom, checkbox, radiobutton,
+    StatusSection, TAB_HEIGHT, TabBar, TabWidget, TableView, TextAlign, TextEffect, ToolBar,
+    ToolButton, ToolSeparator, VBoxLayout, ValidationMode, Zoom, checkbox, radiobutton,
 };
 
 /// Implements the `Any` escape hatches required by [`Widget`].
@@ -143,12 +146,13 @@ pub mod prelude {
         MeasureCtx, MenuBar, MenuItem, MenuKind, Modifiers, MouseButton, Orientation, PaintCtx,
         Painter, Palette, Placement, PlasmaTheme, Point, PopupMenu, PopupSide, ProgressBar,
         PulseEffect, RadioButton, RadioButtonGroup, Rect, Row, ScrollBar, Scroller, Shortcut, Size,
-        SizePolicy, SizePolicy2D, Slider, Spacer, SpinBox, SpinnerEffect, Stack, StandardAction,
-        StatusBar, StatusSection, Step, Style, Submenu, TAB_HEIGHT, TabBar, TabOrientation,
-        TabWidget, TextAlign, TextEffect, TextEngine, TextKeyBindings, TextOrientation,
-        TextRasterizer, Theme, TimerId, ToolBar, ToolButton, ToolSeparator, TypedWidgetHandle, Ui,
-        UndoCommand, UndoStack, VBoxLayout, ValidationMode, Widget, WidgetHandle, WidgetId,
-        WidgetState, WidgetWrapper, Windows11Theme, Windows95Theme, WordStop, Zoom, checkbox,
-        impl_widget_any, radiobutton, themes,
+        SizePolicy, SizePolicy2D, Slider, SortOrder, Spacer, SpinBox, SpinnerEffect, Stack,
+        StandardAction, StandardTableModel, StatusBar, StatusSection, Step, Style, Submenu,
+        TAB_HEIGHT, TabBar, TabOrientation, TabWidget, TableModel, TableView, TextAlign,
+        TextEffect, TextEngine, TextKeyBindings, TextOrientation, TextRasterizer, Theme, TimerId,
+        ToolBar, ToolButton, ToolSeparator, TypedWidgetHandle, Ui, UndoCommand, UndoStack,
+        VBoxLayout, ValidationMode, Widget, WidgetHandle, WidgetId, WidgetState, WidgetWrapper,
+        Windows11Theme, Windows95Theme, WordStop, Zoom, checkbox, impl_widget_any, radiobutton,
+        themes,
     };
 }

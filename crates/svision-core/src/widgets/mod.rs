@@ -21,6 +21,7 @@ mod spinbox;
 mod stack;
 mod statusbar;
 mod tabbar;
+mod tableview;
 mod tabwidget;
 pub mod toolbar;
 
@@ -50,6 +51,7 @@ pub use statusbar::{
     AppearEffect, PulseEffect, SpinnerEffect, StatusBar, StatusSection, TextEffect,
 };
 pub use tabbar::{TAB_HEIGHT, TabBar};
+pub use tableview::{SortMode, TableView};
 pub use tabwidget::TabWidget;
 
 /// The built-in widgets, for Export to JSON ([`crate::json`]).

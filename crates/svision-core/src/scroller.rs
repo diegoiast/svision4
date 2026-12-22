@@ -76,6 +76,11 @@ impl Scroller {
         self
     }
 
+    /// Sets [`line_step`](Self::line_step) on a scroller already in use.
+    pub fn set_line_step(&mut self, step: f32) {
+        self.line_step = step;
+    }
+
     /// How thick the bars are: the theme's
     /// [`scrollbar_thickness`](crate::Theme::scrollbar_thickness), which
     /// the widget passes on before it [`arrange`](Self::arrange)s.

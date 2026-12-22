@@ -202,6 +202,16 @@ impl Selection {
         *self = Self::default();
     }
 
+    /// A selection of `selected`, with the cursor at `cursor` (and the anchor
+    /// there too): what a view restores after its items are re-ordered.
+    pub fn restore(selected: BTreeSet<usize>, cursor: Option<usize>) -> Self {
+        Self {
+            selected,
+            cursor,
+            anchor: cursor,
+        }
+    }
+
     /// Makes exactly `indices` the selection, keeping the cursor and anchor.
     pub fn replace_selected(&mut self, indices: BTreeSet<usize>) {
         self.selected = indices;

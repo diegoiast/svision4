@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 use crate::{
-    Color, FontSpec, Image, ImageFilter, Insets, Point, Rect, Size, TAB_HEIGHT, TextOrientation,
+    Color, Duration, FontSpec, Image, ImageFilter, Insets, Point, Rect, Size, TAB_HEIGHT,
+    TextOrientation,
 };
 
 use crate::button_state::ButtonState;
@@ -715,6 +716,35 @@ pub fn draw_menu_item_text<T: Theme + ?Sized>(
     }
 }
 
+/// A table cell, as drawn by [`Theme::draw_table_row`] and
+/// [`Theme::draw_table_header`]: its column's place and width in the table's
+/// content, and its text.
+#[derive(Clone, Debug)]
+pub struct TableCellSpec<'a> {
+    pub x: f32,
+    pub width: f32,
+    pub text: &'a str,
+}
+
+/// A table row, as drawn by [`Theme::draw_table_row`].
+#[derive(Clone, Debug)]
+pub struct TableRowSpec<'a> {
+    pub index: usize,
+    pub selected: bool,
+    pub alternating: bool,
+    pub font: FontSpec,
+    pub cells: &'a [TableCellSpec<'a>],
+}
+
+/// A table's header, as drawn by [`Theme::draw_table_header`]; `sort` is the
+/// sorted column's index and its order.
+#[derive(Clone, Debug)]
+pub struct TableHeaderSpec<'a> {
+    pub font: FontSpec,
+    pub cells: &'a [TableCellSpec<'a>],
+    pub sort: Option<(usize, crate::table_model::SortOrder)>,
+}
+
 /// A list view row, as drawn by [`Theme::draw_list_item`].
 #[derive(Clone, Debug)]
 pub struct ListItemSpec<'a> {
@@ -845,6 +875,49 @@ pub struct TabSpec<'a> {
     pub background: Option<Color>,
     /// The tab's close button, if it has one.
     pub close: Option<TabClose>,
+}
+
+/// A table's sizes, from [`Theme::table_metrics`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TableMetrics {
+    /// The rows a table is given when it is not given a height.
+    pub default_rows: f32,
+    /// A cell's text, from its left edge.
+    pub cell_inset: f32,
+    /// A sort arrow, from a cell's right edge.
+    pub arrow_inset: f32,
+    /// The room a header keeps for its sort arrow, beside its title.
+    pub arrow_room: f32,
+    /// The narrowest a fitted column gets.
+    pub min_column_width: f32,
+    /// The narrowest a table gets.
+    pub min_width: f32,
+    /// How far a notch of the wheel scrolls.
+    pub wheel_step: f32,
+    /// How many rows are read to fit a column's width: the first ones, so a
+    /// large model is not read whole.
+    pub fit_sample_rows: usize,
+    /// How close the pointer must be to a header divider to drag it.
+    pub divider_grip: f32,
+    /// Two presses on a header divider this close together fit its column.
+    pub double_click: Duration,
+}
+
+impl Default for TableMetrics {
+    fn default() -> Self {
+        Self {
+            default_rows: 4.0,
+            cell_inset: 8.0,
+            arrow_inset: 14.0,
+            arrow_room: 24.0,
+            min_column_width: 40.0,
+            min_width: 160.0,
+            wheel_step: 24.0,
+            fit_sample_rows: 200,
+            divider_grip: 4.0,
+            double_click: Duration::from_millis(500),
+        }
+    }
 }
 
 /// Sizes of a slider, from [`Theme::slider_metrics`].
@@ -2298,6 +2371,11 @@ pub trait Theme {
         rasterizer.fill_round_rect(Rect::new(rect.x, rect.y, width, rect.height), radius, fill);
     }
 
+    /// A table's sizes ([`TableMetrics`]).
+    fn table_metrics(&self) -> TableMetrics {
+        TableMetrics::default()
+    }
+
     /// Sizes of a slider's handle and groove.
     fn slider_metrics(&self) -> SliderMetrics {
         SliderMetrics::default()
@@ -2531,6 +2609,98 @@ pub trait Theme {
             self.accent_text()
         } else {
             self.text()
+        }
+    }
+
+    /// Draws a table row in `rect`: its background as a list item's, and
+    /// each cell's text inside the cell's column, clipped to it.
+    fn draw_table_row(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &TableRowSpec<'_>,
+    ) {
+        let background = if spec.selected {
+            self.accent()
+        } else if spec.alternating && spec.index % 2 == 1 {
+            self.surface_pressed()
+        } else {
+            self.surface()
+        };
+        if spec.selected {
+            rasterizer.fill_rect(rect.inset_all(2.0), background);
+            rasterizer.stroke_rect(rect, self.accent_text(), 1.0);
+        } else {
+            rasterizer.fill_rect(rect, background);
+        }
+        let text_color = if spec.selected {
+            self.accent_text()
+        } else {
+            self.text()
+        };
+        let text_y = rect.y + (rect.height - spec.font.size * 1.25) * 0.5;
+        let inset = self.table_metrics().cell_inset;
+        for cell in spec.cells {
+            rasterizer.push_clip(Rect::new(cell.x, rect.y, cell.width, rect.height));
+            rasterizer.draw_text(
+                cell.text,
+                Point::new(cell.x + inset, text_y),
+                &spec.font,
+                text_color,
+            );
+            rasterizer.pop_clip();
+        }
+    }
+
+    /// Draws a table's header in `rect`: each column's title, a divider after
+    /// it, and an arrow on the sorted column.
+    fn draw_table_header(
+        &self,
+        rasterizer: &mut dyn TextRasterizer,
+        rect: Rect,
+        spec: &TableHeaderSpec<'_>,
+    ) {
+        rasterizer.fill_rect(rect, self.surface_hover());
+        let bottom = rect.bottom() - 0.5;
+        rasterizer.draw_line(
+            Point::new(rect.x, bottom),
+            Point::new(rect.right(), bottom),
+            self.border(),
+            1.0,
+        );
+        let text_y = rect.y + (rect.height - spec.font.size * 1.25) * 0.5;
+        let metrics = self.table_metrics();
+        for (column, cell) in spec.cells.iter().enumerate() {
+            let divider = cell.x + cell.width - 0.5;
+            rasterizer.draw_line(
+                Point::new(divider, rect.y),
+                Point::new(divider, rect.bottom()),
+                self.border(),
+                1.0,
+            );
+            let clip = Rect::new(cell.x, rect.y, cell.width, rect.height);
+            rasterizer.push_clip(clip);
+            rasterizer.draw_text(
+                cell.text,
+                Point::new(cell.x + metrics.cell_inset, text_y),
+                &spec.font,
+                self.text(),
+            );
+            if let Some((sorted, order)) = spec.sort
+                && sorted == column
+            {
+                let arrow = match order {
+                    crate::table_model::SortOrder::Ascending => "\u{25B2}",
+                    crate::table_model::SortOrder::Descending => "\u{25BC}",
+                };
+                rasterizer.draw_text(
+                    arrow,
+                    Point::new(cell.x + cell.width - metrics.arrow_inset, text_y),
+                    &spec.font,
+                    self.text_muted(),
+                );
+            }
+            rasterizer.pop_clip();
         }
     }
 
