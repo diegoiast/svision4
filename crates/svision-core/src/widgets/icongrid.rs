@@ -16,7 +16,7 @@ use std::{
 use crate::{
     Event, FontSpec, Image, ImageFilter, ItemModel, Key, Modifiers, MouseButton, Point, Rect,
     Scroller, Selection, Size, SizePolicy, SizePolicy2D, Theme, impl_widget_any,
-    theme::GridItemState,
+    theme::{FrameKind, GridItemState},
     widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
 };
 
@@ -33,14 +33,42 @@ const DOUBLE_CLICK: Duration = Duration::from_millis(500);
 type SelectionCallback = Box<dyn FnMut(&BTreeSet<usize>)>;
 type ActivationCallback = Box<dyn FnMut(usize)>;
 
+/// The longest prefix of `text` that fits `max_width` once an ellipsis follows
+/// it, with that width. A binary search: the width grows with the prefix.
+fn elide(text: &str, max_width: f32, width: &dyn Fn(&str) -> f32) -> (String, f32) {
+    let chars: Vec<char> = text.chars().collect();
+    let with_ellipsis = |keep: usize| -> String {
+        let mut cut: String = chars[..keep].iter().collect();
+        cut.push('\u{2026}');
+        cut
+    };
+    // The largest `keep` whose text fits; `low` always fits.
+    let (mut low, mut high) = (0, chars.len());
+    while low < high {
+        let middle = (low + high).div_ceil(2);
+        if width(&with_ellipsis(middle)) <= max_width {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    let cut = with_ellipsis(low);
+    let cut_width = width(&cut);
+    (cut, cut_width)
+}
+
 /// The item sizes and icons, measured for the model's revision: an icon is
 /// loaded here, not while painting (the Ui is busy then).
 struct Measured {
     revision: u64,
     font_size: f32,
     icon_size: u16,
-    /// Each item's text width.
+    /// Each item's text as drawn: cut short with an ellipsis if it is too wide.
+    texts: Vec<String>,
+    /// Each item's text width as drawn.
     widths: Vec<f32>,
+    /// Each item's whole text's width, for the selected item.
+    full_widths: Vec<f32>,
     widest: f32,
     line_height: f32,
     /// Each item's icon at the display size, `None` without one.
@@ -243,11 +271,22 @@ impl IconGrid {
             return;
         }
         let font = FontSpec::new(font_size);
+        let max_width = theme.icon_grid_metrics().max_label_width;
+        let mut texts = Vec::new();
         let mut widths = Vec::new();
+        let mut full_widths = Vec::new();
         let mut images = Vec::new();
         for index in 0..self.model.len() {
             let item = self.model.item(index).unwrap_or_default();
-            widths.push(measure(&item.text, &font).width);
+            let full = measure(&item.text, &font).width;
+            let (text, width) = if full <= max_width {
+                (item.text.clone(), full)
+            } else {
+                elide(&item.text, max_width, &|text| measure(text, &font).width)
+            };
+            texts.push(text);
+            widths.push(width);
+            full_widths.push(full);
             images.push(item.icon.and_then(|name| icon(&name, icon_size)));
         }
         let widest = widths.iter().copied().fold(0.0, f32::max);
@@ -256,7 +295,9 @@ impl IconGrid {
             revision,
             font_size,
             icon_size,
+            texts,
             widths,
+            full_widths,
             widest,
             line_height,
             images,
@@ -478,9 +519,16 @@ impl Widget for IconGrid {
         true
     }
 
+    /// The item's own tooltip; without one, the whole name of an item whose
+    /// label is cut short.
     fn tooltip(&self) -> Option<String> {
         let index = self.hovered?;
-        self.model.item(index)?.tooltip
+        let item = self.model.item(index)?;
+        if item.tooltip.is_some() {
+            return item.tooltip;
+        }
+        let drawn = self.measured.as_ref()?.texts.get(index)?;
+        (drawn != &item.text).then_some(item.text)
     }
 
     fn measure(&mut self, ctx: &mut MeasureCtx, available: Size) -> Size {
@@ -529,8 +577,6 @@ impl Widget for IconGrid {
         let fit = |width: f32| ((width / cell.width).floor() as usize).max(1);
         let rows = |columns: usize| count.div_ceil(columns);
 
-        // As many columns as fit; when that leaves the rows too tall for the
-        // widget, a scroll bar takes a column's room.
         let mut columns = fit(bounds.width);
         if rows(columns) as f32 * cell.height > bounds.height {
             columns = fit(bounds.width - thickness);
@@ -560,7 +606,6 @@ impl Widget for IconGrid {
         let gap = theme.spacing();
         let font = FontSpec::new(theme.font_size());
 
-        // Content point to window point.
         let to_window = |point: Point| {
             Point::new(
                 viewport.x + point.x - offset.x,
@@ -568,7 +613,9 @@ impl Widget for IconGrid {
             )
         };
 
-        ctx.rasterizer.push_clip(viewport);
+        let (inside, _) = theme.frame_inside(bounds, FrameKind::Normal);
+        ctx.rasterizer
+            .push_clip(viewport.intersect(inside).unwrap_or(viewport));
         let first_row = (offset.y / cell.height).floor().max(0.0) as usize;
         let last_row = ((offset.y + viewport.height) / cell.height).ceil().max(0.0) as usize;
         for row in first_row..last_row {
@@ -595,6 +642,20 @@ impl Widget for IconGrid {
 
                 let item = self.model.item(index).unwrap_or_default();
                 let measured = self.measured.as_ref();
+                // The selected item shows its whole name; the others as drawn.
+                let (label, width) = match measured {
+                    Some(m) if state.selected => (
+                        item.text.as_str(),
+                        m.full_widths.get(index).copied().unwrap_or(0.0),
+                    ),
+                    Some(m) => (
+                        m.texts
+                            .get(index)
+                            .map_or(item.text.as_str(), String::as_str),
+                        m.widths.get(index).copied().unwrap_or(0.0),
+                    ),
+                    None => (item.text.as_str(), 0.0),
+                };
                 if let Some(image) = measured.and_then(|m| m.images.get(index)?.as_ref()) {
                     let x = origin.x + (cell.width - icon_side) * 0.5;
                     let y = origin.y + padding;
@@ -604,19 +665,12 @@ impl Widget for IconGrid {
                         ImageFilter::Pixelated,
                     );
                 }
-                let width = measured
-                    .and_then(|m| m.widths.get(index).copied())
-                    .unwrap_or(0.0);
                 let text_origin = Point::new(
                     origin.x + (cell.width - width) * 0.5,
                     origin.y + padding + icon_side + gap,
                 );
-                ctx.rasterizer.draw_text(
-                    &item.text,
-                    text_origin,
-                    &font,
-                    theme.grid_item_text(state),
-                );
+                ctx.rasterizer
+                    .draw_text(label, text_origin, &font, theme.grid_item_text(state));
             }
         }
         if let Some(rubber) = &self.rubber {

@@ -87,13 +87,13 @@ pub use text::{
 };
 pub use theme::{
     BaseTheme, ButtonSpec, CheckState, CheckboxSpec, ComboArrowMetrics, FrameKind, GridItemState,
-    ImageViewSpec, InputButton, InputButtonKind, MenuBarItemSpec, MenuBarMetrics, MenuItemSpec,
-    MenuMetrics, MnemonicDisplay, Palette, ProgressBarSpec, RadioButtonSpec, SliderMetrics,
-    SliderSpec, SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec, TabClose,
-    TabOrientation, TabSpec, TableCellSpec, TableHeaderSpec, TableRowSpec, Theme, ToolBarMetrics,
-    TooltipSpec, TreeMetrics, TreeRowSpec, button_label_rect, draw_button, draw_check_mark,
-    draw_menu_item_text, draw_status_texts, draw_text_with_mnemonic, slider_groove_rect,
-    slider_handle_rect,
+    IconGridMetrics, ImageViewSpec, InputButton, InputButtonKind, MenuBarItemSpec, MenuBarMetrics,
+    MenuItemSpec, MenuMetrics, MnemonicDisplay, Palette, ProgressBarSpec, RadioButtonSpec,
+    SliderMetrics, SliderSpec, SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec,
+    TabClose, TabOrientation, TabSpec, TableCellSpec, TableHeaderSpec, TableRowSpec, Theme,
+    ToolBarMetrics, TooltipSpec, TreeMetrics, TreeRowSpec, button_label_rect, draw_button,
+    draw_check_mark, draw_menu_item_text, draw_status_texts, draw_text_with_mnemonic,
+    slider_groove_rect, slider_handle_rect,
 };
 pub use themes::gnome::GnomeTheme;
 pub use themes::macos::MacOSTheme;

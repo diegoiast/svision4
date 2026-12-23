@@ -2592,6 +2592,11 @@ pub trait Theme {
         TableMetrics::default()
     }
 
+    /// An icon grid's sizes ([`IconGridMetrics`]).
+    fn icon_grid_metrics(&self) -> IconGridMetrics {
+        IconGridMetrics::default()
+    }
+
     /// Sizes of a slider's handle and groove.
     fn slider_metrics(&self) -> SliderMetrics {
         SliderMetrics::default()
@@ -3271,5 +3276,21 @@ pub fn draw_status_texts<T: Theme + ?Sized>(
             color,
         );
         rasterizer.pop_clip();
+    }
+}
+
+/// An icon grid's sizes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IconGridMetrics {
+    /// The widest a label is; a longer one is cut short with an ellipsis,
+    /// except the selected item, which shows its whole name.
+    pub max_label_width: f32,
+}
+
+impl Default for IconGridMetrics {
+    fn default() -> Self {
+        Self {
+            max_label_width: 120.0,
+        }
     }
 }

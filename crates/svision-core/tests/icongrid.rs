@@ -411,11 +411,16 @@ fn a_grid_that_is_the_root_measures_its_labels_itself() {
     ui.layout();
     let font = FontSpec::new(ui.theme().font_size());
     let text = ui.measure_text(longest, &font);
+    // A label wider than the theme's limit is cut short, so the cell fits the
+    // label as drawn: the whole label, or the limit.
+    let drawn = text
+        .width
+        .min(ui.theme().icon_grid_metrics().max_label_width);
     let cell = read(&grid, |grid| grid.cell_size());
     assert!(
-        cell.width >= text.width,
-        "a cell ({}) is at least the label ({})",
+        cell.width >= drawn,
+        "a cell ({}) is at least the label as drawn ({})",
         cell.width,
-        text.width
+        drawn
     );
 }
