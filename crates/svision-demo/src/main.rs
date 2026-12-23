@@ -8,8 +8,8 @@ use std::{
 
 use svision_backend_softbuffer::SoftbufferBackend;
 use svision_core::{
-    IconGrid, Item, MessageBox, MessageButtons, MessageIcon, StandardItemModel, StandardTreeModel,
-    icons, prelude::*,
+    FileBrowser, IconGrid, Item, MessageBox, MessageButtons, MessageIcon, StandardItemModel,
+    StandardTreeModel, home_dir, icons, prelude::*,
 };
 use svision_desktop::DesktopLook;
 use svision_winit::{WindowConfig, run};
@@ -149,6 +149,8 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
                 "Tab styles",
                 "Image",
                 "Icon Grid",
+                "File browser",
+                "Directory browser",
                 "Views (missing)",
                 "Layout (missing)",
             ])
@@ -164,8 +166,10 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
             .with_tab_tooltip(5, "Tab styles: tab bars on the west, east and south edges, with coloured tabs. Some of them can be added and closed.")
             .with_tab_tooltip(6, "Image: an image view of the picture named on the command line, or the demo picture. Its page is not filled with the background.")
             .with_tab_tooltip(7, "Icon Grid: the items of a model in columns, with icons and labels: select, drag a rubber band, and activate them. Svision3's grid tab.")
-            .with_tab_tooltip(8, "Views: placeholders for views not built in svision4 yet: scroll area, splitter, HTML view, text editor, dock area and charts.")
-            .with_tab_tooltip(9, "Layout: placeholders for layouts and window parts not built yet: grid and form layouts, menus, toolbars, status bar, dialogs and the system tray.")
+            .with_tab_tooltip(8, "File browser: the folders and files of your home folder, with back, forward, up and home, and a path you can type. Activate a folder to open it; activating a file logs its path. Svision3's file browser, without the dialog parts yet.")
+            .with_tab_tooltip(9, "Directory browser: folders only, as svision3's directory chooser. Choose reports the folder shown; Cancel reports nothing.")
+            .with_tab_tooltip(10, "Views: placeholders for views not built in svision4 yet: scroll area, splitter, HTML view, text editor, dock area and charts.")
+            .with_tab_tooltip(11, "Layout: placeholders for layouts and window parts not built yet: grid and form layouts, menus, toolbars, status bar, dialogs and the system tray.")
             .trailing(CheckboxColumn::new(vec![
                 Checkbox::new("Layout debug").on_change(move |state, _ctx| {
                     let on = matches!(state, CheckState::Checked);
@@ -196,6 +200,8 @@ fn build(ui: &Ui) -> Rc<ThemeControls> {
     build_tab_styles_tab(ui, &tabs.handle());
     build_image_tab(ui, &tabs.handle());
     build_icon_grid_tab(ui, &tabs.handle());
+    build_file_browser_tab(ui, &tabs.handle());
+    build_directory_browser_tab(ui, &tabs.handle());
     build_views_tab(ui, &tabs.handle());
     build_layout_tab(ui, &tabs.handle());
 
@@ -960,6 +966,53 @@ fn build_tree_tab(ui: &Ui, tabs: &WidgetHandle) {
             .on_activate(move |node| {
                 eprintln!("[demo] Tree activated: {}", names.text(node));
             }),
+    );
+}
+
+/// The file browser: the home folder, as svision3's browser starts in it.
+fn build_file_browser_tab(ui: &Ui, tabs: &WidgetHandle) {
+    let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
+    ui.add_child(
+        &tab,
+        Label::new("FileBrowser: back, forward, up and home; activate a folder to open it").muted(),
+    );
+    FileBrowser::new(home_dir())
+        .on_file_activated(|path| {
+            eprintln!("[demo] File activated: {}", path.display());
+        })
+        .add(ui, &tab);
+}
+
+/// The directory chooser: folders only, with Choose and Cancel as svision3's.
+fn build_directory_browser_tab(ui: &Ui, tabs: &WidgetHandle) {
+    let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
+    ui.add_child(
+        &tab,
+        Label::new("DirectoryBrowser: folders only. Choose takes the folder shown.").muted(),
+    );
+    let browser = FileBrowser::new(home_dir())
+        .directories_only(true)
+        .add(ui, &tab);
+    let result = ui.add_child(&tab, Label::new("Nothing chosen yet").muted());
+    let row = ui.add_child(&tab, Row::new().spacing(8.0).align(Align::Center));
+    ui.add_child(&row, Spacer::horizontal_stretch());
+    let chosen_browser = browser.clone();
+    let chosen_result = result.clone();
+    ui.add_child(
+        &row,
+        Button::new("Choose").on_click(move |_| {
+            let chosen = chosen_browser.path();
+            eprintln!("[demo] Directory chosen: {}", chosen.display());
+            chosen_result.edit(|label: &mut Label| {
+                label.set_text(format!("Chosen: {}", chosen.display()));
+            });
+        }),
+    );
+    ui.add_child(
+        &row,
+        Button::new("Cancel").on_click(move |_| {
+            result.edit(|label: &mut Label| label.set_text("Cancelled"));
+        }),
     );
 }
 
