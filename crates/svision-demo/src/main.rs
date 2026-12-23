@@ -8,8 +8,8 @@ use std::{
 
 use svision_backend_softbuffer::SoftbufferBackend;
 use svision_core::{
-    FileBrowser, IconGrid, Item, MessageBox, MessageButtons, MessageIcon, StandardItemModel,
-    StandardTreeModel, home_dir, icons, prelude::*,
+    FileBrowser, FileDialog, IconGrid, Item, MessageBox, MessageButtons, MessageIcon,
+    StandardItemModel, StandardTreeModel, home_dir, icons, prelude::*,
 };
 use svision_desktop::DesktopLook;
 use svision_winit::{WindowConfig, run};
@@ -520,6 +520,16 @@ impl Widget for CheckboxColumn {
     impl_widget_any!();
 }
 
+/// Asks for a file with the file dialog and logs the one chosen.
+fn open_file(ui: &Ui, title: &'static str) {
+    FileDialog::new(title)
+        .filter("All files", Vec::<String>::new())
+        .on_choose(move |_, path| {
+            eprintln!("[demo] {title}: {}", path.display());
+        })
+        .show(ui);
+}
+
 fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, increase: &Action) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
 
@@ -596,22 +606,18 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, incr
             .action(increase.clone()),
     );
 
-    // svision3's Open File asks for a file to open in the editor tab;
-    // there is no file dialog yet. No icons yet either.
+    // Open File and Open Document ask for a file with the file dialog; the
+    // document one is the native dialog's place, for now the same dialog.
     let open_menu = PopupMenu::new()
         .action(
             Action::new("Open File", "demo.open.file")
                 .icon(icons::actions::DOCUMENT_OPEN)
-                .on_trigger(|_| {
-                    eprintln!("[demo] Open File: no file dialog yet");
-                }),
+                .on_trigger(|ctx| open_file(ctx.ui, "Open File")),
         )
         .action(
-            Action::new("Open Document", "demo.open.document")
+            Action::new("Open Document (native)", "demo.open.document")
                 .icon("document-open-folder")
-                .on_trigger(|_| {
-                    eprintln!("[demo] Open Document");
-                }),
+                .on_trigger(|ctx| open_file(ctx.ui, "Open Document")),
         )
         .action(
             Action::new("Open Image", "demo.open.image")
@@ -1272,8 +1278,21 @@ fn build_tab_styles_tab(ui: &Ui, tabs: &WidgetHandle) {
 /// picture at the top of the source tree.
 fn build_image_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(0.0).padding(0.0).margin(0.0));
-    placeholder(ui, &tab, "Open Image button (needs a FileDialog)");
+    let bar = ui.add_child(
+        &tab,
+        Row::new().spacing(8.0).padding(8.0).align(Align::Center),
+    );
     let view = ui.add_child(&tab, ImageView::new());
+    ui.add_child(
+        &bar,
+        Button::new("Open Image...")
+            .icon("image-x-generic")
+            .on_click({
+                let ui = ui.clone();
+                let view = view.clone();
+                move |_| open_image(&ui, &view)
+            }),
+    );
 
     let path = std::env::args_os()
         .nth(1)
@@ -1294,6 +1313,30 @@ fn build_image_tab(ui: &Ui, tabs: &WidgetHandle) {
         }
         Err(error) => eprintln!("[demo] {}: {error}", path.display()),
     }
+}
+
+/// Asks for an image file, offering the formats the app's codecs can read,
+/// and shows the chosen one in `view`.
+fn open_image(ui: &Ui, view: &WidgetHandle) {
+    let extensions = ui.image_codecs().decodable_extensions();
+    let codecs = ui.clone();
+    let view = view.clone();
+    FileDialog::new("Open Image")
+        .filter("Images", extensions)
+        .filter("All files", Vec::<String>::new())
+        .on_choose(move |_, path| match codecs.image_codecs().load(path) {
+            Ok(image) => {
+                eprintln!(
+                    "[demo] {}: {}x{}",
+                    path.display(),
+                    image.width(),
+                    image.height()
+                );
+                view.edit(|view: &mut ImageView| view.set_image(Some(image)));
+            }
+            Err(error) => eprintln!("[demo] {}: {error}", path.display()),
+        })
+        .show(ui);
 }
 
 fn build_views_tab(ui: &Ui, tabs: &WidgetHandle) {
