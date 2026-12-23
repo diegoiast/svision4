@@ -770,6 +770,21 @@ impl ImageCodecs {
         !self.chosen(format, op).is_empty()
     }
 
+    /// The extensions (lowercase, without dots, sorted) of the formats the
+    /// installed codecs can read: what a file dialog should offer.
+    pub fn decodable_extensions(&self) -> Vec<String> {
+        let inner = self.inner.borrow();
+        let mut extensions: Vec<String> = inner
+            .entries
+            .iter()
+            .filter(|e| e.op == CodecOp::Decode && e.priority.is_some())
+            .flat_map(|e| e.extensions.iter().cloned())
+            .collect();
+        extensions.sort();
+        extensions.dedup();
+        extensions
+    }
+
     /// The format for a file extension (`"jpg"`, `".PNG"`), from the
     /// installed codecs.
     pub fn format_for_extension(&self, extension: &str) -> Option<MediaType> {

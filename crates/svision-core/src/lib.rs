@@ -37,6 +37,7 @@ pub mod cursor;
 mod default_font;
 mod event;
 pub mod file_browser;
+pub mod file_dialog;
 mod geometry;
 pub mod icons;
 pub mod image;
@@ -73,6 +74,7 @@ pub use event::{DRAG_THRESHOLD, Event, Key, Modifiers, MouseButton, ShiftSide};
 pub use file_browser::{
     DirectoryModel, Entry, FileBrowser, FileBrowserHandle, ViewMode, home_dir, read_directory,
 };
+pub use file_dialog::FileDialog;
 pub use geometry::{Insets, LayoutDirection, Point, Rect, Size};
 pub use image::{Image, ImageCodec, ImageCodecs, ImageError, ImageFilter};
 pub use item_model::{Item, ItemModel, Selection, StandardItemModel};

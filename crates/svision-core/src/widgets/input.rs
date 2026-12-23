@@ -1722,8 +1722,9 @@ impl Widget for Input {
         let padding = theme.button_padding();
         let height =
             Button::standard_height(size.height, padding).max(theme.input_button_size() + 8.0);
-        let side = 2.0 * theme.field_text_inset();
-        Size::new((size.width + side + reserve).max(120.0 + reserve), height)
+        // The field's natural width is its minimum: a long text scrolls in it,
+        // and an expanding field takes the room it is given, not the text's.
+        Size::new(120.0 + reserve, height)
     }
 
     fn paint(&self, ctx: &mut PaintCtx) {

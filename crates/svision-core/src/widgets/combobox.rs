@@ -220,10 +220,11 @@ impl Widget for ComboBox {
     /// a text field beside it takes the free space (as Qt's `Preferred`,
     /// GTK's natural width, svision3's stretch 0).
     fn size_policy(&self) -> SizePolicy2D {
-        SizePolicy2D::new(SizePolicy::Preferred, SizePolicy::Minimum)
+        // It grows when there is room, but never shrinks below its items.
+        SizePolicy2D::new(SizePolicy::Minimum, SizePolicy::Minimum)
     }
 
-    fn measure(&mut self, ctx: &mut MeasureCtx, available: Size) -> Size {
+    fn measure(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
         let theme = ctx.theme();
         let font = FontSpec::new(theme.font_size());
         // The widest of the items and the placeholder: choosing another
@@ -242,11 +243,6 @@ impl Widget for ComboBox {
         let arrow = theme.combo_arrow_metrics();
         let width = (text_width + 2.0 * padding.left + arrow.width).max(self.min_width);
         let height = Button::standard_height(ctx.measure_text("Ag", &font).height, padding);
-        let width = if available.width.is_finite() {
-            width.min(available.width).max(0.0)
-        } else {
-            width
-        };
         Size::new(width, height)
     }
 

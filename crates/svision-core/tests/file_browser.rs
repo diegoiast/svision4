@@ -413,3 +413,114 @@ fn a_directories_only_browser_lists_folders_and_opens_them() {
     // Zeta holds only a file, which this browser does not list.
     assert!(browser.entries().is_empty());
 }
+
+/// The names of the entries a browser on `start` lists with `extensions`.
+fn names_with(start: &Path, extensions: &[&str]) -> Vec<String> {
+    let ui = Ui::new();
+    ui.set_size(Size::new(800.0, 600.0));
+    let root = ui.set_root(Column::new().padding(16.0));
+    let browser = FileBrowser::new(start)
+        .extensions(extensions.iter().copied())
+        .add(&ui, &root);
+    browser
+        .entries()
+        .into_iter()
+        .map(|entry| entry.name)
+        .collect()
+}
+
+#[test]
+fn extensions_list_the_matching_files_and_every_folder() {
+    let scratch = Scratch::new("extensions");
+    // Folders come first, as the browser always lists them.
+    assert_eq!(names_with(scratch.path(), &["md"]), ["Zeta", "alpha"]);
+    assert_eq!(
+        names_with(scratch.path(), &["TXT"]),
+        ["Zeta", "alpha", "beta.txt"],
+        "the extension matches in any case"
+    );
+    assert_eq!(
+        names_with(scratch.path(), &[]),
+        ["Zeta", "alpha", "beta.txt"],
+        "no extensions: every file"
+    );
+}
+
+#[test]
+fn the_selection_is_reported_and_cleared_when_the_folder_changes() {
+    let scratch = Scratch::new("selection");
+    let reported: Rc<RefCell<Vec<Option<PathBuf>>>> = Rc::default();
+    let ui = Ui::new();
+    ui.set_size(Size::new(800.0, 600.0));
+    let root = ui.set_root(Column::new().padding(16.0));
+    let log = reported.clone();
+    let browser = FileBrowser::new(scratch.path())
+        .on_selection_changed(move |path| log.borrow_mut().push(path.map(Path::to_path_buf)))
+        .add(&ui, &root);
+    ui.layout();
+
+    let grid = browser.view_widget(ViewMode::Icons).unwrap();
+    // Folders come first: beta.txt is the third icon.
+    let cell = grid
+        .edit(|grid: &mut IconGrid| grid.cell_rect(2))
+        .flatten()
+        .expect("beta.txt has a cell");
+    let origin = grid.bounds();
+    click(
+        &ui,
+        Point::new(
+            origin.x + cell.x + cell.width / 2.0,
+            origin.y + cell.y + cell.height / 2.0,
+        ),
+    );
+    assert_eq!(browser.selected(), Some(scratch.path().join("beta.txt")));
+
+    browser.open(0);
+    assert_eq!(browser.selected(), None, "a new folder has no selection");
+    assert_eq!(reported.borrow().last(), Some(&None));
+}
+
+#[test]
+fn set_extensions_changes_the_listed_files_after_the_event() {
+    let scratch = Scratch::new("set-extensions");
+    let ui = Ui::new();
+    ui.set_size(Size::new(800.0, 600.0));
+    let root = ui.set_root(Column::new().padding(16.0));
+    let browser = FileBrowser::new(scratch.path())
+        .extensions(["txt"])
+        .add(&ui, &root);
+    assert_eq!(
+        names_with(scratch.path(), &["txt"]),
+        ["Zeta", "alpha", "beta.txt"]
+    );
+
+    browser.set_extensions(["md"]);
+    // The change waits for the event being handled: any event runs it.
+    ui.dispatch(Event::CursorLeft);
+    let names: Vec<String> = browser.entries().into_iter().map(|e| e.name).collect();
+    assert_eq!(names, ["Zeta", "alpha"]);
+}
+
+#[test]
+fn the_view_choice_keeps_its_width_when_the_window_is_narrow() {
+    let scratch = Scratch::new("view-choice");
+    let (wide, browser) = window(scratch.path(), ViewMode::Icons, 800.0, 600.0);
+    wide.layout();
+    let natural = browser
+        .view_choice()
+        .expect("the view choice")
+        .bounds()
+        .width;
+
+    let (narrow, browser) = window(scratch.path(), ViewMode::Icons, 220.0, 600.0);
+    narrow.layout();
+    let shrunk = browser
+        .view_choice()
+        .expect("the view choice")
+        .bounds()
+        .width;
+    assert!(
+        shrunk >= natural,
+        "the view choice is {shrunk} wide in a narrow window, {natural} in a wide one"
+    );
+}

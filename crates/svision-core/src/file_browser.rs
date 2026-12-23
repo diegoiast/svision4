@@ -259,6 +259,27 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 }
 
 type PathCallback = Box<dyn FnMut(&Path)>;
+type SelectionCallback = Box<dyn FnMut(Option<&Path>)>;
+
+/// Extensions as the browser keeps them: lowercase, without dots.
+fn normalize_extensions<S: AsRef<str>>(extensions: impl IntoIterator<Item = S>) -> Vec<String> {
+    extensions
+        .into_iter()
+        .map(|e| e.as_ref().trim_start_matches('.').to_ascii_lowercase())
+        .collect()
+}
+
+/// Whether `name` has one of `extensions` (lowercase, without dots).
+fn has_extension(name: &str, extensions: &[String]) -> bool {
+    Path::new(name)
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            extensions
+                .iter()
+                .any(|wanted| wanted.eq_ignore_ascii_case(extension))
+        })
+}
 
 /// The widgets the browser updates when its folder or view changes.
 struct Parts {
@@ -285,6 +306,13 @@ struct State {
     view: Cell<ViewMode>,
     on_file_activated: RefCell<Option<PathCallback>>,
     on_path_changed: RefCell<Option<PathCallback>>,
+    /// Only files with these extensions are listed; empty: all of them.
+    extensions: RefCell<Vec<String>>,
+    /// The selected entry's path, when one is selected.
+    selected: RefCell<Option<PathBuf>>,
+    /// Set while `reload` changes the views.
+    reloading: Cell<bool>,
+    on_selection_changed: RefCell<Option<SelectionCallback>>,
     parts: RefCell<Option<Parts>>,
 }
 
@@ -368,6 +396,43 @@ impl State {
                 .view_choice
                 .edit(|choice: &mut ComboBox| choice.set_selected(Some(mode.index())));
         }
+        // The new view's own selection is the browser's.
+        self.select(self.view_selection(mode));
+    }
+
+    /// The row selected in `mode`'s view, if any.
+    fn view_selection(&self, mode: ViewMode) -> Option<usize> {
+        let parts = self.parts.borrow();
+        let parts = parts.as_ref()?;
+        match mode {
+            ViewMode::Icons => parts
+                .grid
+                .edit(|grid: &mut IconGrid| grid.selection().indices().iter().next().copied()),
+            ViewMode::List => parts.list.edit(|list: &mut ListView| list.selected_index()),
+            ViewMode::Details => parts
+                .table
+                .edit(|table: &mut TableView| table.selected_row()),
+        }
+    }
+
+    /// A view reports its selection. While the browser reloads, the views
+    /// report the clearing they get from inside their own changes: those are
+    /// ignored, and `reload` reports the cleared selection itself.
+    fn select_from_view(&self, row: Option<usize>) {
+        if !self.reloading.get() {
+            self.select(row);
+        }
+    }
+
+    /// The entry at `row` is selected (or none): remembered and reported.
+    fn select(&self, row: Option<usize>) {
+        let path = row
+            .and_then(|row| self.model.entry(row))
+            .map(|entry| self.path.borrow().join(&entry.name));
+        *self.selected.borrow_mut() = path.clone();
+        if let Some(callback) = self.on_selection_changed.borrow_mut().as_mut() {
+            callback(path.as_deref());
+        }
     }
 
     /// Reads the folder again and shows it in every view and widget.
@@ -377,8 +442,13 @@ impl State {
         if self.dirs_only {
             entries.retain(|entry| entry.is_dir);
         }
+        let extensions = self.extensions.borrow();
+        if !extensions.is_empty() {
+            entries.retain(|entry| entry.is_dir || has_extension(&entry.name, &extensions));
+        }
         let names: Vec<String> = entries.iter().map(|entry| entry.name.clone()).collect();
         self.model.set_entries(entries);
+        self.reloading.set(true);
         if let Some(parts) = self.parts.borrow().as_ref() {
             parts.table.edit(|table: &mut TableView| {
                 table.set_selected_row(None);
@@ -395,6 +465,8 @@ impl State {
             parts.forward.set_enabled(!self.forward.borrow().is_empty());
             parts.up.set_enabled(path.parent().is_some());
         }
+        self.reloading.set(false);
+        self.select(None);
         if let Some(callback) = self.on_path_changed.borrow_mut().as_mut() {
             callback(&path);
         }
@@ -421,8 +493,10 @@ pub struct FileBrowser {
     view: ViewMode,
     show_hidden: bool,
     dirs_only: bool,
+    extensions: Vec<String>,
     on_file_activated: Option<PathCallback>,
     on_path_changed: Option<PathCallback>,
+    on_selection_changed: Option<SelectionCallback>,
 }
 
 impl FileBrowser {
@@ -433,8 +507,10 @@ impl FileBrowser {
             view: ViewMode::default(),
             show_hidden: false,
             dirs_only: false,
+            extensions: Vec::new(),
             on_file_activated: None,
             on_path_changed: None,
+            on_selection_changed: None,
         }
     }
 
@@ -447,6 +523,20 @@ impl FileBrowser {
     /// Lists only folders, as a directory chooser does: files are not shown.
     pub fn directories_only(mut self, on: bool) -> Self {
         self.dirs_only = on;
+        self
+    }
+
+    /// Lists only files with these extensions (folders are always listed):
+    /// without dots, in any case. Empty: all files.
+    pub fn extensions<S: AsRef<str>>(mut self, extensions: impl IntoIterator<Item = S>) -> Self {
+        self.extensions = normalize_extensions(extensions);
+        self
+    }
+
+    /// Runs with the selected entry's path, a file or a folder, or `None`
+    /// when nothing is selected, each time the selection changes.
+    pub fn on_selection_changed(mut self, callback: impl FnMut(Option<&Path>) + 'static) -> Self {
+        self.on_selection_changed = Some(Box::new(callback));
         self
     }
 
@@ -478,6 +568,10 @@ impl FileBrowser {
             forward: RefCell::new(Vec::new()),
             show_hidden: Cell::new(self.show_hidden),
             dirs_only: self.dirs_only,
+            extensions: RefCell::new(self.extensions),
+            selected: RefCell::new(None),
+            reloading: Cell::new(false),
+            on_selection_changed: RefCell::new(self.on_selection_changed),
             view: Cell::new(self.view),
             on_file_activated: RefCell::new(self.on_file_activated),
             on_path_changed: RefCell::new(self.on_path_changed),
@@ -495,6 +589,7 @@ impl FileBrowser {
             Column::new()
                 .spacing(8.0)
                 .padding(0.0)
+                .margin(0.0)
                 .on_press(move |_, button| match button {
                     MouseButton::Back => {
                         press_state.update(true, |s| s.go_back());
@@ -519,25 +614,20 @@ impl FileBrowser {
                 .margin(0.0),
         );
         // Each button runs its change on the browser, once the click is done.
-        let button = |text: &str, icon: &str, step: fn(&State) -> bool| {
+        // The toolbar's buttons are icons only: each has its tooltip below.
+        let button = |icon: &str, step: fn(&State) -> bool| {
             let weak = weak.clone();
-            Button::new(text).icon(icon).on_click(move |_| {
+            Button::new("").icon(icon).on_click(move |_| {
                 let state = weak.clone();
                 state.update(true, step);
             })
         };
-        let back = ui.add_child(
-            &bar,
-            button("Back", icons::actions::GO_PREVIOUS, State::go_back),
-        );
-        let forward = ui.add_child(
-            &bar,
-            button("Forward", icons::actions::GO_NEXT, State::go_forward),
-        );
-        let up = ui.add_child(&bar, button("Up", icons::actions::GO_UP, State::go_up));
+        let back = ui.add_child(&bar, button(icons::actions::GO_PREVIOUS, State::go_back));
+        let forward = ui.add_child(&bar, button(icons::actions::GO_NEXT, State::go_forward));
+        let up = ui.add_child(&bar, button(icons::actions::GO_UP, State::go_up));
         let home = ui.add_child(
             &bar,
-            Button::new("Home").icon(icons::actions::GO_HOME).on_click({
+            Button::new("").icon(icons::actions::GO_HOME).on_click({
                 let weak = weak.clone();
                 move |_| {
                     let state = weak.clone();
@@ -589,13 +679,18 @@ impl FileBrowser {
         let views = ui.add_child(&column, Stack::new().current(self.view.index()));
         let grid = ui.add_child(
             &views,
-            IconGrid::new(state.model.clone()).on_item_activated({
-                let weak = weak.clone();
-                move |row| {
-                    let state = weak.clone();
-                    state.activate(row, true);
-                }
-            }),
+            IconGrid::new(state.model.clone())
+                .on_item_activated({
+                    let weak = weak.clone();
+                    move |row| {
+                        let state = weak.clone();
+                        state.activate(row, true);
+                    }
+                })
+                .on_selection_changed({
+                    let weak = weak.clone();
+                    move |selected| weak.select_from_view(selected.iter().next().copied())
+                }),
         );
         let list = ui.add_child(
             &views,
@@ -607,6 +702,10 @@ impl FileBrowser {
                         let state = weak.clone();
                         state.activate(row, true);
                     }
+                })
+                .on_selection_changed({
+                    let weak = weak.clone();
+                    move |row| weak.select_from_view(row)
                 }),
         );
         let table = ui.add_child(
@@ -619,6 +718,10 @@ impl FileBrowser {
                         let state = weak.clone();
                         state.activate(row, true);
                     }
+                })
+                .on_selection_changed({
+                    let weak = weak.clone();
+                    move |row| weak.select_from_view(row)
                 }),
         );
 
@@ -648,6 +751,23 @@ impl FileBrowserHandle {
     /// The folder shown.
     pub fn path(&self) -> PathBuf {
         self.state.path.borrow().clone()
+    }
+
+    /// The selected entry's path, a file or a folder, if one is selected.
+    pub fn selected(&self) -> Option<PathBuf> {
+        self.state.selected.borrow().clone()
+    }
+
+    /// Lists only files with these extensions from now on, as
+    /// [`FileBrowser::extensions`] does; empty: all files. Applied once the
+    /// event being handled is over, so a widget can call it.
+    pub fn set_extensions<S: AsRef<str>>(&self, extensions: impl IntoIterator<Item = S>) {
+        let extensions = normalize_extensions(extensions);
+        let state = self.state.clone();
+        self.state.ui.defer(move |_| {
+            *state.extensions.borrow_mut() = extensions;
+            state.reload();
+        });
     }
 
     /// The view shown.
