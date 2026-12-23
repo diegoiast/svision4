@@ -698,7 +698,6 @@ fn build_main_tab(ui: &Ui, tabs: &WidgetHandle, themes: &Rc<ThemeControls>, incr
     disabled.set_enabled(false);
     ui.add_child(&sliders, Slider::vertical().value(30.0));
     ui.add_child(&sliders, Slider::vertical().value(80.0));
-    placeholder(ui, &tab, "ImageWidget / pixmap icon");
     ui.add_child(
         &tab,
         Label::new(format!(
@@ -871,7 +870,6 @@ fn build_inputs_tab(ui: &Ui, tabs: &WidgetHandle) {
 
 fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
-    ui.add_child(&tab, Label::new("Filterable ListView").muted());
     let filter = add_input(ui, &tab, Input::new().placeholder("Filter songs..."));
     filter.set_tooltip("Type to filter the song list");
     let search = filter.cast::<Input>().expect("input");
@@ -903,10 +901,6 @@ fn build_lists_tab(ui: &Ui, tabs: &WidgetHandle) {
 /// double activation, reports the row.
 fn build_table_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
-    ui.add_child(
-        &tab,
-        Label::new("TableView: click a header to sort, Enter to activate a row").muted(),
-    );
     let model = Rc::new(StandardTableModel::new(
         ["Song", "Album", "Year", "Duration"],
         songs::ALBUM_SONGS.iter().copied(),
@@ -925,10 +919,6 @@ fn build_table_tab(ui: &Ui, tabs: &WidgetHandle) {
 /// tree model, with Documents and its Projects open. Enter reports the node.
 fn build_tree_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
-    ui.add_child(
-        &tab,
-        Label::new("TreeView: click an arrow to open a folder, Enter to activate an item").muted(),
-    );
     let model = Rc::new(StandardTreeModel::new());
     let documents = model.add_root("Documents");
     model.add_child(documents, "resume.pdf");
@@ -1309,7 +1299,6 @@ fn build_image_tab(ui: &Ui, tabs: &WidgetHandle) {
 fn build_views_tab(ui: &Ui, tabs: &WidgetHandle) {
     let tab = ui.add_child(tabs, Column::new().spacing(10.0).padding(16.0));
 
-    placeholder(ui, &tab, "ScrollArea");
     placeholder(ui, &tab, "Splitter");
     placeholder(ui, &tab, "HtmlView");
     placeholder(ui, &tab, "TextEdit / Markdown preview");
@@ -1322,9 +1311,6 @@ fn build_layout_tab(ui: &Ui, tabs: &WidgetHandle) {
 
     placeholder(ui, &tab, "GridLayout");
     placeholder(ui, &tab, "FormLayout");
-    placeholder(ui, &tab, "Menu / ContextMenu");
-    placeholder(ui, &tab, "ToolBar");
-    placeholder(ui, &tab, "StatusBar");
     placeholder(ui, &tab, "WindowTitleBar / CSD");
     placeholder(ui, &tab, "Dialogs (file/message/directory)");
     placeholder(ui, &tab, "System tray / notifications");
