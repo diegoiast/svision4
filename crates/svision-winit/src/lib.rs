@@ -1442,6 +1442,8 @@ fn map_mouse_button(button: WinitMouseButton) -> MouseButton {
         WinitMouseButton::Left => MouseButton::Left,
         WinitMouseButton::Right => MouseButton::Right,
         WinitMouseButton::Middle => MouseButton::Middle,
+        WinitMouseButton::Back => MouseButton::Back,
+        WinitMouseButton::Forward => MouseButton::Forward,
         _ => MouseButton::Other,
     }
 }
