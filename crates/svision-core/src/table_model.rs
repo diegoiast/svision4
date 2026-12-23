@@ -48,6 +48,13 @@ pub trait TableModel {
     /// shown, and for the ones that size a column.
     fn cell(&self, row: usize, column: usize) -> String;
 
+    /// The name of the icon drawn before the text of the cell at `row` and
+    /// `column`, if it has one. The view loads it at the theme's
+    /// [`TableMetrics::icon_size`].
+    fn icon(&self, _row: usize, _column: usize) -> Option<String> {
+        None
+    }
+
     /// Changes whenever the model's contents change.
     fn revision(&self) -> u64 {
         0

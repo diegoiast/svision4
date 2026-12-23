@@ -29,3 +29,9 @@ pub mod actions {
     pub const VIEW_REFRESH: &str = "view-refresh";
     pub const WINDOW_CLOSE: &str = "window-close";
 }
+
+/// The icons of files and folders, as their MIME types name them.
+pub mod mimetypes {
+    pub const INODE_DIRECTORY: &str = "inode-directory";
+    pub const TEXT_X_GENERIC: &str = "text-x-generic";
+}

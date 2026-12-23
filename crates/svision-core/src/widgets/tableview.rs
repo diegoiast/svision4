@@ -18,11 +18,11 @@ use std::{
 };
 
 use crate::table_model::{SortOrder, TableModel};
-use crate::theme::{FrameKind, TableCellSpec, TableHeaderSpec, TableMetrics, TableRowSpec};
+use crate::theme::{FrameKind, Icon, TableCellSpec, TableHeaderSpec, TableMetrics, TableRowSpec};
 use crate::{CursorCtx, CursorShape};
 use crate::{
-    Event, FontSpec, Instant, Key, MouseButton, Point, Rect, Scroller, Selection, Size, SizePolicy,
-    SizePolicy2D, impl_widget_any,
+    Event, FontSpec, Image, Instant, Key, MouseButton, Point, Rect, Scroller, Selection, Size,
+    SizePolicy, SizePolicy2D, impl_widget_any,
     widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, Widget},
 };
 
@@ -75,6 +75,11 @@ pub struct TableView {
     drag: Option<ColumnDrag>,
     /// The last press on a header divider, to tell a double click.
     last_divider_click: Option<(usize, Instant)>,
+    /// The last press on a row, to tell a double click.
+    last_row_click: Option<(usize, Instant)>,
+    /// The icons the cells show, by name, loaded at `icon_size`.
+    icons: HashMap<String, Image>,
+    icon_size: u16,
 }
 
 impl TableView {
@@ -99,6 +104,9 @@ impl TableView {
             scroller: Scroller::new(),
             drag: None,
             last_divider_click: None,
+            last_row_click: None,
+            icons: HashMap::new(),
+            icon_size: 0,
         };
         table.refresh();
         table
@@ -452,7 +460,12 @@ impl TableView {
             0.0
         };
         for &row in self.order.iter().take(metrics.fit_sample_rows) {
-            widest = widest.max(measure(&self.model.cell(row, column)));
+            let room = if self.model.icon(row, column).is_some() {
+                metrics.icon_size + metrics.icon_gap
+            } else {
+                0.0
+            };
+            widest = widest.max(measure(&self.model.cell(row, column)) + room);
         }
         (widest + 2.0 * metrics.cell_inset).max(metrics.min_column_width)
     }
@@ -476,7 +489,40 @@ impl TableView {
 
     /// The cells of one row or header at `origin_x` (the content's left edge
     /// in the window), one per column.
-    fn cell_specs<'a>(&self, origin_x: f32, texts: &'a [String]) -> Vec<TableCellSpec<'a>> {
+    /// Loads the icons the cells show, by name, at `size`: once per name.
+    fn load_icons(&mut self, lookup: &dyn Fn(&str, u16) -> Option<Image>, size: u16) {
+        if self.icon_size != size {
+            self.icons.clear();
+            self.icon_size = size;
+        }
+        for &row in &self.order {
+            for column in 0..self.model.column_count() {
+                let Some(name) = self.model.icon(row, column) else {
+                    continue;
+                };
+                if self.icons.contains_key(&name) {
+                    continue;
+                }
+                if let Some(image) = lookup(&name, size) {
+                    self.icons.insert(name, image);
+                }
+            }
+        }
+    }
+
+    /// The loaded icon of the cell at `row` and `column`, if it has one.
+    fn cell_icon(&self, row: usize, column: usize) -> Option<&Image> {
+        let name = self.model.icon(row, column)?;
+        self.icons.get(&name)
+    }
+
+    fn cell_specs<'a>(
+        &self,
+        origin_x: f32,
+        texts: &'a [String],
+        icons: &[Option<&'a Image>],
+        icon_size: f32,
+    ) -> Vec<TableCellSpec<'a>> {
         texts
             .iter()
             .enumerate()
@@ -484,6 +530,10 @@ impl TableView {
                 x: origin_x + self.column_x(column),
                 width: self.widths.get(column).copied().unwrap_or(0.0),
                 text: text.as_str(),
+                icon: icons.get(column).copied().flatten().map(|image| Icon {
+                    image,
+                    size: icon_size,
+                }),
             })
             .collect()
     }
@@ -499,6 +549,8 @@ fn compare_cells(a: &str, b: &str) -> Ordering {
 
 impl Widget for TableView {
     fn min_size(&mut self, ctx: &mut MeasureCtx, _available: Size) -> Size {
+        let icon_size = ctx.theme().table_metrics().icon_size.round() as u16;
+        self.load_icons(&|name, size| ctx.ui.icon(name, size), icon_size);
         self.fit_widths(ctx);
         let theme = ctx.theme();
         let thickness = theme.scrollbar_thickness();
@@ -530,6 +582,8 @@ impl Widget for TableView {
 
     fn arrange(&mut self, ctx: &mut ArrangeCtx, bounds: Rect) {
         let theme = ctx.theme();
+        let icon_size = theme.table_metrics().icon_size.round() as u16;
+        self.load_icons(&|name, size| ctx.icon(name, size), icon_size);
         self.item_height = theme.list_item_height();
         self.scroller
             .set_scrollbar_thickness(theme.scrollbar_thickness());
@@ -579,12 +633,13 @@ impl Widget for TableView {
         let viewport = self.scroller.viewport();
         let offset = self.scroller.offset();
         let font = FontSpec::new(theme.font_size());
+        let icon_size = theme.table_metrics().icon_size;
         let columns = self.model.column_count();
 
         let header = self.header_height();
         if header > 0.0 {
             let titles: Vec<String> = (0..columns).map(|c| self.model.header(c)).collect();
-            let cells = self.cell_specs(viewport.x - offset.x, &titles);
+            let cells = self.cell_specs(viewport.x - offset.x, &titles, &[], icon_size);
             let header_rect = Rect::new(viewport.x, viewport.y - header, viewport.width, header);
             ctx.rasterizer.push_clip(header_rect);
             theme.draw_table_header(
@@ -606,7 +661,10 @@ impl Widget for TableView {
         for display in first..last {
             let row = self.order[display];
             let texts: Vec<String> = (0..columns).map(|c| self.model.cell(row, c)).collect();
-            let cells = self.cell_specs(viewport.x - offset.x, &texts);
+            let icons: Vec<Option<&Image>> = (0..columns)
+                .map(|column| self.cell_icon(row, column))
+                .collect();
+            let cells = self.cell_specs(viewport.x - offset.x, &texts, &icons, icon_size);
             let row_rect = Rect::new(
                 viewport.x,
                 viewport.y + display as f32 * item - offset.y,
@@ -700,6 +758,21 @@ impl Widget for TableView {
                             selection.select_only(display);
                         }
                     });
+                    // A second press on the same row soon after the first activates it.
+                    let now = ctx.now();
+                    let double = matches!(
+                        self.last_row_click,
+                        Some((last, when)) if last == display
+                            && now.duration_since(when) <= ctx.theme().double_click_time()
+                    );
+                    self.last_row_click = if double { None } else { Some((display, now)) };
+                    if double {
+                        if let (Some(row), Some(callback)) =
+                            (self.selected_row(), self.on_activate.as_mut())
+                        {
+                            callback(row);
+                        }
+                    }
                 }
                 true
             }

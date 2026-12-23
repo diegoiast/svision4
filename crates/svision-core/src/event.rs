@@ -3,14 +3,16 @@
 
 use crate::Point;
 
-// FIXME: add support for forward, backward mouse buttons
-//
 /// Mouse buttons understood by the widget layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MouseButton {
     Left,
     Right,
     Middle,
+    /// The mouse's side button that goes back (often the thumb's).
+    Back,
+    /// The mouse's side button that goes forward.
+    Forward,
     Other,
 }
 

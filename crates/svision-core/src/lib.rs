@@ -36,6 +36,7 @@ mod color;
 pub mod cursor;
 mod default_font;
 mod event;
+pub mod file_browser;
 mod geometry;
 pub mod icons;
 pub mod image;
@@ -69,6 +70,9 @@ pub use color::Color;
 pub use cursor::CursorShape;
 pub use default_font::{DefaultFace, default_face, set_default_face};
 pub use event::{DRAG_THRESHOLD, Event, Key, Modifiers, MouseButton, ShiftSide};
+pub use file_browser::{
+    DirectoryModel, Entry, FileBrowser, FileBrowserHandle, ViewMode, home_dir, read_directory,
+};
 pub use geometry::{Insets, LayoutDirection, Point, Rect, Size};
 pub use image::{Image, ImageCodec, ImageCodecs, ImageError, ImageFilter};
 pub use item_model::{Item, ItemModel, Selection, StandardItemModel};
@@ -87,12 +91,12 @@ pub use text::{
 };
 pub use theme::{
     BaseTheme, ButtonSpec, CheckState, CheckboxSpec, ComboArrowMetrics, FrameKind, GridItemState,
-    IconGridMetrics, ImageViewSpec, InputButton, InputButtonKind, MenuBarItemSpec, MenuBarMetrics,
-    MenuItemSpec, MenuMetrics, MnemonicDisplay, Palette, ProgressBarSpec, RadioButtonSpec,
-    SliderMetrics, SliderSpec, SpinButtonSpec, StatusBarMetrics, StatusBarSpec, StatusSectionSpec,
-    TabClose, TabOrientation, TabSpec, TableCellSpec, TableHeaderSpec, TableRowSpec, Theme,
-    ToolBarMetrics, TooltipSpec, TreeMetrics, TreeRowSpec, button_label_rect, draw_button,
-    draw_check_mark, draw_menu_item_text, draw_status_texts, draw_text_with_mnemonic,
+    Icon, IconGridMetrics, ImageViewSpec, InputButton, InputButtonKind, MenuBarItemSpec,
+    MenuBarMetrics, MenuItemSpec, MenuMetrics, MnemonicDisplay, Palette, ProgressBarSpec,
+    RadioButtonSpec, SliderMetrics, SliderSpec, SpinButtonSpec, StatusBarMetrics, StatusBarSpec,
+    StatusSectionSpec, TabClose, TabOrientation, TabSpec, TableCellSpec, TableHeaderSpec,
+    TableRowSpec, Theme, ToolBarMetrics, TooltipSpec, TreeMetrics, TreeRowSpec, button_label_rect,
+    draw_button, draw_check_mark, draw_menu_item_text, draw_status_texts, draw_text_with_mnemonic,
     slider_groove_rect, slider_handle_rect,
 };
 pub use themes::gnome::GnomeTheme;

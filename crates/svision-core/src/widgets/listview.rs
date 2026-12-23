@@ -18,6 +18,7 @@ const DEFAULT_ITEM_HEIGHT: f32 = 32.0;
 const WHEEL_STEP: f32 = 24.0;
 
 type SelectionHandler = Box<dyn FnMut(Option<usize>)>;
+type ActivateHandler = Box<dyn FnMut(usize)>;
 
 // FIXME: can we add widgets?
 
@@ -37,6 +38,9 @@ pub struct ListView {
     min_width: f32,
     alternating: bool,
     on_selection_changed: Option<SelectionHandler>,
+    on_activate: Option<ActivateHandler>,
+    /// The last press on a row, to tell a double click.
+    last_click: Option<(usize, Instant)>,
     scroller: Scroller,
 }
 
@@ -76,6 +80,8 @@ impl ListView {
             min_width: 160.0,
             alternating: false,
             on_selection_changed: None,
+            on_activate: None,
+            last_click: None,
             scroller: Scroller::new().line_step(WHEEL_STEP),
         };
         list.apply_filter();
@@ -178,6 +184,14 @@ impl ListView {
         }
     }
 
+    /// Reports the cursor's row to `on_activate`, if there is one.
+    fn activate(&mut self) {
+        if let (Some(index), Some(callback)) = (self.selection.cursor(), self.on_activate.as_mut())
+        {
+            callback(index);
+        }
+    }
+
     /// The row the keys move: the last one chosen.
     pub fn selected_index(&self) -> Option<usize> {
         self.selection.cursor()
@@ -203,6 +217,16 @@ impl ListView {
         F: FnMut(Option<usize>) + 'static,
     {
         self.on_selection_changed = Some(Box::new(callback));
+        self
+    }
+
+    /// Runs with the cursor's index when a row is activated: by Enter, or by
+    /// a double click. The callback must not touch the list itself.
+    pub fn on_activate<F>(mut self, callback: F) -> Self
+    where
+        F: FnMut(usize) + 'static,
+    {
+        self.on_activate = Some(Box::new(callback));
         self
     }
 
@@ -460,6 +484,17 @@ impl Widget for ListView {
                             selection.select_only(index);
                         }
                     });
+                    // A second press on the same row soon after the first activates it.
+                    let now = ctx.now();
+                    let double = matches!(
+                        self.last_click,
+                        Some((last, when)) if last == index
+                            && now.duration_since(when) <= ctx.theme().double_click_time()
+                    );
+                    self.last_click = if double { None } else { Some((index, now)) };
+                    if double {
+                        self.activate();
+                    }
                 }
                 true
             }
@@ -469,6 +504,12 @@ impl Widget for ListView {
                 let cursor = self.selection.cursor();
                 if let (Key::Character('a'), true, true) = (key, modifiers.ctrl, self.multi) {
                     self.change(ctx, |selection| selection.select_all(len));
+                    return true;
+                }
+                if *key == Key::Enter {
+                    if len > 0 {
+                        self.activate();
+                    }
                     return true;
                 }
                 let target = match key {

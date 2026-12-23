@@ -724,6 +724,8 @@ pub struct TableCellSpec<'a> {
     pub x: f32,
     pub width: f32,
     pub text: &'a str,
+    /// The cell's icon, drawn before its text, if it has one.
+    pub icon: Option<Icon<'a>>,
 }
 
 /// A table row, as drawn by [`Theme::draw_table_row`].
@@ -969,6 +971,10 @@ pub struct TableMetrics {
     pub divider_grip: f32,
     /// Two presses on a header divider this close together fit its column.
     pub double_click: Duration,
+    /// The side of a cell's icon.
+    pub icon_size: f32,
+    /// The room between a cell's icon and its text.
+    pub icon_gap: f32,
 }
 
 impl Default for TableMetrics {
@@ -984,6 +990,8 @@ impl Default for TableMetrics {
             fit_sample_rows: 200,
             divider_grip: 4.0,
             double_click: Duration::from_millis(500),
+            icon_size: 16.0,
+            icon_gap: 4.0,
         }
     }
 }
@@ -2592,6 +2600,11 @@ pub trait Theme {
         TableMetrics::default()
     }
 
+    /// The longest gap between two presses that makes a double click.
+    fn double_click_time(&self) -> Duration {
+        Duration::from_millis(500)
+    }
+
     /// An icon grid's sizes ([`IconGridMetrics`]).
     fn icon_grid_metrics(&self) -> IconGridMetrics {
         IconGridMetrics::default()
@@ -2848,24 +2861,29 @@ pub trait Theme {
         } else {
             self.surface()
         };
-        if spec.selected {
-            rasterizer.fill_rect(rect.inset_all(2.0), background);
-            rasterizer.stroke_rect(rect, self.accent_text(), 1.0);
-        } else {
-            rasterizer.fill_rect(rect, background);
-        }
+        // The whole row takes the background, so no edge of the table shows
+        // through; a selected row has no outline.
+        rasterizer.fill_rect(rect, background);
         let text_color = if spec.selected {
             self.accent_text()
         } else {
             self.text()
         };
         let text_y = rect.y + (rect.height - spec.font.size * 1.25) * 0.5;
-        let inset = self.table_metrics().cell_inset;
+        let metrics = self.table_metrics();
+        let inset = metrics.cell_inset;
         for cell in spec.cells {
             rasterizer.push_clip(Rect::new(cell.x, rect.y, cell.width, rect.height));
+            let mut text_x = cell.x + inset;
+            if let Some(icon) = cell.icon {
+                let size = icon.size;
+                let dest = Rect::new(text_x, rect.y + (rect.height - size) * 0.5, size, size);
+                rasterizer.draw_image(icon.image, dest, ImageFilter::Pixelated);
+                text_x += size + metrics.icon_gap;
+            }
             rasterizer.draw_text(
                 cell.text,
-                Point::new(cell.x + inset, text_y),
+                Point::new(text_x, text_y),
                 &spec.font,
                 text_color,
             );

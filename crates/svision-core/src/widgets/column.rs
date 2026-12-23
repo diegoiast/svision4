@@ -7,12 +7,15 @@ use crate::json::{
     JsonName, JsonObject, JsonRead, WidgetLoader, color_to_json, f32_to_json, insets_to_json,
 };
 use crate::{
-    Align, Color, Event, Insets, Key, Modifiers, Rect, Size, Theme, impl_widget_any,
+    Align, Color, Event, Insets, Key, Modifiers, MouseButton, Rect, Size, Theme, impl_widget_any,
     widget::{ArrangeCtx, EventCtx, MeasureCtx, PaintCtx, SizePolicy, SizePolicy2D, Widget},
 };
 
 /// Answers a key the children did not use: true if it was used.
 type KeyHandler = Box<dyn Fn(&mut EventCtx, Key, Modifiers) -> bool>;
+
+/// Answers a button press the children did not use: true if it was used.
+type PressHandler = Box<dyn Fn(&mut EventCtx, MouseButton) -> bool>;
 
 pub struct Column {
     padding: Option<Insets>,
@@ -22,6 +25,7 @@ pub struct Column {
     align: Align,
     debug: bool,
     on_key: Option<KeyHandler>,
+    on_press: Option<PressHandler>,
 }
 
 impl Column {
@@ -58,6 +62,7 @@ impl Column {
             align: Align::Stretch,
             debug: true,
             on_key: None,
+            on_press: None,
         }
     }
 
@@ -68,6 +73,17 @@ impl Column {
         F: Fn(&mut EventCtx, Key, Modifiers) -> bool + 'static,
     {
         self.on_key = Some(Box::new(handler));
+        self
+    }
+
+    /// Runs `handler` with the button of a press the children did not use.
+    /// It answers true if it used the press; a press it does not use goes on
+    /// to the column's parent.
+    pub fn on_press<F>(mut self, handler: F) -> Self
+    where
+        F: Fn(&mut EventCtx, MouseButton) -> bool + 'static,
+    {
+        self.on_press = Some(Box::new(handler));
         self
     }
 
@@ -166,8 +182,9 @@ impl Default for Column {
 
 impl Widget for Column {
     fn event(&mut self, ctx: &mut EventCtx, event: &Event) -> bool {
-        match (&self.on_key, event) {
-            (Some(handler), Event::KeyDown { key, modifiers }) => handler(ctx, *key, *modifiers),
+        match (&self.on_key, &self.on_press, event) {
+            (Some(handler), _, Event::KeyDown { key, modifiers }) => handler(ctx, *key, *modifiers),
+            (_, Some(handler), Event::MouseDown { button, .. }) => handler(ctx, *button),
             _ => false,
         }
     }
